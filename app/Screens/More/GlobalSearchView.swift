@@ -138,7 +138,9 @@ struct GlobalSearchSheet: View {
     private func destinationView(for destination: GlobalSearchDestination) -> some View {
         let today = services.clock.today()
         switch destination {
-        case .stress, .breathing:
+        case .stress:
+            WhoopStressDetailView(initialDay: today)
+        case .breathing:
             WhoopBreatheAndStressView(initialDay: today)
         case .recovery:
             WhoopRecoveryDetailView(initialDay: today)

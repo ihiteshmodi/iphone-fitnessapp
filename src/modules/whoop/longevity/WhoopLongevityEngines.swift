@@ -34,6 +34,23 @@ public struct WhoopLongevityDayInput: Equatable, Sendable {
     }
 }
 
+public struct WhoopLongevityFactorBreakdown: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let actualText: String
+    public let standardText: String
+    /// Positive means younger (protective), negative means older.
+    public let yearsYoungerDelta: Double
+
+    public init(id: String, title: String, actualText: String, standardText: String, yearsYoungerDelta: Double) {
+        self.id = id
+        self.title = title
+        self.actualText = actualText
+        self.standardText = standardText
+        self.yearsYoungerDelta = yearsYoungerDelta
+    }
+}
+
 public struct WhoopFitnessAgeResult: Equatable, Sendable {
     public let vo2MaxMlKgMin: Double
     public let estimator: WhoopVo2MaxEstimator
@@ -44,6 +61,7 @@ public struct WhoopFitnessAgeResult: Equatable, Sendable {
     public let fitnessAge: Double
     public let deltaYearsYounger: Double
     public let readiness: WhoopLongevityReadiness
+    public var factorBreakdowns: [WhoopLongevityFactorBreakdown] = []
 }
 
 public struct WhoopVitalityResult: Equatable, Sendable {
@@ -53,6 +71,7 @@ public struct WhoopVitalityResult: Equatable, Sendable {
     public let netLogHazard: Double
     public let factorHazards: [String: Double]
     public let factorsUsed: Int
+    public var factorBreakdowns: [WhoopLongevityFactorBreakdown] = []
 }
 
 public enum WhoopLongevityEngines {
@@ -113,6 +132,43 @@ public enum WhoopLongevityEngines {
 
         let rawFitnessAge = chronoAge + (cRhr * (medRhr - 65.0) - cPai * (pai - 5.0)) / cAge
         let fitnessAge = min(80.0, max(20.0, rawFitnessAge))
+        let rhrYearsYounger = -(cRhr * (medRhr - 65.0)) / cAge
+        let paiYearsYounger = (cPai * (pai - 5.0)) / cAge
+        var faBreakdowns: [WhoopLongevityFactorBreakdown] = [
+            WhoopLongevityFactorBreakdown(
+                id: "rhr",
+                title: "Median Resting HR",
+                actualText: String(format: "%.1f bpm", medRhr),
+                standardText: "65.0 bpm norm",
+                yearsYoungerDelta: rhrYearsYounger
+            ),
+            WhoopLongevityFactorBreakdown(
+                id: "pai",
+                title: "Weekly Activity (PAI)",
+                actualText: String(format: "%.1f (%d active d)", pai, activeEfforts.count),
+                standardText: "5.0 PAI norm",
+                yearsYoungerDelta: paiYearsYounger
+            ),
+        ]
+        if let wc = waistCm, wc > 0 {
+            let waistNorm = isFemale ? 80.0 : 90.0
+            let vo2Impact = -cWc * (wc - waistNorm)
+            faBreakdowns.append(WhoopLongevityFactorBreakdown(
+                id: "waist",
+                title: "Waist Circumference (VO2)",
+                actualText: String(format: "%.1f cm", wc),
+                standardText: String(format: "≤%.0f cm ref", waistNorm),
+                yearsYoungerDelta: vo2Impact / max(0.20, cAge * 10.0)
+            ))
+        }
+        faBreakdowns.append(WhoopLongevityFactorBreakdown(
+            id: "vo2",
+            title: "Estimated VO2 Max (\(estimator == .nes ? "Nes 2011" : "Uth 2004"))",
+            actualText: String(format: "%.1f mL/kg/min", vo2Max),
+            standardText: String(format: "±%.1f SEE", see),
+            yearsYoungerDelta: chronoAge - fitnessAge
+        ))
+
         return WhoopFitnessAgeResult(
             vo2MaxMlKgMin: vo2Max,
             estimator: estimator,
@@ -122,7 +178,8 @@ public enum WhoopLongevityEngines {
             medianRhr: medRhr,
             fitnessAge: fitnessAge,
             deltaYearsYounger: chronoAge - fitnessAge,
-            readiness: readiness
+            readiness: readiness,
+            factorBreakdowns: faBreakdowns
         )
     }
 
@@ -226,13 +283,68 @@ public enum WhoopLongevityEngines {
         let deltaYounger = chronoAge - bodyAge
         let vitality = min(100.0, max(0.0, 50.0 + 2.5 * deltaYounger))
 
+        var breakdowns: [WhoopLongevityFactorBreakdown] = []
+        func yearsForHazard(_ lnH: Double) -> Double {
+            -lnH * overlapShrink / lnHazardPerYear
+        }
+        if let lnH = hazards["rhr"], let medRhr = WhoopMath.median(rhrs) {
+            breakdowns.append(WhoopLongevityFactorBreakdown(
+                id: "rhr", title: "Resting HR",
+                actualText: String(format: "%.1f bpm", medRhr),
+                standardText: "65.0 bpm ref",
+                yearsYoungerDelta: yearsForHazard(lnH)
+            ))
+        }
+        if let lnH = hazards["hrv"], let medRmssd = WhoopMath.median(hrvVals) {
+            let norm = rmssdNorm(forAge: chronoAge)
+            breakdowns.append(WhoopLongevityFactorBreakdown(
+                id: "hrv", title: "HRV vs Age",
+                actualText: String(format: "%.0f ms", medRmssd),
+                standardText: String(format: "%.0f ms age norm", norm),
+                yearsYoungerDelta: yearsForHazard(lnH)
+            ))
+        }
+        if let lnH = hazards["sleep"], let meanSleep = WhoopMath.mean(sleepHours) {
+            breakdowns.append(WhoopLongevityFactorBreakdown(
+                id: "sleep", title: "Sleep Hours",
+                actualText: String(format: "%.1f h/night", meanSleep),
+                standardText: "7.0–8.0 h optimal",
+                yearsYoungerDelta: yearsForHazard(lnH)
+            ))
+        }
+        if let lnH = hazards["consistency"], let cons = sleepConsistency(sleepHours: sleepHours) {
+            breakdowns.append(WhoopLongevityFactorBreakdown(
+                id: "consistency", title: "Sleep Consistency",
+                actualText: String(format: "%.0f%%", cons * 100.0),
+                standardText: "≥75% regularity",
+                yearsYoungerDelta: yearsForHazard(lnH)
+            ))
+        }
+        if let lnH = hazards["steps"], let meanSteps = WhoopMath.mean(stepVals) {
+            breakdowns.append(WhoopLongevityFactorBreakdown(
+                id: "steps", title: "Daily Steps",
+                actualText: "\(Int(meanSteps.rounded())) steps/d",
+                standardText: "7,000–11,000 ref",
+                yearsYoungerDelta: yearsForHazard(lnH)
+            ))
+        }
+        if let lnH = hazards["vo2max"], let pair = vo2MaxPair {
+            breakdowns.append(WhoopLongevityFactorBreakdown(
+                id: "vo2max", title: "VO2 Max vs Expected",
+                actualText: String(format: "%.1f mL/kg/m", pair.actual),
+                standardText: String(format: "%.1f expected", pair.expected),
+                yearsYoungerDelta: yearsForHazard(lnH)
+            ))
+        }
+
         return WhoopVitalityResult(
             bodyAge: bodyAge,
             deltaYearsYounger: deltaYounger,
             vitalityScore: vitality,
             netLogHazard: netLnH,
             factorHazards: hazards,
-            factorsUsed: hazards.count
+            factorsUsed: hazards.count,
+            factorBreakdowns: breakdowns
         )
     }
 }

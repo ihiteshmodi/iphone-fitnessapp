@@ -212,25 +212,44 @@ struct WhoopRecoveryDetailView: View {
         .accessibilityIdentifier("whoop-recovery-hero")
     }
 
+    private func mappedExplorerMetricId(for contributorId: String) -> String {
+        switch contributorId {
+        case "hrv": return "rmssd"
+        case "rhr": return "rhr"
+        case "resp": return "resp_rate"
+        case "temp": return "skin_temp_adc"
+        default: return "rmssd"
+        }
+    }
+
     private func contributorsCard(_ snap: WhoopDashboardSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionLabel("What went into recovery · 28d baseline")
+                SectionLabel("What went into recovery · Tap any metric")
                 Spacer()
-                SectionLabel("7d trend")
+                SectionLabel("28d band ›")
             }
             ForEach(snap.contributors) { item in
-                HStack(spacing: 10) {
-                    RingView(progress: item.ringProgress, size: 40, lineWidth: 4, label: item.ringLabel, color: item.tone.color)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
-                        Text(item.subtitle).font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                NavigationLink {
+                    WhoopMetricsExplorerView(initialDay: currentDay, initialMetricId: mappedExplorerMetricId(for: item.id))
+                } label: {
+                    HStack(spacing: 10) {
+                        RingView(progress: item.ringProgress, size: 40, lineWidth: 4, label: item.ringLabel, color: item.tone.color)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                            Text(item.subtitle).font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                        }
+                        Spacer(minLength: 4)
+                        SparklineView(values: item.sparkline, width: 54, height: 18)
+                        Pill(text: item.badgeText, tone: item.tone.pillTone)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(Theme.muted)
                     }
-                    Spacer(minLength: 4)
-                    SparklineView(values: item.sparkline, width: 54, height: 18)
-                    Pill(text: item.badgeText, tone: item.tone.pillTone)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 3)
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("whoop-contributor-\(item.id)")
             }
         }
@@ -858,38 +877,9 @@ struct WhoopSleepDetailView: View {
     }
 
     private func overnightSignalsCard(det: WhoopSleepDetailModel, unit: TemperatureUnitPreference) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionLabel("Overnight Signals (Bedtime → Wake)")
-
-            signalSubChart(title: "Heart rate", summary: det.hrSummary, points: det.hrSignal, color: Theme.red)
-            Divider().background(Theme.line)
-            signalSubChart(title: "HRV (rMSSD)", summary: det.hrvSummary, points: det.hrvSignal, color: Theme.green)
-            Divider().background(Theme.line)
-            signalSubChart(title: "Breathing", summary: det.respSummary, points: det.respSignal, color: Color.cyan)
-            Divider().background(Theme.line)
-            signalSubChart(title: "Skin temp (\(unit.label))", summary: det.tempSummary, points: det.tempSignal, color: Theme.amber)
-        }
-        .card()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("whoop-sleep-overnight-signals-card")
-    }
-
-    @ViewBuilder
-    private func signalSubChart(title: String, summary: String, points: [WhoopIntradayPoint], color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
-                Spacer()
-                Text(summary).font(.system(size: 12.5, weight: .bold)).foregroundColor(Theme.muted)
-            }
-            if points.count >= 2 {
-                let cPts = points.map { ChartPoint(label: $0.label, value: $0.value, series: title) }
-                TrendChart(points: cPts, height: 92, seriesColors: [title: color])
-            } else {
-                Text("Insufficient overnight samples for \(title.lowercased()).")
-                    .font(.system(size: 11.5)).foregroundColor(Theme.muted)
-            }
-        }
+        UnifiedOvernightSignalsCard(det: det, unit: unit, startLabel: det.onsetSec.map(hm), endLabel: det.offsetSec.map(hm))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("whoop-sleep-overnight-signals-card")
     }
 
     private func napsSection(_ snap: WhoopDashboardSnapshot) -> some View {
@@ -1016,12 +1006,19 @@ struct WhoopStepsDetailView: View {
     }
 
     private func hourlyTimelineCard(_ det: WhoopStepsDetailModel) -> some View {
-        let maxHourSteps = max(1, det.hourlySlots.map { $0.steps(selectedZones: Set(0...5)) }.max() ?? 1)
         let activeSlot = selectedHourSlot
+        let chartPoints: [ChartPoint] = det.hourlySlots.flatMap { slot -> [ChartPoint] in
+            let counted = Double(slot.steps(selectedZones: selectedZones))
+            let all = Double(slot.steps(selectedZones: Set(0...5)))
+            return [
+                ChartPoint(label: "\(slot.label):00", value: counted, series: "Counted"),
+                ChartPoint(label: "\(slot.label):00", value: all, series: "All Zones"),
+            ]
+        }
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionLabel("Hourly Step Timeline (00:00 → 23:00)")
+                SectionLabel("Hourly Step Line Timeline (00:00 → 23:00)")
                 Spacer()
                 Button("Select Z1+Z2 Only") { selectedZones = [1, 2] }
                     .font(.system(size: 11, weight: .bold)).foregroundColor(Theme.green)
@@ -1032,7 +1029,7 @@ struct WhoopStepsDetailView: View {
                 let selCnt = s.steps(selectedZones: selectedZones)
                 let allCnt = s.steps(selectedZones: Set(0...5))
                 HStack {
-                    Text("\(s.label)–\(String(format: "%02d:59", s.hour))")
+                    Text("\(s.label):00–\(String(format: "%02d:59", s.hour))")
                         .font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundColor(Theme.green)
                     Text("\(selCnt) counted (\(allCnt) all zones · Walk \(s.walkSteps) / Run \(s.runSteps))")
                         .font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.text)
@@ -1042,46 +1039,32 @@ struct WhoopStepsDetailView: View {
                 .background(Theme.card2).clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            GeometryReader { geo in
-                let w = geo.size.width
-                let h = geo.size.height
-                let step = w / 24.0
-                let barW = max(4, step - 3)
-
-                HStack(alignment: .bottom, spacing: max(1.5, step - barW)) {
-                    ForEach(det.hourlySlots) { slot in
-                        let allVal = slot.steps(selectedZones: Set(0...5))
-                        let selVal = slot.steps(selectedZones: selectedZones)
-                        let isSel = (slot.hour == activeSlot?.hour)
-                        ZStack(alignment: .bottom) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Theme.muted.opacity(0.22))
-                                .frame(width: barW, height: max(3, h * CGFloat(Double(allVal) / Double(maxHourSteps))))
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(isSel ? Theme.gold : Theme.green)
-                                .frame(width: barW, height: max(2, h * CGFloat(Double(selVal) / Double(maxHourSteps))))
-                        }
-                    }
-                }
-                .contentShape(Rectangle())
-                .gesture(
+            if chartPoints.count >= 4 {
+                TrendChart(
+                    points: chartPoints,
+                    height: 140,
+                    seriesColors: [
+                        "Counted": Theme.green,
+                        "All Zones": Theme.muted.opacity(0.45),
+                    ]
+                )
+                .simultaneousGesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { drag in
-                            let idx = min(23, max(0, Int((drag.location.x / max(1, w)) * 24.0)))
-                            selectedHourSlot = det.hourlySlots[idx]
+                            let w = max(1.0, UIScreen.main.bounds.width - 64.0)
+                            let idx = min(max(0, det.hourlySlots.count - 1), max(0, Int((drag.location.x / w) * Double(max(1, det.hourlySlots.count)))))
+                            if idx < det.hourlySlots.count {
+                                selectedHourSlot = det.hourlySlots[idx]
+                            }
                         }
                 )
+            } else {
+                Text("No hourly step samples recorded on \(det.date.string).")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted)
             }
-            .frame(height: 118)
 
-            HStack {
-                Text("00:00").font(.system(size: 10.5)).foregroundColor(Theme.muted)
-                Spacer()
-                Text("Green = checked zones · Grey = excluded zones · Drag to inspect hour")
-                    .font(.system(size: 10)).foregroundColor(Theme.muted)
-                Spacer()
-                Text("23:00").font(.system(size: 10.5)).foregroundColor(Theme.muted)
-            }
+            Text("Green line = checked zones · Muted line = all zones · Drag across line to inspect hour.")
+                .font(.system(size: 10.5)).foregroundColor(Theme.muted)
         }
         .card()
         .accessibilityElement(children: .contain)
@@ -1176,5 +1159,254 @@ struct WhoopStepsDetailView: View {
             reload()
             session.didChange()
         }
+    }
+}
+
+// MARK: - Unified 4-Signal Overnight Canvas with 28-Day Personal Baseline Bands & Single Shared Scrubber
+
+private struct UnifiedOvernightSignalsCard: View {
+    let det: WhoopSleepDetailModel
+    let unit: TemperatureUnitPreference
+    let startLabel: String?
+    let endLabel: String?
+
+    @State private var scrubFraction: Double?
+
+    private struct SignalLane {
+        let id: String
+        let title: String
+        let unitSuffix: String
+        let summary: String
+        let color: Color
+        let points: [WhoopIntradayPoint]
+        let band: WhoopSignalBaselineBand?
+        let decimals: Int
+    }
+
+    private var lanes: [SignalLane] {
+        [
+            SignalLane(id: "hr", title: "Heart rate", unitSuffix: "bpm", summary: det.hrSummary, color: Theme.red, points: det.hrSignal, band: det.hrBaselineBand, decimals: 0),
+            SignalLane(id: "hrv", title: "HRV (rMSSD)", unitSuffix: "ms", summary: det.hrvSummary, color: Theme.green, points: det.hrvSignal, band: det.hrvBaselineBand, decimals: 0),
+            SignalLane(id: "resp", title: "Breathing", unitSuffix: "br/m", summary: det.respSummary, color: Color.cyan, points: det.respSignal, band: det.respBaselineBand, decimals: 1),
+            SignalLane(id: "temp", title: "Skin temp", unitSuffix: unit.label, summary: det.tempSummary, color: Theme.amber, points: det.tempSignal, band: det.tempBaselineBand, decimals: 1),
+        ]
+    }
+
+    var body: some View {
+        let hasData = lanes.contains { $0.points.count >= 2 }
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionLabel("Overnight Signals · Unified 28d Baseline Canvas")
+                Spacer()
+                Text("Shaded = 28d usual")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(Theme.muted)
+            }
+
+            if !hasData {
+                Text("Insufficient overnight 1 Hz / R-R samples recorded on \(det.dayId).")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.muted)
+            } else {
+                // Legend + 28d usual band summary strip
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 6) {
+                    ForEach(lanes, id: \.id) { lane in
+                        HStack(spacing: 6) {
+                            Circle().fill(lane.color).frame(width: 8, height: 8)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(lane.title)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(Theme.text)
+                                    .lineLimit(1)
+                                if let b = lane.band {
+                                    Text("Usual \(Format.number(b.low, maxDecimals: lane.decimals))–\(Format.number(b.high, maxDecimals: lane.decimals)) \(lane.unitSuffix)")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(Theme.muted)
+                                        .lineLimit(1)
+                                } else {
+                                    Text(lane.summary)
+                                        .font(.system(size: 10))
+                                        .foregroundColor(Theme.muted)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Theme.card2)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+
+                // Unified 4-lane stacked canvas with a single vertical scrubber
+                GeometryReader { geo in
+                    let w = max(1.0, geo.size.width)
+                    let totalH = max(1.0, geo.size.height)
+                    let laneGap: CGFloat = 8
+                    let laneH = (totalH - laneGap * 3.0) / 4.0
+
+                    ZStack(alignment: .topLeading) {
+                        ForEach(Array(lanes.enumerated()), id: \.element.id) { idx, lane in
+                            let yTop = CGFloat(idx) * (laneH + laneGap)
+                            laneCanvas(lane: lane, width: w, height: laneH)
+                                .offset(y: yTop)
+                        }
+
+                        if let frac = scrubFraction {
+                            let sx = min(w, max(0, CGFloat(frac) * w))
+                            Path { p in
+                                p.move(to: CGPoint(x: sx, y: 0))
+                                p.addLine(to: CGPoint(x: sx, y: totalH))
+                            }
+                            .stroke(Theme.gold.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { drag in
+                                scrubFraction = min(1.0, max(0.0, Double(drag.location.x / w)))
+                            }
+                    )
+                }
+                .frame(height: 236)
+
+                // Clean Start & End X-axis timestamps ONLY
+                HStack {
+                    Text(startLabel ?? det.hrSignal.first?.label ?? "")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    Text("Slide finger across night to inspect all 4 signals")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    Text(endLabel ?? det.hrSignal.last?.label ?? "")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(Theme.muted)
+                }
+
+                unifiedReadoutCard(fraction: scrubFraction ?? 1.0)
+            }
+        }
+        .card()
+    }
+
+    @ViewBuilder
+    private func laneCanvas(lane: SignalLane, width: CGFloat, height: CGFloat) -> some View {
+        let pts = lane.points
+        let domain: (lo: Double, hi: Double) = {
+            var vals = pts.map(\.value)
+            if let b = lane.band {
+                vals.append(b.low)
+                vals.append(b.high)
+            }
+            let lo = vals.min() ?? 0
+            let hi = vals.max() ?? 1
+            let pad = max((hi - lo) * 0.16, 0.5)
+            return (lo - pad, hi + pad)
+        }()
+        let span = max(1e-6, domain.hi - domain.lo)
+        func yPos(_ v: Double) -> CGFloat {
+            let norm = (v - domain.lo) / span
+            return height * CGFloat(1.0 - min(1.0, max(0.0, norm)))
+        }
+
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(Theme.card2.opacity(0.45))
+                .frame(width: width, height: height)
+
+            // 28d personal baseline shaded band
+            if let b = lane.band {
+                let yHi = yPos(b.high)
+                let yLo = yPos(b.low)
+                let bandH = max(3.0, yLo - yHi)
+                Rectangle()
+                    .fill(lane.color.opacity(0.16))
+                    .frame(width: width, height: bandH)
+                    .offset(y: yHi)
+            }
+
+            if pts.count >= 2 {
+                Path { p in
+                    for (i, pt) in pts.enumerated() {
+                        let x = width * CGFloat(Double(i) / Double(max(1, pts.count - 1)))
+                        let y = yPos(pt.value)
+                        if i == 0 { p.move(to: CGPoint(x: x, y: y)) }
+                        else { p.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                }
+                .stroke(lane.color, style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
+
+                if let frac = scrubFraction {
+                    let pIdx = min(pts.count - 1, max(0, Int((frac * Double(pts.count - 1)).rounded())))
+                    let x = width * CGFloat(Double(pIdx) / Double(max(1, pts.count - 1)))
+                    let y = yPos(pts[pIdx].value)
+                    Circle()
+                        .fill(lane.color)
+                        .frame(width: 7, height: 7)
+                        .position(x: x, y: y)
+                }
+            }
+        }
+        .frame(width: width, height: height)
+        .clipped()
+    }
+
+    private func unifiedReadoutCard(fraction: Double) -> some View {
+        let clamped = min(1.0, max(0.0, fraction))
+        func sample(_ pts: [WhoopIntradayPoint]) -> WhoopIntradayPoint? {
+            guard !pts.isEmpty else { return nil }
+            let idx = min(pts.count - 1, max(0, Int((clamped * Double(pts.count - 1)).rounded())))
+            return pts[idx]
+        }
+        let stageBlock: WhoopHypnogramBlock? = {
+            guard !det.hypnogramBlocks.isEmpty else { return nil }
+            let idx = min(det.hypnogramBlocks.count - 1, max(0, Int((clamped * Double(det.hypnogramBlocks.count - 1)).rounded())))
+            return det.hypnogramBlocks[idx]
+        }()
+
+        let hrSample = sample(det.hrSignal)
+        let hrvSample = sample(det.hrvSignal)
+        let respSample = sample(det.respSignal)
+        let tempSample = sample(det.tempSignal)
+        let timeText = hrSample?.label ?? stageBlock?.timeLabel ?? endLabel ?? "—"
+        let stageText = stageBlock?.stage.rawValue.uppercased() ?? "SLEEP"
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(scrubFraction == nil ? "Latest · \(timeText)" : timeText)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundColor(Theme.gold)
+                Pill(text: stageText, tone: .green)
+                Spacer()
+                if scrubFraction != nil {
+                    Button("Clear") { scrubFraction = nil }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Theme.muted)
+                        .buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 8) {
+                readoutCell("HR", value: hrSample.map { "\(Int($0.value.rounded())) bpm" } ?? "—", color: Theme.red)
+                readoutCell("HRV", value: hrvSample.map { "\(Int($0.value.rounded())) ms" } ?? "—", color: Theme.green)
+                readoutCell("Breath", value: respSample.map { String(format: "%.1f", $0.value) } ?? "—", color: Color.cyan)
+                readoutCell("Temp", value: tempSample.map { String(format: "%.1f%@", $0.value, unit.label) } ?? "—", color: Theme.amber)
+            }
+        }
+        .padding(10)
+        .background(Theme.card2)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func readoutCell(_ label: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.system(size: 9.5, weight: .bold)).foregroundColor(Theme.muted)
+            Text(value).font(.system(size: 12, weight: .bold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

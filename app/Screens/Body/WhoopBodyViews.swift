@@ -152,20 +152,25 @@ struct WhoopBodyEntrySection: View {
                 } label: {
                     HStack(spacing: 10) {
                         let fa = snap.longevity.fitnessAge
+                        let vit = snap.longevity.vitality
                         let faProgress = fa.map { min(1.0, max(0.15, (80.0 - $0.fitnessAge) / 60.0)) } ?? 0.05
                         let faLabel = fa.map { "\(Int($0.fitnessAge.rounded()))" } ?? "—"
                         RingView(progress: faProgress, size: 46, lineWidth: 5, label: faLabel, color: Theme.green)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Fitness Age").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
-                            if let fa {
-                                Text("VO2 \(Format.number(fa.vo2MaxMlKgMin, maxDecimals: 1)) · PAI \(Format.number(fa.pai, maxDecimals: 1))")
+                            Text("Longevity & Vitality").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
+                                .lineLimit(1).minimumScaleFactor(0.85)
+                            if let fa, let vit {
+                                Text("Fit \(Format.number(fa.fitnessAge, maxDecimals: 1))y · Body \(Format.number(vit.bodyAge, maxDecimals: 1))y")
                                     .font(.system(size: 11)).foregroundColor(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
-                                let diff = fa.deltaYearsYounger
-                                Text(diff >= 0 ? "\(Format.number(diff, maxDecimals: 1)) yr younger" : "\(Format.number(abs(diff), maxDecimals: 1)) yr older")
+                                Text("VO2 \(Format.number(fa.vo2MaxMlKgMin, maxDecimals: 1)) · Vitality \(Int(vit.vitalityScore.rounded()))")
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(diff >= 0 ? Theme.green : Theme.amber)
+                                    .foregroundColor(Theme.green)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                            } else if let fa {
+                                Text("Fit Age \(Format.number(fa.fitnessAge, maxDecimals: 1))y · VO2 \(Format.number(fa.vo2MaxMlKgMin, maxDecimals: 1))")
+                                    .font(.system(size: 11)).foregroundColor(Theme.muted).lineLimit(1)
                             } else {
-                                Text("Needs 4+ RHR nights").font(.system(size: 11)).foregroundColor(Theme.muted)
+                                Text("Fitness Age, Body Age & VO2").font(.system(size: 11)).foregroundColor(Theme.muted).lineLimit(1)
                             }
                         }
                         Spacer(minLength: 0)
@@ -176,32 +181,30 @@ struct WhoopBodyEntrySection: View {
                 .accessibilityIdentifier("whoop-fitness-age-tile")
 
                 NavigationLink {
-                    WhoopLongevityView(initialDay: shownDay)
+                    WhoopStressDetailView(initialDay: shownDay)
                 } label: {
                     HStack(spacing: 10) {
-                        let vit = snap.longevity.vitality
-                        let vitProgress = vit.map { min(1.0, max(0.05, $0.vitalityScore / 100.0)) } ?? 0.05
-                        let vitLabel = vit.map { "\(Int($0.vitalityScore.rounded()))" } ?? "—"
-                        RingView(progress: vitProgress, size: 46, lineWidth: 5, label: vitLabel, color: Theme.greenSoft)
+                        Image(systemName: "waveform.path.ecg")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundColor(Theme.amber)
+                            .frame(width: 42, height: 42)
+                            .background(Theme.amber.opacity(0.14))
+                            .clipShape(Circle())
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Vitality").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
-                            if let vit {
-                                Text("Body Age \(Format.number(vit.bodyAge, maxDecimals: 1))")
-                                    .font(.system(size: 11)).foregroundColor(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
-                                let diff = vit.deltaYearsYounger
-                                Text(diff >= 0 ? "\(Format.number(diff, maxDecimals: 1)) yr younger" : "\(Format.number(abs(diff), maxDecimals: 1)) yr older")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(diff >= 0 ? Theme.green : Theme.amber)
-                            } else {
-                                Text("Needs 3+ factors").font(.system(size: 11)).foregroundColor(Theme.muted)
-                            }
+                            Text("Stress").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
+                            Text("24h Diurnal Curve")
+                                .font(.system(size: 11)).foregroundColor(Theme.muted).lineLimit(1)
+                            Text("Day selector & Alertness ›")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Theme.amber)
+                                .lineLimit(1).minimumScaleFactor(0.8)
                         }
                         Spacer(minLength: 0)
                     }
                     .card(padding: 11)
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("whoop-vitality-tile")
+                .accessibilityIdentifier("whoop-open-stress")
             }
 
             HStack(spacing: 10) {
@@ -213,9 +216,9 @@ struct WhoopBodyEntrySection: View {
                             .font(.system(size: 20))
                             .foregroundColor(Theme.green)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Stress & Breathe")
+                            Text("Guided Breathing")
                                 .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
-                            Text("24h Stress · Alertness · 23 Pacers")
+                            Text("23 Pacers · Sigh · Box · Wrist Buzz")
                                 .font(.system(size: 10.5)).foregroundColor(Theme.muted).lineLimit(1)
                         }
                         Spacer(minLength: 0)
@@ -642,7 +645,14 @@ struct WhoopLongevityView: View {
     @State private var liveRunHrTrace: [Int] = []
     @State private var concludeSummary: LiveTreadmillConcludeSummary?
     @State private var editingLog: TreadmillVo2Log?
+    @State private var selectedBreakdownKind: LongevityBreakdownKind?
     @State private var errorMessage: String?
+
+    enum LongevityBreakdownKind: String, Identifiable {
+        case fitnessAge
+        case vitality
+        var id: String { rawValue }
+    }
 
     private let liveRunTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -689,6 +699,11 @@ struct WhoopLongevityView: View {
         }) { summary in
             LiveTreadmillConcludeSheet(summary: summary, service: services.treadmillVo2)
         }
+        .sheet(item: $selectedBreakdownKind) { kind in
+            if let snap = snapshot {
+                WhoopLongevityBreakdownSheet(kind: kind, longevity: snap.longevity)
+            }
+        }
         .errorAlert($errorMessage)
     }
 
@@ -698,79 +713,110 @@ struct WhoopLongevityView: View {
 
     private func heroTwinHoops(_ lon: WhoopLongevityViewModel) -> some View {
         HStack(spacing: 10) {
-            VStack(spacing: 6) {
-                let vo2 = lon.fitnessAge?.vo2MaxMlKgMin
-                RingView(
-                    progress: vo2.map { min(1.0, max(0.15, $0 / 65.0)) } ?? 0.05,
-                    size: 90,
-                    lineWidth: 8,
-                    label: vo2.map { Format.number($0, maxDecimals: 1) } ?? "—",
-                    subLabel: "mL/kg/m",
-                    color: Theme.green
-                )
-                SectionLabel(lon.fitnessAge?.estimator == .nes ? "Nes 2011 · Waist" : "Uth 2004 · HR Ratio")
-                if let fa = lon.fitnessAge {
-                    Text("Fitness Age \(Format.number(fa.fitnessAge, maxDecimals: 1))")
-                        .font(.system(size: 14, weight: .bold)).foregroundColor(Theme.text)
-                    Text("PAI \(Format.number(fa.pai, maxDecimals: 1)) / 15 · ±\(Format.number(fa.see, maxDecimals: 1))")
-                        .font(.system(size: 11)).foregroundColor(Theme.muted)
-                } else {
-                    Text("Needs 4+ RHR days").font(.system(size: 12)).foregroundColor(Theme.muted)
+            Button {
+                if lon.fitnessAge != nil { selectedBreakdownKind = .fitnessAge }
+            } label: {
+                VStack(spacing: 6) {
+                    let vo2 = lon.fitnessAge?.vo2MaxMlKgMin
+                    RingView(
+                        progress: vo2.map { min(1.0, max(0.15, $0 / 65.0)) } ?? 0.05,
+                        size: 90,
+                        lineWidth: 8,
+                        label: vo2.map { Format.number($0, maxDecimals: 1) } ?? "—",
+                        subLabel: "mL/kg/m",
+                        color: Theme.green
+                    )
+                    SectionLabel(lon.fitnessAge?.estimator == .nes ? "Nes 2011 · Waist" : "Uth 2004 · HR Ratio")
+                    if let fa = lon.fitnessAge {
+                        HStack(spacing: 3) {
+                            Text("Fitness Age \(Format.number(fa.fitnessAge, maxDecimals: 1))")
+                                .font(.system(size: 14, weight: .bold)).foregroundColor(Theme.text)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .bold)).foregroundColor(Theme.green)
+                        }
+                        Text("PAI \(Format.number(fa.pai, maxDecimals: 1)) / 15 · Tap for breakdown")
+                            .font(.system(size: 11)).foregroundColor(Theme.muted)
+                    } else {
+                        Text("Needs 4+ RHR days").font(.system(size: 12)).foregroundColor(Theme.muted)
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .card(padding: 14)
             }
-            .frame(maxWidth: .infinity)
-            .card(padding: 14)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("whoop-longevity-fitness-age-card")
 
-            VStack(spacing: 6) {
-                let vit = lon.vitality
-                RingView(
-                    progress: vit.map { min(1.0, max(0.05, $0.vitalityScore / 100.0)) } ?? 0.05,
-                    size: 90,
-                    lineWidth: 8,
-                    label: vit.map { "\(Int($0.vitalityScore.rounded()))" } ?? "—",
-                    subLabel: "vitality",
-                    color: Theme.greenSoft
-                )
-                SectionLabel("Gompertz Hazard")
-                if let vit {
-                    Text("Body Age \(Format.number(vit.bodyAge, maxDecimals: 1))")
-                        .font(.system(size: 14, weight: .bold)).foregroundColor(Theme.text)
-                    Text("\(vit.factorsUsed) factors · \(Format.number(vit.deltaYearsYounger, maxDecimals: 1)) yr")
-                        .font(.system(size: 11)).foregroundColor(Theme.muted)
-                } else {
-                    Text("Needs 3+ factors").font(.system(size: 12)).foregroundColor(Theme.muted)
+            Button {
+                if lon.vitality != nil { selectedBreakdownKind = .vitality }
+            } label: {
+                VStack(spacing: 6) {
+                    let vit = lon.vitality
+                    RingView(
+                        progress: vit.map { min(1.0, max(0.05, $0.vitalityScore / 100.0)) } ?? 0.05,
+                        size: 90,
+                        lineWidth: 8,
+                        label: vit.map { "\(Int($0.vitalityScore.rounded()))" } ?? "—",
+                        subLabel: "vitality",
+                        color: Theme.greenSoft
+                    )
+                    SectionLabel("Gompertz Hazard")
+                    if let vit {
+                        HStack(spacing: 3) {
+                            Text("Body Age \(Format.number(vit.bodyAge, maxDecimals: 1))")
+                                .font(.system(size: 14, weight: .bold)).foregroundColor(Theme.text)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .bold)).foregroundColor(Theme.green)
+                        }
+                        Text("\(vit.factorsUsed) factors · Tap for breakdown")
+                            .font(.system(size: 11)).foregroundColor(Theme.muted)
+                    } else {
+                        Text("Needs 3+ factors").font(.system(size: 12)).foregroundColor(Theme.muted)
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .card(padding: 14)
             }
-            .frame(maxWidth: .infinity)
-            .card(padding: 14)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("whoop-longevity-body-age-card")
         }
         .accessibilityIdentifier("whoop-longevity-hero")
     }
 
     private func vitalityDriversGrid(_ vit: WhoopVitalityResult) -> some View {
-        let items: [(String, String, Double)] = [
-            ("rhr", "Resting HR", vit.factorHazards["rhr"] ?? 0),
-            ("hrv", "HRV vs Age", vit.factorHazards["hrv"] ?? 0),
-            ("sleep", "Sleep Hours", vit.factorHazards["sleep"] ?? 0),
-            ("steps", "Daily Steps", vit.factorHazards["steps"] ?? 0),
-        ]
         return VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Vitality log-hazard drivers")
+            HStack {
+                SectionLabel("Vitality log-hazard drivers (\(vit.factorBreakdowns.count) active)")
+                Spacer()
+                Button("Full details ›") { selectedBreakdownKind = .vitality }
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(Theme.green)
+                    .buttonStyle(.plain)
+            }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(items, id: \.0) { _, title, lnH in
-                    let protective = lnH <= 0
-                    let yrs = -lnH * 0.75 / (log(2.0) / 8.0)
-                    HStack(spacing: 10) {
-                        RingView(progress: protective ? 0.85 : 0.45, size: 42, lineWidth: 4, color: protective ? Theme.green : Theme.amber)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
-                            Text(yrs >= 0 ? "+\(Format.number(yrs, maxDecimals: 1)) yr younger" : "\(Format.number(yrs, maxDecimals: 1)) yr")
-                                .font(.system(size: 11))
-                                .foregroundColor(protective ? Theme.green : Theme.amber)
+                ForEach(vit.factorBreakdowns) { item in
+                    let yrs = item.yearsYoungerDelta
+                    let protective = yrs >= 0
+                    Button {
+                        selectedBreakdownKind = .vitality
+                    } label: {
+                        HStack(spacing: 10) {
+                            RingView(progress: protective ? 0.85 : 0.45, size: 40, lineWidth: 4, color: protective ? Theme.green : Theme.amber)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title).font(.system(size: 12.5, weight: .semibold)).foregroundColor(Theme.text)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                Text("\(item.actualText) vs \(item.standardText)")
+                                    .font(.system(size: 10.5)).foregroundColor(Theme.muted)
+                                    .lineLimit(1).minimumScaleFactor(0.75)
+                                Text(yrs >= 0 ? "+\(Format.number(yrs, maxDecimals: 1)) yr younger" : "−\(Format.number(abs(yrs), maxDecimals: 1)) yr older")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(protective ? Theme.green : Theme.amber)
+                            }
+                            Spacer(minLength: 0)
                         }
-                        Spacer(minLength: 0)
+                        .card(padding: 11)
                     }
-                    .card(padding: 11)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("whoop-vitality-driver-\(item.id)")
                 }
             }
         }
@@ -1036,12 +1082,102 @@ struct WhoopSleepOverrideSheet: View {
                 }
             }
             .onAppear {
-                if let on = current.onsetSec { onsetDate = Date(timeIntervalSince1970: TimeInterval(on)) }
-                else { onsetDate = Date().addingTimeInterval(-8 * 3600) }
-                if let off = current.offsetSec { offsetDate = Date(timeIntervalSince1970: TimeInterval(off)) }
-                else { offsetDate = Date() }
+                let dayStart: TimeInterval = {
+                    if let iso = ISODate(dayId),
+                       let bounds = WhoopSubstrateGates.calendarDayBounds(for: iso) {
+                        return TimeInterval(bounds.dayStartSec)
+                    }
+                    return Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+                }()
+                if let on = current.onsetSec, on > 1_000_000_000 {
+                    onsetDate = Date(timeIntervalSince1970: TimeInterval(on))
+                } else {
+                    onsetDate = Date(timeIntervalSince1970: dayStart - 2.5 * 3600)
+                }
+                if let off = current.offsetSec, off > 1_000_000_000 {
+                    offsetDate = Date(timeIntervalSince1970: TimeInterval(off))
+                } else {
+                    offsetDate = Date(timeIntervalSince1970: dayStart + 7.0 * 3600)
+                }
             }
             .errorAlert($errorMessage)
+        }
+    }
+}
+
+private struct WhoopLongevityBreakdownSheet: View {
+    let kind: WhoopLongevityView.LongevityBreakdownKind
+    let longevity: WhoopLongevityViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    summaryBanner
+                    SectionLabel("Contributing Factors · Actual vs Standard")
+                    ForEach(rows) { row in
+                        let yrs = row.yearsYoungerDelta
+                        let protective = yrs >= 0
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(row.title)
+                                    .font(.system(size: 14.5, weight: .bold))
+                                    .foregroundColor(Theme.text)
+                                Text("Your 7d value: \(row.actualText)")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundColor(Theme.greenSoft)
+                                Text("Reference standard: \(row.standardText)")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(Theme.muted)
+                            }
+                            Spacer(minLength: 4)
+                            Pill(
+                                text: yrs >= 0 ? "+\(Format.number(yrs, maxDecimals: 1)) yr younger" : "−\(Format.number(abs(yrs), maxDecimals: 1)) yr older",
+                                tone: protective ? .green : .amber
+                            )
+                        }
+                        .card(padding: 13)
+                    }
+                }
+                .padding(16)
+            }
+            .screenBackground()
+            .navigationTitle(kind == .fitnessAge ? "Fitness Age Breakdown" : "Body Age & Vitality (\(rows.count) Factors)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var summaryBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel("Chronological Age \(Format.number(longevity.chronoAge, maxDecimals: 1)) yrs")
+            if kind == .fitnessAge, let fa = longevity.fitnessAge {
+                Text("Fitness Age \(Format.number(fa.fitnessAge, maxDecimals: 1)) yrs (\(fa.deltaYearsYounger >= 0 ? "\(Format.number(fa.deltaYearsYounger, maxDecimals: 1)) yr younger" : "\(Format.number(abs(fa.deltaYearsYounger), maxDecimals: 1)) yr older"))")
+                    .font(.system(size: 18, weight: .bold)).foregroundColor(Theme.text)
+                Text("HUNT3 Nes et al. (2011) cardiorespiratory VO2max & PAI age-equivalence model.")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted)
+            } else if let vit = longevity.vitality {
+                Text("Body Age \(Format.number(vit.bodyAge, maxDecimals: 1)) yrs · Vitality \(Int(vit.vitalityScore.rounded())) / 100")
+                    .font(.system(size: 18, weight: .bold)).foregroundColor(Theme.text)
+                Text("Gompertz log-hazard composite across all \(vit.factorsUsed) measured recovery, sleep, and activity factors (0.75 overlap shrinkage).")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted)
+            }
+        }
+        .card(highlighted: true)
+    }
+
+    private var rows: [WhoopLongevityFactorBreakdown] {
+        switch kind {
+        case .fitnessAge:
+            return longevity.fitnessAge?.factorBreakdowns ?? []
+        case .vitality:
+            return longevity.vitality?.factorBreakdowns ?? []
         }
     }
 }

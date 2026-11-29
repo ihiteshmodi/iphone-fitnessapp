@@ -65,6 +65,9 @@ final class WhoopLongevityAndStepsTests: XCTestCase {
         // Vitality & Body Age (Gompertz mortality log-hazards)
         let vit = try XCTUnwrap(WhoopLongevityEngines.computeVitality(days7: days, chronoAge: 30.0))
         XCTAssertGreaterThanOrEqual(vit.factorsUsed, 5)
+        XCTAssertEqual(vit.factorBreakdowns.count, vit.factorsUsed, "Every factor counted in factorsUsed must appear in factorBreakdowns")
+        XCTAssertTrue(vit.factorBreakdowns.contains { $0.id == "consistency" }, "5th factor Sleep Consistency must be included")
+        XCTAssertFalse(nes.factorBreakdowns.isEmpty, "Fitness Age must expose tappable factor breakdowns")
         XCTAssertLessThan(vit.bodyAge, 30.0)
         XCTAssertGreaterThan(vit.vitalityScore, 55.0)
     }

@@ -11,3 +11,14 @@ Feature: WHOOP Dashboard, Recovery/Sleep, Longevity & Coaching Presenter
     And the Recovery detail includes 4 contributor sparklines, 4-stage sleep breakdown, target bedtime, and pending nap/workout proposals
     And the Longevity snapshot computes Nes VO2 Max, Fitness Age, Body Age, and 0-100 Vitality
     And the Coaching snapshot computes 4-mode evaluation, 3h lifting benchmark, and CTL vs ATL trend points
+
+  Scenario: Selecting a day with daytime Strain only and zero overnight data binds header to selected date and shows — for Recovery and Sleep instead of stale prior-day scores
+    Given 2026-11-26 has readiness 51% and tst_min 467m while 2026-11-27 has strain 12.6 and steps 7841 with no overnight metrics
+    When WhoopDashboardPresenter builds the snapshot for 2026-11-27
+    Then scoredRecoveryDayId equals "2026-11-27", Strain shows "12.6", and Recovery and Sleep show "—"
+
+  Scenario: Midnight-relative sleep_onset_sec never leaks as a 1969 Unix epoch timestamp
+    Given 2026-11-26 has sleep_onset_sec -22980 in metric_series and onset_ms 1795622820000 in day_result.window_json
+    When WhoopDashboardPresenter builds the snapshot for 2026-11-26
+    Then sleep.onsetSec equals 1795622820 (a valid 2026 Unix epoch, never negative)
+

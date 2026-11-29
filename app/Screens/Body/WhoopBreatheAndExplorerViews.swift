@@ -33,13 +33,11 @@ struct WhoopBreatheAndStressView: View {
         ScrollView {
             VStack(spacing: 14) {
                 breathingStudioCard
-                stressCurveCard
-                alertnessForecastCard
             }
             .padding(16)
         }
         .screenBackground()
-        .navigationTitle("Stress & Breathe")
+        .navigationTitle("Guided Breathing")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .onAppear(perform: reloadCurves)
@@ -365,6 +363,214 @@ struct WhoopBreatheAndStressView: View {
         }()
         let sleepHrs = snap.sleep.totalSleepMinutes > 0 ? Double(snap.sleep.totalSleepMinutes) / 60.0 : 7.5
         alertness = WhoopAlertnessForecastEngine.compute(wakeLocalHour: wakeHour, sleepDurationHours: sleepHrs)
+    }
+}
+
+/// Dedicated Standalone Stress Screen with in-screen `< Calendar DatePicker >` day selector,
+/// 24-Hour Diurnal / Baevsky Stress Curve, and Three-Process Circadian Alertness Forecast.
+struct WhoopStressDetailView: View {
+    let initialDay: ISODate
+    @EnvironmentObject private var services: Services
+    @EnvironmentObject private var session: AppSession
+    @EnvironmentObject private var whoop: WhoopBLEManager
+
+    @State private var currentDay: ISODate
+    @State private var stressPoints: [WhoopHourlyStressPoint] = []
+    @State private var alertness: WhoopAlertnessForecast?
+
+    init(initialDay: ISODate) {
+        self.initialDay = initialDay
+        _currentDay = State(initialValue: initialDay)
+    }
+
+    private var today: ISODate { services.clock.today() }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                daySelectorBar
+                stressCurveCard
+                alertnessForecastCard
+            }
+            .padding(16)
+        }
+        .screenBackground()
+        .navigationTitle("Stress")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .onAppear(perform: reload)
+        .onChange(of: currentDay) { _ in reload() }
+        .accessibilityIdentifier("whoop-stress-detail-screen")
+    }
+
+    private var daySelectorBar: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 10) {
+                Button {
+                    currentDay = currentDay.adding(days: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Theme.green)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.card)
+                        .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("whoop-stress-prev-day")
+
+                Spacer()
+                DatePicker(
+                    "Stress Date",
+                    selection: Binding(
+                        get: { BodyDates.date(from: currentDay) },
+                        set: { currentDay = BodyDates.day(from: $0) }
+                    ),
+                    in: ...BodyDates.date(from: today),
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .accessibilityIdentifier("whoop-stress-date-picker")
+                Spacer()
+
+                let canAdvance = currentDay < today
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(canAdvance ? Theme.green : Theme.muted.opacity(0.35))
+                    .frame(width: 36, height: 36)
+                    .background(Theme.card)
+                    .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+                    .clipShape(Circle())
+                    .contentShape(Circle())
+                    .onTapGesture(count: 2) {
+                        if canAdvance { currentDay = today }
+                    }
+                    .onTapGesture(count: 1) {
+                        if canAdvance { currentDay = currentDay.adding(days: 1) }
+                    }
+                    .onLongPressGesture(minimumDuration: 0.45) {
+                        if canAdvance { currentDay = today }
+                    }
+                    .allowsHitTesting(canAdvance)
+                    .accessibilityElement()
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("Next day")
+                    .accessibilityIdentifier("whoop-stress-next-day")
+            }
+
+            if currentDay < today {
+                Button("Jump to Today") { currentDay = today }
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(Theme.green)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("whoop-stress-today-button")
+            }
+        }
+    }
+
+    private var stressCurveCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel("Diurnal Stress Curve (24h Baevsky) · \(currentDay.string)")
+                Spacer()
+                Pill(text: "Morning peak → Night taper", tone: .amber)
+            }
+
+            if stressPoints.count >= 2 {
+                let pts = stressPoints.map {
+                    ChartPoint(label: "\($0.label):00", value: $0.score, series: "Stress")
+                }
+                TrendChart(points: pts, height: 156, seriesColors: ["Stress": Theme.amber])
+                let wakeAvg = WhoopMath.mean(stressPoints.filter { !$0.isAsleep }.map(\.score)).map { Int($0.rounded()) } ?? 0
+                let sleepAvg = WhoopMath.mean(stressPoints.filter(\.isAsleep).map(\.score)).map { Int($0.rounded()) } ?? 0
+                HStack(spacing: 12) {
+                    statPill(label: "WAKING MEAN", value: "\(wakeAvg) / 100", color: Theme.amber)
+                    statPill(label: "SLEEP MEAN", value: "\(sleepAvg) / 100", color: Theme.green)
+                }
+                Text("Derived hourly from beat-to-beat R-R interval tightness (Baevsky Stress Index). Drag across the curve to inspect any hour.")
+                    .font(.system(size: 11.5)).foregroundColor(Theme.muted)
+            } else {
+                Text("No 1 Hz / R-R timeline recorded on \(currentDay.string) yet — wear WHOOP across waking & sleep hours to populate the 24h diurnal stress curve.")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted)
+            }
+        }
+        .card()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("whoop-stress-curve-card")
+    }
+
+    private func statPill(label: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 9.5, weight: .bold)).foregroundColor(Theme.muted)
+            Text(value).font(.system(size: 15, weight: .bold)).foregroundColor(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(9)
+        .background(Theme.card2)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var alertnessForecastCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel("Three-Process Circadian Alertness Forecast")
+                Spacer()
+                if let al = alertness {
+                    Pill(text: "Dip \(al.troughLabel)", tone: .green)
+                }
+            }
+
+            if let al = alertness, al.points.count >= 4 {
+                let sampled = stride(from: 0, to: al.points.count, by: max(1, al.points.count / 12)).map { al.points[$0] }
+                let pts = sampled.map { ChartPoint(label: $0.clockLabel, value: $0.value * 100.0, series: "Alertness") }
+                TrendChart(points: pts, height: 124, seriesColors: ["Alertness": Theme.greenSoft])
+                Text("Åkerstedt & Folkard S + C + U − W shape · Lowest 2-hour alertness trough: \(al.troughLabel).")
+                    .font(.system(size: 11.5)).foregroundColor(Theme.muted)
+            } else {
+                Text("Alertness curve populates once last night's wake time and sleep duration are scored for \(currentDay.string).")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted)
+            }
+        }
+        .card()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("whoop-alertness-forecast-card")
+    }
+
+    private func reload() {
+        guard let db = whoop.db else {
+            stressPoints = []
+            alertness = nil
+            return
+        }
+        let snap = whoop.cachedDashboardSnapshot(for: currentDay, fitnessRevision: session.revision)
+            ?? (try? WhoopDashboardPresenter.build(whoopDb: db, fitnessDb: services.db, on: currentDay))
+        let rhr = snap?.longevity.fitnessAge?.medianRhr ?? 54.0
+        let maxHr = Double(snap?.zones.maxHrBpm ?? 190)
+        let span: (Int64, Int64)? = {
+            guard let on = snap?.sleep.onsetSec, let off = snap?.sleep.offsetSec else { return nil }
+            return (on, off)
+        }()
+        stressPoints = (try? WhoopStressCurveEngine.build24HourCurve(
+            whoopDb: db, day: currentDay, rhr: rhr, maxHr: maxHr, sleepSpan: span
+        )) ?? []
+
+        if let sleep = snap?.sleep, sleep.totalSleepMinutes > 0 {
+            let wakeHour: Double = {
+                if let off = sleep.offsetSec {
+                    let dt = Date(timeIntervalSince1970: TimeInterval(off))
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: dt)
+                    return Double(c.hour ?? 7) + Double(c.minute ?? 0) / 60.0
+                }
+                return 7.0
+            }()
+            alertness = WhoopAlertnessForecastEngine.compute(
+                wakeLocalHour: wakeHour,
+                sleepDurationHours: Double(sleep.totalSleepMinutes) / 60.0
+            )
+        } else {
+            alertness = nil
+        }
     }
 }
 

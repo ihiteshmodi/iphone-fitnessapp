@@ -215,22 +215,15 @@ public enum WhoopDashboardPresenter {
         }
 
         let sortedDates = byDate.keys.sorted()
-        // Pick `day.string` if it has overnight sleep/readiness, else latest available scored night <= day
-        let scoredDayId: String = {
-            if let m = byDate[day.string], m["tst_min"] != nil || m["rmssd"] != nil || m["readiness"] != nil {
-                return day.string
-            }
-            return sortedDates.last(where: { d in
-                let m = byDate[d] ?? [:]
-                return m["tst_min"] != nil || m["rmssd"] != nil || m["readiness"] != nil
-            }) ?? day.string
-        }()
-        let curMetrics = byDate[scoredDayId] ?? [:]
-        let todayMetrics = byDate[day.string] ?? [:]
+        let scoredDayId = day.string
+        let curMetrics = byDate[day.string] ?? [:]
+        let todayMetrics = curMetrics
+        let latestScoredDayWithRhr = sortedDates.last(where: { (byDate[$0]?["rhr"] ?? 0) > 0 })
+        let fallbackRhrAnchor = latestScoredDayWithRhr.flatMap { byDate[$0]?["rhr"] } ?? 52.0
 
         // Live 1Hz supplement on `day` when `decoded_onehz` has newer records than `metric_series`
-        var liveSteps = Int((todayMetrics["steps"] ?? curMetrics["steps"] ?? 0).rounded())
-        var liveStrain = todayMetrics["strain"] ?? curMetrics["strain"] ?? 0.0
+        var liveSteps = Int((todayMetrics["steps"] ?? 0).rounded())
+        var liveStrain = todayMetrics["strain"] ?? 0.0
         if let bounds = WhoopSubstrateGates.calendarDayBounds(for: day, calendar: calendar) {
             let stepRes = try WhoopStepsEngine.countStepsFromDatabase(
                 whoopDb: whoopDb, startSec: bounds.dayStartSec, endSec: bounds.dayEndSec,
@@ -251,8 +244,8 @@ public enum WhoopDashboardPresenter {
                     }
                 }
                 if !byMin.isEmpty {
-                    let wakeMins = byMin.values.map { Double($0.reduce(0, +)) / Double($0.count) }
-                    let rhrAnchor = curMetrics["rhr"] ?? 52.0
+                    let wakeMins = byMin.values.map { Double($0.reduce(0, +)) / Double(0 + $0.count) }
+                    let rhrAnchor = curMetrics["rhr"] ?? fallbackRhrAnchor
                     let maxHrAnchor = Double(defaults.oneMileTrialMaxHr ?? Int(WhoopReadinessAndStrainEngine.estimatedTanakaMaxHr(ageYears: ageYears).rounded()))
                     let priorQ = WhoopReadinessAndStrainEngine.valuesBefore(key: "quiet_hrr", dayId: day.string, history: datedHistory)
                     if let sRes = WhoopReadinessAndStrainEngine.computeDailyStrain(
@@ -292,17 +285,34 @@ public enum WhoopDashboardPresenter {
         }
         if let r = readinessInt, r < 34 && consecutiveRed == 0 { consecutiveRed = 1 }
 
-        // Sleep window & manual override check
+        // Sleep window & manual override check (`sleep_onset_sec` in metric_series is midnight-relative, NOT Unix epoch!)
         let manualOverride = try analyticsStore.sleepOverride(for: scoredDayId)
-        var onsetSec: Int64? = manualOverride?.startTs ?? curMetrics["sleep_onset_sec"].map(Int64.init)
+        var onsetSec: Int64? = manualOverride?.startTs
         var offsetSec: Int64? = manualOverride?.endTs
         var bandTrimSec: Int? = nil
         if let winJson = try whoopDb.query("SELECT window_json FROM day_result WHERE day_id = ? ORDER BY algo_version DESC LIMIT 1", [.text(scoredDayId)]).first?.optionalText("window_json"),
            let winObj = (try? JSONSerialization.jsonObject(with: Data(winJson.utf8))) as? [String: Any] {
-            if onsetSec == nil, let onMs = winObj["onset_ms"] as? Double { onsetSec = Int64(onMs / 1000.0) }
-            if offsetSec == nil, let offMs = winObj["offset_ms"] as? Double { offsetSec = Int64(offMs / 1000.0) }
+            if onsetSec == nil, let onMs = (winObj["onset_ms"] as? Double) ?? (winObj["onset_ms"] as? Int).map(Double.init), onMs > 1_000_000_000_000 {
+                onsetSec = Int64(onMs / 1000.0)
+            }
+            if offsetSec == nil, let offMs = (winObj["offset_ms"] as? Double) ?? (winObj["offset_ms"] as? Int).map(Double.init), offMs > 1_000_000_000_000 {
+                offsetSec = Int64(offMs / 1000.0)
+            }
             if let trim = winObj["band_offset_trim_sec"] as? Int { bandTrimSec = trim }
             else if let trimD = winObj["band_offset_trim_sec"] as? Double { bandTrimSec = Int(trimD.rounded()) }
+        }
+        if onsetSec == nil, let relOrEpoch = curMetrics["sleep_onset_sec"],
+           let dayBounds = WhoopSubstrateGates.calendarDayBounds(for: day, calendar: calendar) {
+            if relOrEpoch > 1_000_000_000 {
+                onsetSec = Int64(relOrEpoch.rounded())
+            } else if abs(relOrEpoch) <= 172_800 {
+                onsetSec = dayBounds.dayStartSec + Int64(relOrEpoch.rounded())
+            }
+        }
+        if offsetSec == nil, let on = onsetSec, let tst = curMetrics["tst_min"], tst > 0 {
+            let effRawGuess = curMetrics["efficiency"] ?? 85.0
+            let effFrac = max(0.50, min(1.0, effRawGuess <= 1.05 ? effRawGuess : effRawGuess / 100.0))
+            offsetSec = on + Int64(((tst * 60.0) / effFrac).rounded())
         }
 
         let recalc = manualOverride?.recalculatedStages
@@ -448,10 +458,16 @@ public enum WhoopDashboardPresenter {
                 rDetail = "Autonomic recovery suppressed below your 28-day baseline (\(scoredDayId))."
             }
         } else {
+            let hasAnyOvernightHistory = sortedDates.contains { d in
+                let m = byDate[d] ?? [:]
+                return m["tst_min"] != nil || m["rmssd"] != nil || m["readiness"] != nil
+            }
             rTone = .muted
-            rHeadline = "Calibrating baseline"
-            rPill = "Collecting nights"
-            rDetail = "Wear your WHOOP overnight to populate 28-day HRV & RHR baselines."
+            rHeadline = hasAnyOvernightHistory ? "No overnight data" : "Calibrating baseline"
+            rPill = hasAnyOvernightHistory ? "Not recorded" : "Collecting nights"
+            rDetail = hasAnyOvernightHistory
+                ? "No overnight sleep or HRV samples were recorded for \(scoredDayId)."
+                : "Wear your WHOOP overnight to populate 28-day HRV & RHR baselines."
         }
 
         // Strict Triad Order: 1. Recovery (0-100%), 2. Strain (0-21), 3. Sleep (hours/%)

@@ -69,6 +69,18 @@ public struct WhoopUsualComparisonRow: Identifiable, Equatable, Sendable {
     public let inUsualBand: Bool
 }
 
+public struct WhoopSignalBaselineBand: Equatable, Sendable {
+    public let median: Double
+    public let low: Double
+    public let high: Double
+
+    public init(median: Double, low: Double, high: Double) {
+        self.median = median
+        self.low = low
+        self.high = high
+    }
+}
+
 public struct WhoopSleepDetailModel: Equatable, Sendable {
     public let dayId: String
     public let onsetSec: Int64?
@@ -87,6 +99,10 @@ public struct WhoopSleepDetailModel: Equatable, Sendable {
     public let respSummary: String
     public let tempSignal: [WhoopIntradayPoint]
     public let tempSummary: String
+    public var hrBaselineBand: WhoopSignalBaselineBand? = nil
+    public var hrvBaselineBand: WhoopSignalBaselineBand? = nil
+    public var respBaselineBand: WhoopSignalBaselineBand? = nil
+    public var tempBaselineBand: WhoopSignalBaselineBand? = nil
 }
 
 public struct WhoopHourlyStepsSlot: Identifiable, Equatable, Sendable {
@@ -375,10 +391,10 @@ public enum WhoopDetailPresenters {
             }
         }
 
-        // Load day metrics + 28d history for "Against your usual"
+        // Load day metrics + 28d history for "Against your usual" & overnight signal personal baseline bands
         let histRows = try whoopDb.query("""
             SELECT date, key, value FROM metric_series
-            WHERE date <= ? AND key IN ('tst_min', 'deep_min', 'rem_min', 'light_min', 'efficiency', 'sleep_onset_sec', 'midsleep_sec', 'resp_rate', 'skin_temp_adc')
+            WHERE date <= ? AND key IN ('tst_min', 'deep_min', 'rem_min', 'light_min', 'efficiency', 'sleep_onset_sec', 'midsleep_sec', 'resp_rate', 'skin_temp_adc', 'rhr', 'rmssd')
             ORDER BY date ASC
             """, [.text(dayId)])
         var byDate: [String: [String: Double]] = [:]
@@ -388,6 +404,21 @@ public enum WhoopDetailPresenters {
             }
         }
         let cur = byDate[dayId] ?? [:]
+
+        if onsetSec == nil, let relOrEpoch = cur["sleep_onset_sec"],
+           let dayIso = ISODate(dayId),
+           let dayBounds = WhoopSubstrateGates.calendarDayBounds(for: dayIso, calendar: calendar) {
+            if relOrEpoch > 1_000_000_000 {
+                onsetSec = Int64(relOrEpoch.rounded())
+            } else if abs(relOrEpoch) <= 172_800 {
+                onsetSec = dayBounds.dayStartSec + Int64(relOrEpoch.rounded())
+            }
+        }
+        if offsetSec == nil, let on = onsetSec, let tst = cur["tst_min"], tst > 0 {
+            let effRawGuess = cur["efficiency"] ?? 85.0
+            let effFrac = max(0.50, min(1.0, effRawGuess <= 1.05 ? effRawGuess : effRawGuess / 100.0))
+            offsetSec = on + Int64(((tst * 60.0) / effFrac).rounded())
+        }
 
         let recalc = manualOv?.recalculatedStages
         let tstMin = recalc?.tstMin ?? Int((cur["tst_min"] ?? Double(max(0, ((offsetSec ?? 0) - (onsetSec ?? 0)) / 60))).rounded())
@@ -623,6 +654,24 @@ public enum WhoopDetailPresenters {
             ))
         }
 
+        let bandDates = byDate.keys.filter { $0 <= dayId }.sorted().suffix(28)
+        func makeSignalBand(values: [Double], minSpread: Double) -> WhoopSignalBaselineBand? {
+            guard values.count >= 3, let med = WhoopMath.median(values) else { return nil }
+            let mad = WhoopMath.mad(values, center: med) ?? 0
+            let spread = max(minSpread, 1.4826 * mad)
+            return WhoopSignalBaselineBand(median: med, low: med - spread, high: med + spread)
+        }
+        let hrBand = makeSignalBand(values: bandDates.compactMap { byDate[$0]?["rhr"] }.filter { $0 > 25 }, minSpread: 2.0)
+        let hrvBand = makeSignalBand(values: bandDates.compactMap { byDate[$0]?["rmssd"] }.filter { $0 > 5 }, minSpread: 6.0)
+        let respBand = makeSignalBand(values: bandDates.compactMap { byDate[$0]?["resp_rate"] }.filter { $0 > 5 }, minSpread: 0.6)
+        let tempValsConv: [Double] = bandDates.compactMap { d -> Double? in
+            guard let raw = byDate[d]?["skin_temp_adc"], raw > 0 else { return nil }
+            let c = raw > 100.0 ? (raw / 100.0) : raw
+            guard c >= 25.0 && c <= 42.5 else { return nil }
+            return tempUnit.convert(celsius: c)
+        }
+        let tempBand = makeSignalBand(values: tempValsConv, minSpread: tempUnit == .fahrenheit ? 0.45 : 0.25)
+
         return WhoopSleepDetailModel(
             dayId: dayId,
             onsetSec: onsetSec,
@@ -640,7 +689,11 @@ public enum WhoopDetailPresenters {
             respSignal: respPts,
             respSummary: respSummary,
             tempSignal: tempPts,
-            tempSummary: tempSummary
+            tempSummary: tempSummary,
+            hrBaselineBand: hrBand,
+            hrvBaselineBand: hrvBand,
+            respBaselineBand: respBand,
+            tempBaselineBand: tempBand
         )
     }
 

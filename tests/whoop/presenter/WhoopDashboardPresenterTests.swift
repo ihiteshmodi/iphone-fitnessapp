@@ -54,4 +54,43 @@ final class WhoopDashboardPresenterTests: XCTestCase {
         XCTAssertNotNil(snap.longevity.vitality)
         XCTAssertGreaterThanOrEqual(snap.coaching.ctlSeries.count, 6)
     }
+
+    func testDayWithoutOvernightMetricsBindsHeaderToSelectedDayAndShowsDashesForRecoveryAndSleep() throws {
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+        let store = WhoopAnalyticsStore(whoopDb)
+
+        try store.writeMetric(date: "2026-11-26", key: "readiness", value: 51.0)
+        try store.writeMetric(date: "2026-11-26", key: "tst_min", value: 467.0)
+        try store.writeMetric(date: "2026-11-26", key: "rmssd", value: 82.6)
+        try store.writeMetric(date: "2026-11-26", key: "rhr", value: 53.2)
+
+        try store.writeMetric(date: "2026-11-27", key: "strain", value: 12.6)
+        try store.writeMetric(date: "2026-11-27", key: "steps", value: 7841.0)
+
+        let snap27 = try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: ISODate("2026-11-27")!)
+        XCTAssertEqual(snap27.scoredRecoveryDayId, "2026-11-27")
+        XCTAssertEqual(snap27.triad[0].ringLabel, "—")
+        XCTAssertEqual(snap27.triad[1].ringLabel, "12.6")
+        XCTAssertEqual(snap27.triad[2].ringLabel, "—")
+    }
+
+    func testMidnightRelativeSleepOnsetSecNeverProducesNegativeEpochTimestamp() throws {
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+        let store = WhoopAnalyticsStore(whoopDb)
+
+        try store.writeMetric(date: "2026-11-26", key: "tst_min", value: 467.0)
+        try store.writeMetric(date: "2026-11-26", key: "sleep_onset_sec", value: -22_980.0)
+        try whoopDb.execute("""
+            INSERT INTO day_result (day_id, algo_version, payload_json, window_json, computed_at, readiness)
+            VALUES ('2026-11-26', 124, '{}', '{"onset_ms":1795622820000.0,"offset_ms":1795655730000.0}', 1795660000, 51.35)
+            """)
+
+        let snap = try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: ISODate("2026-11-26")!)
+        XCTAssertEqual(snap.sleep.onsetSec, 1_795_622_820)
+        XCTAssertEqual(snap.sleep.offsetSec, 1_795_655_730)
+    }
 }

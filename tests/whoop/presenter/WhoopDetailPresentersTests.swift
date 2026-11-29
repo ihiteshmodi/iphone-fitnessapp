@@ -65,4 +65,22 @@ final class WhoopDetailPresentersTests: XCTestCase {
         XCTAssertFalse(detail.hrSignal.isEmpty)
         XCTAssertFalse(detail.tempSignal.isEmpty)
     }
+
+    func testSleepDetailComputes28DayPersonalBaselineBandsForAllFourOvernightSignals() throws {
+        let store = try WhoopStore.inMemory()
+        for d in 1...10 {
+            let ds = String(format: "2026-11-%02d", d)
+            try store.db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'rhr', ?)", [.text(ds), .double(52.0 + Double(d % 3))])
+            try store.db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'rmssd', ?)", [.text(ds), .double(76.0 + Double(d % 5) * 2.0)])
+            try store.db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'resp_rate', ?)", [.text(ds), .double(13.8 + Double(d % 3) * 0.3)])
+            try store.db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'skin_temp_adc', ?)", [.text(ds), .double(3500.0 + Double(d % 4) * 15.0)])
+        }
+
+        let detail = try WhoopDetailPresenters.buildSleepDetail(whoopDb: store.db, dayId: "2026-11-10", tempUnit: .celsius)
+        XCTAssertNotNil(detail.hrBaselineBand)
+        XCTAssertNotNil(detail.hrvBaselineBand)
+        XCTAssertNotNil(detail.respBaselineBand)
+        XCTAssertNotNil(detail.tempBaselineBand)
+        XCTAssertEqual(detail.tempBaselineBand?.median ?? 0, 35.15, accuracy: 0.5)
+    }
 }

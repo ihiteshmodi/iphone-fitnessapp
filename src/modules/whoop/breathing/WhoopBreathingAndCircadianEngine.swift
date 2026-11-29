@@ -789,10 +789,10 @@ public enum WhoopMetricsExplorerService {
         .init(id: "dip_pct", title: "Overnight HR Dip", unit: "%", category: "Autonomic"),
         .init(id: "hrr_bpm", title: "Heart Rate Recovery (HRR)", unit: "bpm", category: "Cardio"),
         .init(id: "hrr_tau_s", title: "HRR Decay Tau", unit: "s", category: "Cardio"),
-        .init(id: "tst_min", title: "Total Sleep Duration", unit: "min", category: "Sleep"),
-        .init(id: "deep_min", title: "Deep Sleep (SWS)", unit: "min", category: "Sleep"),
-        .init(id: "rem_min", title: "REM Sleep", unit: "min", category: "Sleep"),
-        .init(id: "light_min", title: "Light Sleep", unit: "min", category: "Sleep"),
+        .init(id: "tst_min", title: "Total Sleep Duration", unit: "h", category: "Sleep"),
+        .init(id: "deep_min", title: "Deep Sleep (SWS)", unit: "h", category: "Sleep"),
+        .init(id: "rem_min", title: "REM Sleep", unit: "h", category: "Sleep"),
+        .init(id: "light_min", title: "Light Sleep", unit: "h", category: "Sleep"),
         .init(id: "efficiency", title: "Sleep Efficiency", unit: "%", category: "Sleep"),
         .init(id: "awakenings", title: "Sustained Awakenings", unit: "count", category: "Sleep"),
         .init(id: "resp_rate", title: "RSA Respiratory Rate", unit: "br/min", category: "Respiratory"),
@@ -802,9 +802,9 @@ public enum WhoopMetricsExplorerService {
         .init(id: "calories", title: "Active Energy", unit: "kcal", category: "Energy"),
         .init(id: "calories_total", title: "Total Daily Energy", unit: "kcal", category: "Energy"),
         .init(id: "strain", title: "Daily Strain (0–21)", unit: "score", category: "Load"),
-        .init(id: "skin_temp_adc", title: "Nightly Skin Temperature", unit: "°C / °F", category: "Wellness"),
+        .init(id: "skin_temp_adc", title: "Nightly Skin Temperature", unit: "°C", category: "Wellness"),
         .init(id: "stress", title: "Nocturnal Stress Index", unit: "0–100", category: "Wellness"),
-        .init(id: "worn_min", title: "Daily Wear Time", unit: "min", category: "Hardware"),
+        .init(id: "worn_min", title: "Daily Wear Time", unit: "h", category: "Hardware"),
     ]
 
     public static func loadTrend(
@@ -814,14 +814,20 @@ public enum WhoopMetricsExplorerService {
         endDate: ISODate,
         tempUnit: TemperatureUnitPreference = .celsius
     ) throws -> WhoopMetricTrendBundle {
-        let def = catalogue.first { $0.id == metricId } ?? .init(id: metricId, title: metricId, unit: "", category: "Other")
+        let baseDef = catalogue.first { $0.id == metricId } ?? .init(id: metricId, title: metricId, unit: "", category: "Other")
+        let def: WhoopMetricDefinition = metricId == "skin_temp_adc"
+            ? WhoopMetricDefinition(id: baseDef.id, title: baseDef.title, unit: tempUnit.label, category: baseDef.category)
+            : baseDef
         let allRows = try whoopDb.query(
             "SELECT date, value FROM metric_series WHERE key = ? AND value IS NOT NULL ORDER BY date ASC",
             [.text(metricId)]
         )
 
+        let hoursIds: Set<String> = ["tst_min", "deep_min", "rem_min", "light_min", "worn_min"]
         func normalize(_ raw: Double) -> Double {
+            if hoursIds.contains(metricId) { return raw / 60.0 }
             if metricId == "efficiency" && raw <= 1.05 && raw > 0 { return raw * 100.0 }
+            if metricId == "brv_cv" && abs(raw) <= 1.5 { return raw * 100.0 }
             if metricId == "skin_temp_adc" {
                 let c = raw > 100.0 ? (raw / 100.0) : raw
                 return tempUnit.convert(celsius: c)

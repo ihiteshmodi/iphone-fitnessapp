@@ -83,4 +83,42 @@ final class WhoopBreathingAndCircadianTests: XCTestCase {
         XCTAssertEqual(TemperatureUnitPreference.celsius.format(celsius: 36.5), "36.5 °C")
         XCTAssertEqual(TemperatureUnitPreference.fahrenheit.format(celsius: 36.5), "97.7 °F")
     }
+
+    func testTwentyFourMetricTrendsUsesNaturalUnitsHoursForSleepAndWearPctForBreathingCvAndDynamicTemp() throws {
+        let db = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: db)
+
+        for d in 20...26 {
+            let ds = "2026-11-\(d)"
+            try db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'tst_min', 467.0)", [.text(ds)])
+            try db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'deep_min', 72.0)", [.text(ds)])
+            try db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'rem_min', 150.0)", [.text(ds)])
+            try db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'light_min', 245.0)", [.text(ds)])
+            try db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'worn_min', 1436.0)", [.text(ds)])
+            try db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'brv_cv', 0.0895)", [.text(ds)])
+            try db.execute("INSERT INTO metric_series (date, key, value) VALUES (?, 'skin_temp_adc', 3505.0)", [.text(ds)])
+        }
+
+        let start = ISODate("2026-11-20")!
+        let end = ISODate("2026-11-26")!
+
+        let tst = try WhoopMetricsExplorerService.loadTrend(whoopDb: db, metricId: "tst_min", startDate: start, endDate: end)
+        XCTAssertEqual(tst.definition.unit, "h")
+        XCTAssertEqual(tst.points.last?.value ?? 0, 467.0 / 60.0, accuracy: 0.02)
+
+        let deep = try WhoopMetricsExplorerService.loadTrend(whoopDb: db, metricId: "deep_min", startDate: start, endDate: end)
+        XCTAssertEqual(deep.definition.unit, "h")
+        XCTAssertEqual(deep.points.last?.value ?? 0, 1.20, accuracy: 0.02)
+
+        let worn = try WhoopMetricsExplorerService.loadTrend(whoopDb: db, metricId: "worn_min", startDate: start, endDate: end)
+        XCTAssertEqual(worn.definition.unit, "h")
+        XCTAssertEqual(worn.points.last?.value ?? 0, 1436.0 / 60.0, accuracy: 0.02)
+
+        let brv = try WhoopMetricsExplorerService.loadTrend(whoopDb: db, metricId: "brv_cv", startDate: start, endDate: end)
+        XCTAssertEqual(brv.definition.unit, "%")
+        XCTAssertEqual(brv.points.last?.value ?? 0, 8.95, accuracy: 0.02)
+
+        let tempF = try WhoopMetricsExplorerService.loadTrend(whoopDb: db, metricId: "skin_temp_adc", startDate: start, endDate: end, tempUnit: .fahrenheit)
+        XCTAssertEqual(tempF.definition.unit, "°F")
+    }
 }

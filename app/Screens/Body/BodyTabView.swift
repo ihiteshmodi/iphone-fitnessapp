@@ -126,30 +126,70 @@ private struct BodyScreen: View {
         }
     }
 
-    /// Steps the calorie maths back to any past day; future days have no data, so forward stops at today.
+    /// Steps the calorie & WHOOP view back/forward 1 day per arrow tap; long-press or double-tap `>` jumps straight to Today.
     private var dayPicker: some View {
-        HStack(spacing: 8) {
-            Button { model.showPreviousDay() } label: { Image(systemName: "chevron.left") }
+        VStack(spacing: 4) {
+            HStack(spacing: 12) {
+                Button {
+                    model.showPreviousDay()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Theme.green)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.card)
+                        .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("body-previous-day")
-            Spacer(minLength: 0)
-            DatePicker("Show day", selection: Binding(get: { BodyDates.date(from: model.shownDay) },
-                                                      set: { model.show(day: BodyDates.day(from: $0)) }),
-                       in: ...BodyDates.date(from: model.today), displayedComponents: .date)
-                .labelsHidden()
-                .accessibilityIdentifier("body-day-picker")
-            Spacer(minLength: 0)
+
+                Spacer(minLength: 0)
+                DatePicker("Show day", selection: Binding(get: { BodyDates.date(from: model.shownDay) },
+                                                          set: { model.show(day: BodyDates.day(from: $0)) }),
+                           in: ...BodyDates.date(from: model.today), displayedComponents: .date)
+                    .labelsHidden()
+                    .accessibilityIdentifier("body-day-picker")
+                Spacer(minLength: 0)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(model.canGoForward ? Theme.green : Theme.muted.opacity(0.35))
+                    .frame(width: 36, height: 36)
+                    .background(Theme.card)
+                    .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+                    .clipShape(Circle())
+                    .contentShape(Circle())
+                    .onTapGesture(count: 2) {
+                        if model.canGoForward { model.show(day: model.today) }
+                    }
+                    .onTapGesture(count: 1) {
+                        if model.canGoForward { model.showNextDay() }
+                    }
+                    .onLongPressGesture(minimumDuration: 0.45) {
+                        if model.canGoForward { model.show(day: model.today) }
+                    }
+                    .allowsHitTesting(model.canGoForward)
+                    .accessibilityElement()
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("Next day")
+                    .accessibilityHint("Tap for next day, double-tap or hold to jump to Today")
+                    .accessibilityIdentifier("body-next-day")
+            }
+
             if model.isShowingPastDay {
-                Button("Today") { model.show(day: model.today) }
-                    .font(.system(size: 13, weight: .semibold))
+                Button("Jump to Today") { model.show(day: model.today) }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Theme.green)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(Theme.card)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("body-back-to-today")
             }
-            Button { model.showNextDay() } label: { Image(systemName: "chevron.right") }
-                .disabled(!model.canGoForward)
-                .accessibilityIdentifier("body-next-day")
         }
-        .font(.system(size: 15, weight: .semibold))
-        .foregroundColor(Theme.green)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 2)
     }
 
     private func onBreakCard(_ period: BreakPeriod) -> some View {
