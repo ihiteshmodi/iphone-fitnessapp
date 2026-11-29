@@ -78,6 +78,8 @@ final class WorkoutFlowUITests: XCTestCase {
         XCTAssertEqual(reps.value as? String, "7")
 
         reps.tap()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 3)
+        sleep(1)
         reps.typeText("12")
         XCTAssertEqual(reps.value as? String, "12", "tapping selects the number, so typing replaces it")
     }

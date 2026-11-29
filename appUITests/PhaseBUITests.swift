@@ -11,13 +11,13 @@ final class PhaseBUITests: XCTestCase {
         let anyEl = element(id)
         XCTAssertTrue(anyEl.waitForExistence(timeout: 10) || scrollUntilHittable(anyEl), "missing \(id)", file: file, line: line)
         let target = app.buttons[id].exists ? app.buttons[id].firstMatch : anyEl
-        for _ in 0..<6 where target.exists && target.frame.minY < 100 { app.swipeDown() }
-        for _ in 0..<6 where target.exists && target.frame.maxY >= app.frame.maxY - 110 { app.swipeUp() }
+        for _ in 0..<12 where target.exists && target.frame.minY < 100 { app.swipeDown() }
+        for _ in 0..<12 where target.exists && (!target.isHittable || target.frame.maxY >= app.frame.maxY - 110) { app.swipeUp() }
         target.tap()
     }
 
     private func scrollUntilHittable(_ target: XCUIElement) -> Bool {
-        for _ in 0..<12 where !target.exists { app.swipeUp() }
+        for _ in 0..<22 where !target.exists { app.swipeUp() }
         return target.exists
     }
 
@@ -106,8 +106,14 @@ final class PhaseBUITests: XCTestCase {
         tap("labs-genetics")
         XCTAssertTrue(app.navigationBars["Genetics"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'TRT/HRT: On'")).firstMatch.waitForExistence(timeout: 5))
+        if app.searchFields.firstMatch.exists {
+            let search = app.searchFields.firstMatch
+            search.tap()
+            search.typeText("vdr\n")
+        }
         tap("labs-gene-row-vdr")
-        XCTAssertTrue(app.staticTexts["Change-Nothing Mandate"].waitForExistence(timeout: 5))
+        let mandate = app.staticTexts["Skip / Do Not Buy — Test Phenotype Directly"]
+        XCTAssertTrue(mandate.waitForExistence(timeout: 5))
     }
 }
 

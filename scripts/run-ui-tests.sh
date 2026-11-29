@@ -33,7 +33,7 @@ stage_database() {
   else
     rm -f /Users/Shared/whoop-ui-seed.sqlite
   fi
-  if [ "$1" = "DietUITests" ] || [ "$1" = "PhaseAUITests" ] || [ "$1" = "PhaseDUITests" ]; then
+  if [ "$1" = "DietUITests" ] || [ "$1" = "PhaseAUITests" ] || [ "$1" = "PhaseDUITests" ] || [ "$1" = "PhaseGUITests" ]; then
     python3 tools/diet-import/demo_diet.py --db /Users/Shared/fitness-ui-seed.sqlite --replace >/dev/null
   fi
 }
@@ -60,7 +60,7 @@ stop_everything() {
 trap 'stop_everything; exit 130' INT TERM
 trap clean_up EXIT
 
-classes=(WorkoutFlowUITests BodyProgressUITests MorePlanDataUITests DietUITests PhaseAUITests PhaseBUITests PhaseCUITests PhaseDUITests PhaseEUITests PhaseFUITests)
+classes=(WorkoutFlowUITests BodyProgressUITests MorePlanDataUITests DietUITests PhaseAUITests PhaseBUITests PhaseCUITests PhaseDUITests PhaseEUITests PhaseFUITests PhaseGUITests)
 [ $# -gt 0 ] && classes=("$@")
 
 total=0

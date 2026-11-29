@@ -66,13 +66,13 @@ final class PhaseFUITests: XCTestCase {
         XCTAssertTrue(element("whoop-gps-vo2-card").exists || scrollUntilExists(element("whoop-gps-vo2-card")))
         goBack()
 
-        XCTAssertTrue(element("whoop-open-breathe-stress").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("whoop-open-breathe-stress").exists || scrollUntilExists(element("whoop-open-breathe-stress")))
         element("whoop-open-breathe-stress").tap()
-        XCTAssertTrue(app.navigationBars["Stress & Breathe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Guided Breathing"].waitForExistence(timeout: 5))
         XCTAssertTrue(element("whoop-breathing-studio-card").exists)
         goBack()
 
-        XCTAssertTrue(element("whoop-open-metrics-explorer").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("whoop-open-metrics-explorer").exists || scrollUntilExists(element("whoop-open-metrics-explorer")))
         element("whoop-open-metrics-explorer").tap()
         XCTAssertTrue(app.navigationBars["24-Metric Trends"].waitForExistence(timeout: 5))
     }
@@ -94,11 +94,11 @@ final class PhaseFUITests: XCTestCase {
         element("coaching-mode-maximizing_vo2_max").tap()
         element("coaching-mode-general_health").tap()
 
-        // More tab: Defaults & Rules + WHOOP Silent Alarms
+        // More tab: Profile & Defaults + WHOOP Silent Alarms
         app.tabBars.buttons["More"].tap()
         let defaultsRow = element("app-defaults-row")
         XCTAssertTrue(defaultsRow.exists || scrollUntilExists(defaultsRow))
         defaultsRow.tap()
-        XCTAssertTrue(app.navigationBars["Defaults & Rules"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Profile & Defaults"].waitForExistence(timeout: 5))
     }
 }
