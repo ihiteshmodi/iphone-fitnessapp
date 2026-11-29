@@ -29,6 +29,7 @@ final class AppSession: ObservableObject {
 
     let clock: AppClock = SystemClock()
     private var fileService: DatabaseFileService?
+    private var cachedInsightBadge: (revision: Int, day: ISODate, count: Int)?
 
     private static let lastExportKey = "lastExportDate"
 
@@ -97,6 +98,19 @@ final class AppSession: ObservableObject {
     func loadBundledData() throws {
         guard let url = Self.bundledDatabaseURL else { throw ValidationError("This app does not include any data") }
         try importDatabase(from: url)
+        if WhoopBLEManager.bundledWhoopDatabaseURL != nil {
+            try? whoop.loadBundledWhoopData()
+        }
+    }
+
+    func insightBadgeCount(services: Services) -> Int {
+        let today = services.clock.today()
+        if let cached = cachedInsightBadge, cached.revision == revision, cached.day == today {
+            return cached.count
+        }
+        let count = (try? services.insights.badgeCount(on: today)) ?? 0
+        cachedInsightBadge = (revision, today, count)
+        return count
     }
 
     /// Starts with an empty database; nothing is imported.

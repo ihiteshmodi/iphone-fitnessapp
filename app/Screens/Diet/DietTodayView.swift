@@ -85,7 +85,7 @@ struct DietTodayView: View {
             SectionLabel("Did you eat these?")
             ForEach(model.unconfirmed, id: \.self) { item in
                 let key = "\(item.date.string)::\(item.meal)"
-                let resolvedHm = catchUpOverrides[key] ?? (try? services.appDefaults.defaultMealTime(forMeal: item.meal)) ?? "19:30"
+                let resolvedHm = catchUpOverrides[key] ?? model.defaultMealTimes[item.meal] ?? "19:30"
                 HStack(spacing: 6) {
                     Text("\(Format.weekdayDate(item.date)) · \(item.meal)")
                         .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)

@@ -44,19 +44,23 @@ struct WhoopBodyEntrySection: View {
                 WhoopPendingReviewBanner(
                     workouts: snap.pendingWorkoutProposals,
                     naps: snap.pendingNapProposals,
-                    onChanged: reload
+                    onChanged: { Task { await reloadAsync() } }
                 )
 
                 longevityGrid(snap)
             }
         }
-        .task(id: "\(shownDay.string)-\(session.revision)-\(whoop.substrateSummary?.oneHzCount ?? 0)") {
-            reload()
+        .task(id: "\(shownDay.string)-\(session.revision)-\(whoop.autoDerivationRevision)") {
+            await reloadAsync()
         }
     }
 
-    private func reload() {
-        snapshot = try? WhoopDashboardPresenter.build(whoopDb: whoop.db, fitnessDb: services.db, on: shownDay)
+    private func reloadAsync() async {
+        if let hit = whoop.cachedDashboardSnapshot(for: shownDay, fitnessRevision: session.revision) {
+            snapshot = hit
+            return
+        }
+        snapshot = await whoop.loadDashboardSnapshot(for: shownDay, fitnessDb: services.db, fitnessRevision: session.revision)
     }
 
     private func triadCard(_ snap: WhoopDashboardSnapshot) -> some View {

@@ -26,14 +26,22 @@ targets:
       - name: Bundle exported database (optional)
         basedOnDependencyAnalysis: false
         script: |
-          SEED="${SRCROOT}/output/fitness.sqlite"
+          # Pick newest dated personal Fitness export (e.g. output/fitness-YYYY-MM-DD.sqlite), falling back to output/fitness.sqlite.
+          # Both are git-ignored, so public GitHub clones contain zero personal Fitness data and skip bundling cleanly.
+          SEED=""
+          LATEST_FIT=$(ls -1t "${SRCROOT}"/output/fitness-[0-9]*.sqlite 2>/dev/null | head -n 1 || true)
+          if [ -n "$LATEST_FIT" ] && [ -f "$LATEST_FIT" ]; then
+            SEED="$LATEST_FIT"
+          elif [ -f "${SRCROOT}/output/fitness.sqlite" ]; then
+            SEED="${SRCROOT}/output/fitness.sqlite"
+          fi
           DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/fitness.sqlite"
-          if [ -f "$SEED" ]; then
-            cp -f "$SEED" "$DEST"
-            echo "Bundled output/fitness.sqlite"
+          if [ -n "$SEED" ] && [ -f "$SEED" ]; then
+            cp -cf "$SEED" "$DEST" 2>/dev/null || cp -f "$SEED" "$DEST"
+            echo "Bundled $(basename "$SEED") as fitness.sqlite"
           else
             rm -f "$DEST"
-            echo "note: output/fitness.sqlite not found, building without bundled data"
+            echo "note: no local fitness*.sqlite found, building clean without personal Fitness data"
           fi
           # Coach presets (non-personal reference templates, kept in the repository and synced silently on launch).
           PRESETS="${SRCROOT}/output/meridian-presets.json"
@@ -51,12 +59,34 @@ targets:
           LABS="${SRCROOT}/output/labs-catalogue.json"
           LABS_DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/labs-catalogue.json"
           if [ -f "$LABS" ]; then cp -f "$LABS" "$LABS_DEST"; else rm -f "$LABS_DEST"; fi
-          # Optional WHOOP / OpenStrap telemetry substrate (personal data, git-ignored; offered in WHOOP Band & More).
-          WHOOP_SEED="${SRCROOT}/output/whoop.sqlite"
+          # Optional WHOOP / OpenStrap telemetry substrate (git-ignored personal data).
+          # Public clones have no output/whoop*.sqlite, so public IPAs never contain personal WHOOP data.
+          # Local Release builds create a cached slimmed VACUUM copy (stripping raw debug wire archives & duplicate samples).
+          WHOOP_SRC=""
+          LATEST_WHOOP=$(ls -1t "${SRCROOT}"/output/whoop-[0-9]*.sqlite 2>/dev/null | head -n 1 || true)
+          if [ -n "$LATEST_WHOOP" ] && [ -f "$LATEST_WHOOP" ]; then
+            WHOOP_SRC="$LATEST_WHOOP"
+          elif [ -f "${SRCROOT}/output/whoop.sqlite" ]; then
+            WHOOP_SRC="${SRCROOT}/output/whoop.sqlite"
+          fi
           WHOOP_DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/whoop.sqlite"
-          if [ -f "$WHOOP_SEED" ]; then
-            cp -f "$WHOOP_SEED" "$WHOOP_DEST"
-            echo "Bundled output/whoop.sqlite"
+          if [ -n "$WHOOP_SRC" ] && [ -f "$WHOOP_SRC" ] && [ "${CONFIGURATION}" = "Release" ]; then
+            mkdir -p "${SRCROOT}/.derived"
+            SLIM_CACHE="${SRCROOT}/.derived/whoop-slim.sqlite"
+            STAMP_FILE="${SRCROOT}/.derived/whoop-slim.stamp"
+            CUR_STAMP="$(basename "$WHOOP_SRC"):$(stat -f '%z:%m' "$WHOOP_SRC")"
+            OLD_STAMP=$(cat "$STAMP_FILE" 2>/dev/null || true)
+            if [ ! -f "$SLIM_CACHE" ] || [ "$CUR_STAMP" != "$OLD_STAMP" ]; then
+              TMP_STAGE="${SRCROOT}/.derived/whoop-stage-$$.sqlite"
+              cp -f "$WHOOP_SRC" "$TMP_STAGE"
+              /usr/bin/sqlite3 "$TMP_STAGE" "DELETE FROM raw_archive_frames; DELETE FROM samples; DELETE FROM events; DROP TABLE IF EXISTS substrate_archive; DROP TABLE IF EXISTS sync_ledger; DROP TABLE IF EXISTS sleep_session_candidates; DROP TABLE IF EXISTS day_checkpoint;" || true
+              rm -f "$SLIM_CACHE"
+              /usr/bin/sqlite3 "$TMP_STAGE" "VACUUM INTO '$SLIM_CACHE';"
+              rm -f "$TMP_STAGE" "$TMP_STAGE-wal" "$TMP_STAGE-shm"
+              echo "$CUR_STAMP" > "$STAMP_FILE"
+            fi
+            cp -cf "$SLIM_CACHE" "$WHOOP_DEST" 2>/dev/null || cp -f "$SLIM_CACHE" "$WHOOP_DEST"
+            echo "Bundled slimmed $(basename "$WHOOP_SRC") as whoop.sqlite"
           else
             rm -f "$WHOOP_DEST"
           fi
@@ -87,6 +117,14 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_PREVIEWS: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+          DEAD_CODE_STRIPPING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          COPY_PHASE_STRIP: YES
+          STRIP_STYLE: all
+          DEPLOYMENT_POSTPROCESSING: YES
   FitnessAppUITests:
     type: bundle.ui-testing
     platform: iOS

@@ -168,15 +168,16 @@ public struct WhoopSessionCoordinator: Sendable {
 
     public mutating func buildManualBackfillRequest() -> [UInt8] {
         syncProgress.isSyncing = true
+        syncProgress.syncedUpToTs = nil
+        syncProgress.windowStartTs = nil
         syncProgress.recordsSyncedThisSession = 0
         syncProgress.burstPacketsReceived = 0
         syncProgress.burstPacketsExpected = nil
         if let dr = lastDataRange {
-            let old = Int64(dr.rangeOldest ?? 0)
-            let front = syncProgress.frontierTs ?? 0
-            syncProgress.windowStartTs = max(front, old) > 0 ? max(front, old) : nil
             syncProgress.windowEndTs = dr.rangeNewest.map(Int64.init)
             syncProgress.rangeNewestTs = dr.rangeNewest.map(Int64.init)
+        } else {
+            syncProgress.windowEndTs = nil
         }
         return WhoopCommands.cmdSendHistorical(seq: seq.nextSync(), profile: profile)
     }
@@ -332,11 +333,21 @@ public struct WhoopSessionCoordinator: Sendable {
         pendingBatch = WhoopSyncBatch(deviceID: deviceID, capturedAtMs: nowMs)
     }
 
-    private mutating func noteDecodedTimestamp(_ tsEpoch: Int) {
+    private mutating func noteDecodedTimestamp(_ tsEpoch: Int, wallNow: Int) {
         let ts64 = Int64(tsEpoch)
         if ts64 > 0 {
-            if syncProgress.windowStartTs == nil {
-                syncProgress.windowStartTs = syncProgress.frontierTs ?? ts64
+            if let curStart = syncProgress.windowStartTs {
+                if ts64 < curStart { syncProgress.windowStartTs = ts64 }
+            } else {
+                syncProgress.windowStartTs = ts64
+            }
+            let targetEnd = max(syncProgress.rangeNewestTs ?? 0, Int64(wallNow), ts64)
+            if let curEnd = syncProgress.windowEndTs {
+                if curEnd <= (syncProgress.windowStartTs ?? ts64) || ts64 > curEnd {
+                    syncProgress.windowEndTs = targetEnd
+                }
+            } else {
+                syncProgress.windowEndTs = targetEnd
             }
             syncProgress.syncedUpToTs = max(syncProgress.syncedUpToTs ?? 0, ts64)
             syncProgress.recordsSyncedThisSession += 1
@@ -353,7 +364,7 @@ public struct WhoopSessionCoordinator: Sendable {
             case .v18(let sample):
                 if recordGate.admit(sample.unix, wallNow: wallNow, sessionOldestUnix: oldest, sessionNewestUnix: newest) {
                     pendingBatch?.gen5Samples.append(sample)
-                    noteDecodedTimestamp(sample.unix)
+                    noteDecodedTimestamp(sample.unix, wallNow: wallNow)
                 } else {
                     gateDropArchivesThisBurst += 1
                     pendingBatch?.archives.append(WhoopRawArchiveRow(
@@ -363,7 +374,7 @@ public struct WhoopSessionCoordinator: Sendable {
             case .ecgRaw(let ecg):
                 if recordGate.admit(ecg.strapSeconds, wallNow: wallNow, sessionOldestUnix: oldest, sessionNewestUnix: newest) {
                     pendingBatch?.ecgRawPackets.append(ecg)
-                    noteDecodedTimestamp(ecg.strapSeconds)
+                    noteDecodedTimestamp(ecg.strapSeconds, wallNow: wallNow)
                 } else {
                     gateDropArchivesThisBurst += 1
                     pendingBatch?.archives.append(WhoopRawArchiveRow(
@@ -383,7 +394,7 @@ public struct WhoopSessionCoordinator: Sendable {
             if inner.count >= WhoopR10Lite.minLength, let r10 = WhoopGen4Decoder.decodeR10Lite(inner) {
                 if recordGate.admit(r10.tsEpoch, wallNow: wallNow, sessionOldestUnix: oldest, sessionNewestUnix: newest) {
                     pendingBatch?.gen4R10Records.append(r10)
-                    noteDecodedTimestamp(r10.tsEpoch)
+                    noteDecodedTimestamp(r10.tsEpoch, wallNow: wallNow)
                 } else {
                     gateDropArchivesThisBurst += 1
                     pendingBatch?.archives.append(WhoopRawArchiveRow(
@@ -393,7 +404,7 @@ public struct WhoopSessionCoordinator: Sendable {
             } else if let r24 = WhoopGen4Decoder.decodeFirmwareAwareR24(inner), r24.histVersion != 25 {
                 if recordGate.admit(r24.tsEpoch, wallNow: wallNow, sessionOldestUnix: oldest, sessionNewestUnix: newest) {
                     pendingBatch?.gen4Records.append(r24)
-                    noteDecodedTimestamp(r24.tsEpoch)
+                    noteDecodedTimestamp(r24.tsEpoch, wallNow: wallNow)
                 } else {
                     gateDropArchivesThisBurst += 1
                     pendingBatch?.archives.append(WhoopRawArchiveRow(
@@ -479,9 +490,14 @@ public struct WhoopSessionCoordinator: Sendable {
         if let dr = resp.dataRange {
             lastDataRange = dr
             syncProgress.rangeNewestTs = dr.rangeNewest.map(Int64.init)
-            if let old = dr.rangeOldest {
-                let front = syncProgress.frontierTs ?? 0
-                syncProgress.windowStartTs = max(front, Int64(old))
+            if !offloadActive {
+                syncProgress.syncedUpToTs = nil
+                if let old = dr.rangeOldest, let new = dr.rangeNewest, new > old {
+                    let front = syncProgress.frontierTs ?? 0
+                    syncProgress.windowStartTs = (front > Int64(old) && front < Int64(new)) ? front : Int64(old)
+                } else {
+                    syncProgress.windowStartTs = nil
+                }
             }
             syncProgress.windowEndTs = dr.rangeNewest.map(Int64.init)
             let blBatch = WhoopSyncBatch(

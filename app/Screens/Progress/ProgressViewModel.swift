@@ -77,11 +77,18 @@ final class ProgressViewModel: ObservableObject {
     @Published private(set) var tolerancePercent = 3.0
 
     private let services: Services
+    private var loadedRevision: Int?
     private static let palette = [Theme.green, Theme.greenSoft, Theme.greenDeep]
 
     init(services: Services) { self.services = services }
 
     var today: ISODate { services.clock.today() }
+
+    func loadIfNeeded(revision: Int) {
+        guard loadedRevision != revision || rings.isEmpty else { return }
+        loadedRevision = revision
+        load()
+    }
 
     func load() {
         do {

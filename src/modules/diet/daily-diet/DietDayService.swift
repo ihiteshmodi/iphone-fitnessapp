@@ -19,8 +19,13 @@ public final class DietDayService {
 
     public func day(_ date: ISODate) throws -> DietDay {
         let book = try library.book()
-        let plan = try plans.plan(inForceOn: date)
         let training = try plans.trainingWeekdays()
+        let rules = try settings.load()
+        return try buildDay(date, book: book, training: training, rules: rules)
+    }
+
+    private func buildDay(_ date: ISODate, book: FoodBook, training: Set<Int>, rules: DietRules) throws -> DietDay {
+        let plan = try plans.plan(inForceOn: date)
         let ticked = Set(try db.query("SELECT meal, food_id FROM diet_day_ticks WHERE day = ?", [.text(date.string)]).map { "\($0.text("meal"))|\($0.int("food_id"))" })
         let mealTimes = Dictionary(uniqueKeysWithValues: try db.query("SELECT meal, ate_at FROM diet_meal_times WHERE day = ?", [.text(date.string)]).map { ($0.text("meal"), $0.text("ate_at")) })
 
@@ -50,7 +55,6 @@ public final class DietDayService {
         let extrasNutrition = extras.reduce(Nutrition.zero) { $0 + $1.nutrition }
         let eatenNutrition = eaten.reduce(Nutrition.zero) { $0 + $1.nutrition }
         let total = eatenNutrition + extrasNutrition
-        let rules = try settings.load()
         let weight = try averageWeightKg(on: date)
         let planned = isOn.reduce(Nutrition.zero) { $0 + $1.nutrition }
         let targets = DietTargets.evaluate(calories: total.calories, protein: total.protein, fat: total.fat, rules: rules, averageWeightKg: weight)
@@ -166,13 +170,21 @@ public final class DietDayService {
     /// Break days, days whose calories were typed by hand, and meals answered "skipped" are never asked about.
     public func unconfirmedMeals(before today: ISODate) throws -> [UnconfirmedMeal] {
         let breaks = try BreakModeService(db).periods()
+        let book = try library.book()
+        let training = try plans.trainingWeekdays()
+        let rules = try settings.load()
+        let startDay = today.adding(days: -Self.unconfirmedLookbackDays)
+        let manualDays = Set(try db.query(
+            "SELECT logged_on FROM calorie_entries WHERE logged_on >= ? AND logged_on < ?",
+            [.text(startDay.string), .text(today.string)]
+        ).map { $0.text("logged_on") })
         var found: [UnconfirmedMeal] = []
         for offset in 1...Self.unconfirmedLookbackDays {
             let date = today.adding(days: -offset)
             guard !breaks.contains(where: { $0.contains(date) }),
-                  try db.query("SELECT 1 FROM calorie_entries WHERE logged_on = ?", [.text(date.string)]).isEmpty else { continue }
+                  !manualDays.contains(date.string) else { continue }
             let skipped = Set(try db.query("SELECT meal FROM diet_meal_skips WHERE day = ?", [.text(date.string)]).map { $0.text("meal") })
-            for meal in try day(date).meals where meal.canTick && meal.tickState == .none && !skipped.contains(meal.name) {
+            for meal in try buildDay(date, book: book, training: training, rules: rules).meals where meal.canTick && meal.tickState == .none && !skipped.contains(meal.name) {
                 found.append(UnconfirmedMeal(date: date, meal: meal.name))
             }
         }

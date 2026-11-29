@@ -176,4 +176,75 @@ final class WhoopSubstrateTests: XCTestCase {
         XCTAssertEqual(postSummary.importedBaselineMaxRecTs, 1_795_750_966)
         XCTAssertEqual(postSummary.strapTrimHex, "c1be00000a000000")
     }
+
+    func testCreateSlimBundledCopyStripsArchiveAndLegacyTablesWhilePreservingPhysiologyAndMetrics() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("whoop-slim-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let srcURL = tempDir.appendingPathComponent("full-whoop.sqlite")
+        do {
+            let srcStore = try WhoopStore(try Database(path: srcURL.path))
+            var b = [UInt8](repeating: 0, count: 112)
+            b[0] = WhoopPacketType.historicalData; b[1] = 18; b[3] = 1
+            let ts: UInt32 = 1_795_700_000
+            b[7] = UInt8(ts & 0xFF); b[8] = UInt8((ts >> 8) & 0xFF); b[9] = UInt8((ts >> 16) & 0xFF); b[10] = UInt8((ts >> 24) & 0xFF)
+            b[14] = 61; b[15] = 1; b[16] = 0x20; b[17] = 0x03
+            let s = try XCTUnwrap(WhoopGen5Decoder.decodeV18(b))
+            let arch = WhoopRawArchiveRow(counter: 2, packetType: 0x2F, recTs: Int(ts), capturedAtMs: 1_795_700_000_000, reason: "debug", frame: Data(repeating: 0xAB, count: 2048))
+            try srcStore.commitSyncBatch(WhoopSyncBatch(gen5Samples: [s], archives: [arch], trimTokenHex: "1122334455667788", capturedAtMs: 1_795_700_001_000))
+            try srcStore.db.execute("INSERT INTO metric_series (date, key, value) VALUES ('2026-11-26', 'readiness', 51.35)")
+            try srcStore.db.execute("""
+                INSERT INTO day_result (day_id, algo_version, payload_json, window_json, computed_at, readiness)
+                VALUES ('2026-11-26', 124, '{}', '{"onset_ms":1795622820000,"offset_ms":1795655730000}', 1795660000, 51.35)
+                """)
+            try srcStore.db.execute("INSERT INTO samples (device_id, ts, counter, hr, hex) VALUES ('', 1795700000, 1, 61, ?)", [.text(String(repeating: "a", count: 4096))])
+        }
+
+        let slimURL = tempDir.appendingPathComponent("slim-whoop.sqlite")
+        let fileSvc = WhoopDatabaseFileService(location: AppDatabaseLocation(directory: tempDir))
+        try fileSvc.createSlimBundledCopy(from: srcURL, to: slimURL)
+
+        let slimStore = try WhoopStore(try Database(path: slimURL.path))
+        XCTAssertEqual(try slimStore.count("decoded_onehz"), 1)
+        XCTAssertEqual(try slimStore.count("decoded_rr"), 1)
+        XCTAssertEqual(try slimStore.count("raw_archive_frames"), 0, "Raw debug wire archive must be emptied in slimmed bundle")
+        let legacySamplesCount = try slimStore.db.query("SELECT COUNT(*) AS c FROM samples").first?.int("c")
+        XCTAssertEqual(legacySamplesCount, 0, "Duplicate legacy samples rows must be cleared in slimmed bundle")
+        let rVal = try slimStore.db.query("SELECT value FROM metric_series WHERE date = '2026-11-26' AND key = 'readiness'").first?.optionalDouble("value")
+        XCTAssertEqual(rVal ?? 0, 51.35, accuracy: 0.01)
+        let drCount = try slimStore.db.query("SELECT COUNT(*) AS c FROM day_result WHERE day_id = '2026-11-26'").first?.int("c")
+        XCTAssertEqual(drCount, 1)
+        XCTAssertEqual(try slimStore.cursorValue("strap_trim"), "1122334455667788")
+    }
+
+    func testMergeDatabaseCopiesMetricSeriesAndDayResultWithoutOverwritingLiveScores() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("whoop-merge-metrics-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileSvc = WhoopDatabaseFileService(location: AppDatabaseLocation(directory: tempDir))
+        let liveStore = try fileSvc.openOrCreateLiveStore()
+        try liveStore.db.execute("INSERT INTO metric_series (date, key, value) VALUES ('2026-11-29', 'readiness', 74.0)")
+
+        let extURL = tempDir.appendingPathComponent("bundled.sqlite")
+        do {
+            let extStore = try WhoopStore(try Database(path: extURL.path))
+            try extStore.db.execute("INSERT INTO metric_series (date, key, value) VALUES ('2026-11-26', 'readiness', 51.35)")
+            try extStore.db.execute("INSERT INTO metric_series (date, key, value) VALUES ('2026-11-29', 'readiness', 40.0)")
+            try extStore.db.execute("""
+                INSERT INTO day_result (day_id, algo_version, payload_json, window_json, computed_at, readiness)
+                VALUES ('2026-11-26', 124, '{}', '{"onset_ms":1795622820000,"offset_ms":1795655730000}', 1795660000, 51.35)
+                """)
+        }
+
+        _ = try fileSvc.mergeDatabase(from: extURL, into: liveStore, nowSec: 1_795_900_000)
+
+        let nov26 = try liveStore.db.query("SELECT value FROM metric_series WHERE date = '2026-11-26' AND key = 'readiness'").first?.optionalDouble("value")
+        let nov29 = try liveStore.db.query("SELECT value FROM metric_series WHERE date = '2026-11-29' AND key = 'readiness'").first?.optionalDouble("value")
+        let dr26 = try liveStore.db.query("SELECT COUNT(*) AS c FROM day_result WHERE day_id = '2026-11-26'").first?.int("c")
+        XCTAssertEqual(nov26 ?? 0, 51.35, accuracy: 0.01)
+        XCTAssertEqual(nov29 ?? 0, 74.0, accuracy: 0.01, "Live readiness on overlapping day must not be overwritten")
+        XCTAssertEqual(dr26, 1)
+    }
 }

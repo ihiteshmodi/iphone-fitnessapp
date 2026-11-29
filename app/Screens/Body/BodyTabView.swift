@@ -80,7 +80,7 @@ private struct BodyScreen: View {
             .navigationTitle("Body")
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task(id: session.revision) { model.load() }
+        .task(id: session.revision) { model.loadIfNeeded(revision: session.revision) }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .calories:

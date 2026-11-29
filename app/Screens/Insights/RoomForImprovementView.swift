@@ -221,6 +221,6 @@ struct RoomForImprovementLink: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("room-for-improvement-link")
-        .task(id: session.revision) { count = (try? services.insights.badgeCount(on: services.clock.today())) ?? 0 }
+        .task(id: session.revision) { count = session.insightBadgeCount(services: services) }
     }
 }

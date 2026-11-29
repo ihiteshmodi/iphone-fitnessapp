@@ -28,6 +28,7 @@ final class DietViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     private let services: Services
+    private var loadedRevision: Int?
 
     init(services: Services, date: ISODate? = nil) {
         self.services = services
@@ -35,6 +36,13 @@ final class DietViewModel: ObservableObject {
     }
 
     var today: ISODate { services.clock.today() }
+    @Published private(set) var defaultMealTimes: [String: String] = [:]
+
+    func loadIfNeeded(revision: Int) {
+        guard loadedRevision != revision || day == nil else { return }
+        loadedRevision = revision
+        load()
+    }
 
     func load() {
         do {
@@ -46,6 +54,7 @@ final class DietViewModel: ObservableObject {
             typedCalories = counted.source == .manual ? counted.calories : nil
             breakPeriod = try services.breaks.current(on: date)
             unconfirmed = date == today && breakPeriod == nil ? try services.dietDays.unconfirmedMeals(before: today) : []
+            defaultMealTimes = (try? services.appDefaults.load().defaultMealTimes) ?? [:]
         } catch {
             errorMessage = error.localizedDescription
         }

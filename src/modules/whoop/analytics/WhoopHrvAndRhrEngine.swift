@@ -155,13 +155,23 @@ public enum WhoopHrvAndRhrEngine {
                 let runLen = end - i
                 if runLen == 1 {
                     // Isolated single artifact: Catmull-Rom cubic spline at t = 0.5 using up to 2 normal neighbors each side
-                    let leftNormals = (0..<i).reversed().filter { classes[$0] == .normal }.prefix(2)
-                    let rightNormals = (end..<n).filter { classes[$0] == .normal }.prefix(2)
+                    var leftNormals: [Int] = []
+                    var li = i - 1
+                    while li >= 0 && leftNormals.count < 2 {
+                        if classes[li] == .normal { leftNormals.append(li) }
+                        li -= 1
+                    }
+                    var rightNormals: [Int] = []
+                    var ri = end
+                    while ri < n && rightNormals.count < 2 {
+                        if classes[ri] == .normal { rightNormals.append(ri) }
+                        ri += 1
+                    }
                     if let l1 = leftNormals.first, let r1 = rightNormals.first {
                         let p1 = rrMs[l1]
-                        let p0 = leftNormals.count > 1 ? rrMs[leftNormals[leftNormals.index(after: leftNormals.startIndex)]] : p1
+                        let p0 = leftNormals.count > 1 ? rrMs[leftNormals[1]] : p1
                         let p2 = rrMs[r1]
-                        let p3 = rightNormals.count > 1 ? rrMs[rightNormals[rightNormals.index(after: rightNormals.startIndex)]] : p2
+                        let p3 = rightNormals.count > 1 ? rrMs[rightNormals[1]] : p2
                         let interp = 0.5 * (2.0 * p1 + (-p0 + p2) * 0.5 + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * 0.25 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * 0.125)
                         if pendingBreak && !nnMs.isEmpty { breaks.insert(nnMs.count) }
                         pendingBreak = false
@@ -454,13 +464,17 @@ public enum WhoopHrvAndRhrEngine {
         let endMs = nnTsMs[n - 1]
         var winPeaksBrpm: [Double] = []
         var wStart = startMs
+        var leftIdx = 0
         while wStart + 300_000 <= endMs {
             let wEnd = wStart + 300_000
+            while leftIdx < n && nnTsMs[leftIdx] < wStart { leftIdx += 1 }
             var tSec: [Double] = []
             var vals: [Double] = []
-            for i in 0..<n where nnTsMs[i] >= wStart && nnTsMs[i] < wEnd {
+            var i = leftIdx
+            while i < n && nnTsMs[i] < wEnd {
                 tSec.append(Double(nnTsMs[i] - wStart) / 1000.0)
                 vals.append(nnMs[i])
+                i += 1
             }
             let coveredSec = vals.reduce(0, +) / 1000.0
             if coveredSec >= 240.0, let m = WhoopMath.mean(vals) {

@@ -47,7 +47,7 @@ private struct ProgressScreen: View {
             .navigationTitle("Progress")
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task(id: session.revision) { model.load() }
+        .task(id: session.revision) { model.loadIfNeeded(revision: session.revision) }
         .sheet(isPresented: $addingSite) {
             ProgressAddSiteSheet(model: model, onSaved: { session.didChange() })
                 .presentationDetents([.medium, .large])

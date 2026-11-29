@@ -335,23 +335,39 @@ public enum WhoopSleepAndNapEngine {
         var epLfhf = [Double?](repeating: nil, count: numEpochs)
         var rrCoveredEpochs = 0
 
+        let rrCount = min(rrMs.count, monoRrTs.count)
+        var rrValid = [Bool](repeating: false, count: rrCount)
+        for i in 0..<rrCount {
+            let v = rrMs[i]
+            guard v >= 300.0 && v <= 2000.0 else { continue }
+            if i > 0 && abs(v - rrMs[i - 1]) > 200.0 { continue }
+            rrValid[i] = true
+        }
+
+        var leftIdx = 0
         for e in 0..<numEpochs {
             let centerMs = (onsetSec + Int64(e * 30 + 15)) * 1000
+            let minMs = centerMs - 150_000
+            let maxMs = centerMs + 150_000
+            while leftIdx < rrCount && monoRrTs[leftIdx] < minMs {
+                leftIdx += 1
+            }
             var beats5m: [Double] = []
             var beats3m: [Double] = []
             var times3mSec: [Double] = []
-            for i in 0..<min(rrMs.count, monoRrTs.count) {
-                let v = rrMs[i]
-                guard v >= 300.0 && v <= 2000.0 else { continue }
-                if i > 0 && abs(v - rrMs[i - 1]) > 200.0 { continue }
-                let dt = abs(monoRrTs[i] - centerMs)
-                if dt <= 150_000 {
+            var i = leftIdx
+            while i < rrCount {
+                let ts = monoRrTs[i]
+                if ts > maxMs { break }
+                if rrValid[i] {
+                    let v = rrMs[i]
                     beats5m.append(v)
-                    if dt <= 90_000 {
+                    if abs(ts - centerMs) <= 90_000 {
                         beats3m.append(v)
-                        times3mSec.append(Double(monoRrTs[i] - (centerMs - 90_000)) / 1000.0)
+                        times3mSec.append(Double(ts - (centerMs - 90_000)) / 1000.0)
                     }
                 }
+                i += 1
             }
             if beats5m.count >= 5 {
                 epSdnn[e] = WhoopMath.sampleStdDev(beats5m)

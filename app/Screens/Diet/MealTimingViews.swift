@@ -113,10 +113,10 @@ struct PreSleepTimingHoopRow: View {
                 .accessibilityIdentifier("checkin-hard-training-warning")
             }
         }
-        .task(id: "\(date.string)-\(session.revision)") {
+        .task(id: "\(date.string)-\(session.revision)-\(whoop.autoDerivationRevision)") {
             let defaults = (try? services.appDefaults.load()) ?? AppDefaultsSnapshot()
-            let snap = try? WhoopDashboardPresenter.build(whoopDb: whoop.db, fitnessDb: services.db, on: date)
-            let bedHm = snap?.sleep.targetBedtimeHm ?? "23:00"
+            let bedHm = whoop.cachedDashboardSnapshot(for: date, fitnessRevision: session.revision)?.sleep.targetBedtimeHm
+                ?? Self.fallbackTargetBedtimeHm(wakeHm: defaults.targetWakeHm, sleepHours: defaults.sleepLiftingHours)
             targetBedHm = bedHm
             let sleepEpoch = Self.bedtimeEpoch(hm: bedHm, afterMealOn: date)
             report = try? LastMealToSleepEvaluator(db: services.db).evaluate(day: date, sleepOnsetEpochSec: sleepEpoch)
@@ -136,6 +136,15 @@ struct PreSleepTimingHoopRow: View {
                 }
             }
         }
+    }
+
+    private static func fallbackTargetBedtimeHm(wakeHm: String, sleepHours: Double) -> String {
+        let parts = wakeHm.split(separator: ":").compactMap { Int($0) }
+        let wakeMin = parts.count == 2 ? (parts[0] * 60 + parts[1]) : (7 * 60)
+        var bedMin = wakeMin - Int((sleepHours * 60.0).rounded())
+        while bedMin < 0 { bedMin += 1440 }
+        bedMin %= 1440
+        return String(format: "%02d:%02d", bedMin / 60, bedMin % 60)
     }
 
     private static func bedtimeEpoch(hm: String, afterMealOn day: ISODate) -> Int64? {

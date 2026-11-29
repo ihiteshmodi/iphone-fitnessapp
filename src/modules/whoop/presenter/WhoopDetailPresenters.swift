@@ -150,15 +150,17 @@ public enum WhoopDetailPresenters {
                 }
             }
 
+            let z2MinBpm = Double(zones.boundsBpm.count > 1 ? zones.boundsBpm[1] : 100)
             let hrRows = try whoopDb.query("""
-                SELECT (rec_ts / 60) AS min_key, AVG(hr) AS avg_hr, COUNT(*) AS n
+                SELECT (rec_ts / 60) AS min_key, AVG(hr) AS avg_hr
                 FROM decoded_onehz
                 WHERE rec_ts >= ? AND rec_ts < ? AND hr >= 25 AND hr <= 230
                 GROUP BY (rec_ts / 60)
-                """, [.int(startBounds.dayStartSec), .int(endBounds.dayEndSec)])
+                HAVING COUNT(*) >= 15 AND AVG(hr) >= ?
+                """, [.int(startBounds.dayStartSec), .int(endBounds.dayEndSec), .double(z2MinBpm - 0.5)])
 
             for r in hrRows {
-                guard r.int("n") >= 15, let avgHr = r.optionalDouble("avg_hr") else { continue }
+                guard let avgHr = r.optionalDouble("avg_hr") else { continue }
                 let minKey = Int64(r.int("min_key"))
                 let secMid = minKey * 60 + 30
                 let isAsleep = sleepSpans.contains { secMid >= $0.0 && secMid < $0.1 }

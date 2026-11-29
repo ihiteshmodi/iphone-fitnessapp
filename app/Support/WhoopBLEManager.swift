@@ -45,6 +45,33 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
     @Published public private(set) var sqliteInspection: WhoopSqliteInspectionSnapshot?
     @Published public private(set) var lastWhoopExport: ISODate?
     @Published public private(set) var foundWhoopFiles: [URL] = []
+    @Published public var onLiveHeartRateSample: ((Int, Int64) -> Void)?
+    @Published public private(set) var restartVerificationMessage: String?
+
+    private final class WorkerState: @unchecked Sendable {
+        var coordinator: WhoopSessionCoordinator?
+        var store: WhoopStore?
+        var cmdChar: CBCharacteristic?
+        var dbPath: String?
+
+        func ensureStore() -> WhoopStore? {
+            if let store { return store }
+            guard let dbPath, !dbPath.isEmpty,
+                  let db = try? Database(path: dbPath) else {
+                return nil
+            }
+            _ = try? db.query("PRAGMA journal_mode = WAL")
+            try? db.execute("PRAGMA synchronous = NORMAL")
+            try? db.execute("PRAGMA busy_timeout = 3000")
+            guard let opened = try? WhoopStore(db) else { return nil }
+            store = opened
+            return opened
+        }
+    }
+
+    private let bleQueue = DispatchQueue(label: "com.hitesh.fitnessapp.whoop.ble", qos: .userInitiated)
+    private let workerQueue = DispatchQueue(label: "com.hitesh.fitnessapp.whoop.worker", qos: .userInitiated)
+    private let worker = WorkerState()
 
     private var central: CBCentralManager?
     private var peripheralsByID: [UUID: CBPeripheral] = [:]
@@ -54,6 +81,10 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
     private var pendingSubscribeCount = 0
     private var restoreNeedsResubscribe = false
     private var manualDisconnect = false
+    private var awaitingRebootDisconnect = false
+    private var awaitingRebootReconnect = false
+    private var rebootRequestedAt: Date?
+    private var lastUiProgressPushMs: Int64 = 0
 
     private var coordinator: WhoopSessionCoordinator?
     private var store: WhoopStore?
@@ -61,12 +92,14 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
     private let clock: AppClock
     private var scanRotationIndex = 0
     private var scanRotationTask: Task<Void, Never>?
+    private var snapshotCache: [String: WhoopDashboardSnapshot] = [:]
 
     private var bondGiveUp = WhoopBondRefusalGiveUp()
     private var marginalRadio = WhoopMarginalRadioDetector()
     private var postBondLoop = WhoopPostBondTimeoutLoopDetector()
 
     private static let lastWhoopExportKey = "lastWhoopExportDate"
+    private static let lastMergedBundleStampKey = "lastMergedBundledWhoopStamp"
 
     public init(location: AppDatabaseLocation?, clock: AppClock) {
         self.fileService = location.map { WhoopDatabaseFileService(location: $0) }
@@ -107,7 +140,49 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         store?.db
     }
 
+    public var databasePath: String? {
+        fileService?.exists == true ? fileService?.databaseURL.path : nil
+    }
+
+    public func invalidateDashboardCache() {
+        snapshotCache.removeAll()
+    }
+
+    public func cachedDashboardSnapshot(for day: ISODate, fitnessRevision: Int) -> WhoopDashboardSnapshot? {
+        let key = "\(day.string)|\(fitnessRevision)|\(autoDerivationRevision)"
+        return snapshotCache[key]
+    }
+
+    public func loadDashboardSnapshot(for day: ISODate, fitnessDb: Database, fitnessRevision: Int) async -> WhoopDashboardSnapshot? {
+        let key = "\(day.string)|\(fitnessRevision)|\(autoDerivationRevision)"
+        if let hit = snapshotCache[key] { return hit }
+
+        let fitPath = fitnessDb.path
+        let whoopPath = databasePath
+        if !fitPath.isEmpty && fitPath != ":memory:" {
+            let built: WhoopDashboardSnapshot? = await Task.detached(priority: .userInitiated) {
+                guard let fDb = try? Database(path: fitPath, readOnly: true) else { return nil }
+                let wDb = whoopPath.flatMap { try? Database(path: $0, readOnly: true) }
+                return try? WhoopDashboardPresenter.build(whoopDb: wDb, fitnessDb: fDb, on: day)
+            }.value
+            if let built {
+                snapshotCache[key] = built
+                return built
+            }
+        }
+        let fallback = try? WhoopDashboardPresenter.build(whoopDb: db, fitnessDb: fitnessDb, on: day)
+        if let fallback { snapshotCache[key] = fallback }
+        return fallback
+    }
+
     // MARK: Database Management (Independent of fitness.sqlite)
+
+    private static func bundleStamp(for url: URL) -> String? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(size)-\(Int64(mtime))"
+    }
 
     public func openExistingStoreIfAvailable() {
         guard let fileService else { return }
@@ -115,6 +190,9 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         let isUITesting = ProcessInfo.processInfo.arguments.contains("--uitesting")
         if !fileService.exists, !isUITesting, let bundled = Self.bundledWhoopDatabaseURL {
             try? fileService.importDatabase(from: bundled, today: clock.today())
+            if let stamp = Self.bundleStamp(for: bundled) {
+                UserDefaults.standard.set(stamp, forKey: Self.lastMergedBundleStampKey)
+            }
         }
         guard fileService.exists else {
             store = nil
@@ -124,18 +202,43 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         do {
             let opened = try fileService.openLiveStore()
             if !isUITesting, let opened, let bundled = Self.bundledWhoopDatabaseURL,
-               let preSum = try? opened.summary(), preSum.oneHzCount < 500_000 {
+               let stamp = Self.bundleStamp(for: bundled),
+               UserDefaults.standard.string(forKey: Self.lastMergedBundleStampKey) != stamp {
                 _ = try? fileService.mergeDatabase(from: bundled, into: opened, nowSec: Int64(Date().timeIntervalSince1970))
+                UserDefaults.standard.set(stamp, forKey: Self.lastMergedBundleStampKey)
             }
             store = opened
-            substrateSummary = try opened?.summary()
-            sqliteInspection = try opened?.inspect(limit: 5)
-            batteryHistoryRows = (try? opened?.batteryHistory(limit: 40)) ?? []
-            if let latest = substrateSummary?.latestRecTs {
-                syncProgress.frontierTs = Int64(latest)
+            invalidateDashboardCache()
+
+            let dbPath = fileService.databaseURL.path
+            workerQueue.async { [weak self] in
+                guard let self else { return }
+                self.worker.dbPath = dbPath
+                self.worker.store = nil
+                guard let bgStore = self.worker.ensureStore() else { return }
+                if !isUITesting {
+                    try? bgStore.runAutomaticWakeDerivation()
+                }
+                let sum = try? bgStore.summary()
+                let insp = try? bgStore.inspect(limit: 5)
+                let batt = (try? bgStore.batteryHistory(limit: 40)) ?? []
+                if let latest = sum?.latestRecTs {
+                    self.worker.coordinator?.seedFrontier(latestRecTs: latest)
+                }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.substrateSummary = sum
+                    self.sqliteInspection = insp
+                    self.batteryHistoryRows = batt
+                    if let latest = sum?.latestRecTs {
+                        self.syncProgress.frontierTs = Int64(latest)
+                    }
+                    if let pct = sum?.latestBatteryPct { self.batteryPct = pct }
+                    if let chg = sum?.latestCharging { self.charging = chg }
+                    self.invalidateDashboardCache()
+                    self.autoDerivationRevision += 1
+                }
             }
-            if let pct = substrateSummary?.latestBatteryPct { batteryPct = pct }
-            if let chg = substrateSummary?.latestCharging { charging = chg }
         } catch {
             faultWarning = "Could not open whoop.sqlite: \(error.localizedDescription)"
         }
@@ -202,8 +305,11 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-        // Close open handle before atomic swap
+        // Close open handles before atomic swap
         store = nil
+        workerQueue.sync {
+            worker.store = nil
+        }
         try fileService.importDatabase(from: url, today: clock.today())
         openExistingStoreIfAvailable()
     }
@@ -244,7 +350,7 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         guard central == nil else { return }
         central = CBCentralManager(
             delegate: self,
-            queue: .main,
+            queue: bleQueue,
             options: [
                 CBCentralManagerOptionRestoreIdentifierKey: Self.restoreID,
                 CBCentralManagerOptionShowPowerAlertKey: true,
@@ -338,17 +444,29 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
     }
 
     public func forceHistoryDrain() {
-        guard let char = cmdToStrapChar, let p = activePeripheral, var coord = coordinator else {
+        guard let char = cmdToStrapChar, let p = activePeripheral, coordinator != nil else {
             lastSyncNote = "Not connected yet — connecting first…"
             connectButtonTapped()
             return
         }
-        coord.seedFrontier(latestRecTs: substrateSummary?.latestRecTs)
-        let frame = coord.buildManualBackfillRequest()
-        coordinator = coord
-        syncProgress = coord.syncProgress
-        writeFrame(frame, to: char, on: p)
-        lastSyncNote = coord.syncProgress.statusText()
+        let latest = substrateSummary?.latestRecTs
+        workerQueue.async { [weak self] in
+            guard let self, var coord = self.worker.coordinator else { return }
+            coord.seedFrontier(latestRecTs: latest)
+            let frame = coord.buildManualBackfillRequest()
+            self.worker.coordinator = coord
+            let snap = coord
+            self.bleQueue.async {
+                let wt: CBCharacteristicWriteType = char.properties.contains(.write) ? .withResponse : .withoutResponse
+                p.writeValue(Data(frame), for: char, type: wt)
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.coordinator = snap
+                self.syncProgress = snap.syncProgress
+                self.lastSyncNote = snap.syncProgress.statusText()
+            }
+        }
     }
 
     public func triggerManualSync() {
@@ -357,10 +475,16 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
 
     @discardableResult
     public func triggerVibrationTest(loops: UInt8 = 1) -> Bool {
-        if let char = cmdToStrapChar, let p = activePeripheral, var coord = coordinator {
-            let frame = coord.buildBuzzRequest(pattern: 2, loops: loops)
-            coordinator = coord
-            writeFrame(frame, to: char, on: p)
+        if let char = cmdToStrapChar, let p = activePeripheral, coordinator != nil {
+            workerQueue.async { [weak self] in
+                guard let self, var coord = self.worker.coordinator else { return }
+                let frame = coord.buildBuzzRequest(pattern: 2, loops: loops)
+                self.worker.coordinator = coord
+                self.bleQueue.async {
+                    let wt: CBCharacteristicWriteType = char.properties.contains(.write) ? .withResponse : .withoutResponse
+                    p.writeValue(Data(frame), for: char, type: wt)
+                }
+            }
             lastSyncNote = "Sent haptic vibration test (\(activeBandProfile.isGen5 ? "0x13" : "0x4F"))"
             return true
         }
@@ -373,12 +497,24 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         guard let char = cmdToStrapChar, let p = activePeripheral, var coord = coordinator,
               let frame = try? coord.buildRestartStrapRequest(userConfirmed: true) else {
             lastSyncNote = "Connect WHOOP band first to send 0x1D restart"
+            restartVerificationMessage = "Connect WHOOP band first before restarting."
             return false
         }
         coordinator = coord
+        workerQueue.async { [weak self] in self?.worker.coordinator = coord }
         manualDisconnect = false
+        awaitingRebootDisconnect = true
+        awaitingRebootReconnect = false
+        rebootRequestedAt = Date()
+        restartVerificationMessage = "Sent 0x1D reboot command — waiting for band hardware reset…"
         writeFrame(frame, to: char, on: p)
-        lastSyncNote = "Sent 0x1D Restart Band — StandingConnect armed for clean reboot"
+        lastSyncNote = "Sent 0x1D Restart Band — verifying hardware disconnect & reboot…"
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 14_000_000_000)
+            guard let self, self.awaitingRebootDisconnect, !self.awaitingRebootReconnect else { return }
+            self.awaitingRebootDisconnect = false
+            self.restartVerificationMessage = "Band stayed connected (no hardware reset observed within 14s). Try Restart Band again."
+        }
         return true
     }
 
@@ -387,6 +523,7 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         if let char = cmdToStrapChar, let p = activePeripheral, var coord = coordinator {
             let frame = coord.buildGetAlarmRequest(slot: 1)
             coordinator = coord
+            workerQueue.async { [weak self] in self?.worker.coordinator = coord }
             writeFrame(frame, to: char, on: p)
             lastAlarmStatusText = "Requested 0x43 GET_ALARM_TIME from strap…"
             return true
@@ -407,6 +544,7 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         guard let char = cmdToStrapChar, let p = activePeripheral, var coord = coordinator else { return }
         let frame = coord.buildRealtimeHrToggle(on: enabled)
         coordinator = coord
+        workerQueue.async { [weak self] in self?.worker.coordinator = coord }
         writeFrame(frame, to: char, on: p)
         if !enabled { liveHrBpm = nil }
     }
@@ -478,7 +616,13 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         peripheral.delegate = self
         connectedName = peripheral.name ?? "WHOOP Strap"
         if coordinator == nil || coordinator?.profile != profile {
-            coordinator = WhoopSessionCoordinator(profile: profile, deviceID: "")
+            let fresh = WhoopSessionCoordinator(profile: profile, deviceID: "")
+            coordinator = fresh
+            let dbPath = fileService?.databaseURL.path
+            workerQueue.async { [weak self] in
+                self?.worker.coordinator = fresh
+                if let dbPath { self?.worker.dbPath = dbPath }
+            }
         }
         if store == nil, let fileService {
             store = try? fileService.openOrCreateLiveStore()
@@ -592,9 +736,12 @@ extension WhoopBLEManager: CBCentralManagerDelegate {
                 if st == .unauthorized {
                     self.faultWarning = "Bluetooth permission denied. Enable Bluetooth in Settings."
                 }
+                // Preserve active/saved reconnect intent across transient OS/LiveContainer permission blips
                 return
             }
-            self.openExistingStoreIfAvailable()
+            if self.store == nil {
+                self.openExistingStoreIfAvailable()
+            }
             guard !self.manualDisconnect else { return }
             if self.phase == .scanning {
                 self.scanWithCurrentFamilyWindow()
@@ -669,6 +816,10 @@ extension WhoopBLEManager: CBCentralManagerDelegate {
     nonisolated public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         Task { @MainActor in
             self.coordinator?.discardActiveBurstOnDisconnect()
+            self.workerQueue.async { [weak self] in
+                self?.worker.coordinator?.discardActiveBurstOnDisconnect()
+                self?.worker.cmdChar = nil
+            }
             if let coord = self.coordinator {
                 self.burst = coord.burstTelemetry
             }
@@ -678,10 +829,16 @@ extension WhoopBLEManager: CBCentralManagerDelegate {
             self.notifyChars.removeAll()
             self.pendingSubscribeCount = 0
 
+            if self.awaitingRebootDisconnect {
+                self.awaitingRebootDisconnect = false
+                self.awaitingRebootReconnect = true
+                self.restartVerificationMessage = "Band powered down for reboot — waiting for fresh reconnect & handshake…"
+            }
+
             // StandingConnect: immediately post zero-radio-duty pending connect unless user explicitly disconnected/forgot
-            if !self.manualDisconnect,
-               UserDefaults.standard.string(forKey: Self.savedUUIDKey) == peripheral.identifier.uuidString,
-               !self.bondGiveUp.stillPaused(now: Date()) {
+            let matchesSaved = UserDefaults.standard.string(forKey: Self.savedUUIDKey) == peripheral.identifier.uuidString
+                || self.activePeripheral?.identifier == peripheral.identifier
+            if !self.manualDisconnect, matchesSaved, !self.bondGiveUp.stillPaused(now: Date()) {
                 self.phase = .reconnecting
                 self.lastSyncNote = "Waiting for WHOOP in range (StandingConnect)…"
                 central.connect(peripheral, options: [
@@ -703,12 +860,16 @@ extension WhoopBLEManager: CBPeripheralDelegate {
                 let idUpper = svc.uuid.uuidString.uppercased()
                 if idUpper == WhoopGattProfile.gen5.service.uppercased() || idUpper == WhoopGattProfile.maverick.service.uppercased() {
                     if self.coordinator?.profile != .gen5 {
-                        self.coordinator = WhoopSessionCoordinator(profile: .gen5, deviceID: "")
+                        let fresh = WhoopSessionCoordinator(profile: .gen5, deviceID: "")
+                        self.coordinator = fresh
+                        self.workerQueue.async { [weak self] in self?.worker.coordinator = fresh }
                     }
                     self.saveTarget(uuid: peripheral.identifier, profile: .gen5)
                 } else if idUpper == WhoopGattProfile.gen4.service.uppercased() {
                     if self.coordinator?.profile != .gen4 {
-                        self.coordinator = WhoopSessionCoordinator(profile: .gen4, deviceID: "")
+                        let fresh = WhoopSessionCoordinator(profile: .gen4, deviceID: "")
+                        self.coordinator = fresh
+                        self.workerQueue.async { [weak self] in self?.worker.coordinator = fresh }
                     }
                     self.saveTarget(uuid: peripheral.identifier, profile: .gen4)
                 }
@@ -739,6 +900,7 @@ extension WhoopBLEManager: CBPeripheralDelegate {
                 let u = c.uuid.uuidString.uppercased()
                 if cmdToSet.contains(u) {
                     self.cmdToStrapChar = c
+                    self.workerQueue.async { [weak self] in self?.worker.cmdChar = c }
                 } else if notifySet.contains(u) {
                     self.notifyChars.append(c)
                     if self.restoreNeedsResubscribe && c.isNotifying {
@@ -770,6 +932,13 @@ extension WhoopBLEManager: CBPeripheralDelegate {
                 coord.seedFrontier(latestRecTs: self.substrateSummary?.latestRecTs)
                 let bootFrames = coord.onLinkReady()
                 self.coordinator = coord
+                let seeded = coord
+                let dbPath = self.fileService?.databaseURL.path
+                self.workerQueue.async { [weak self] in
+                    self?.worker.coordinator = seeded
+                    self?.worker.cmdChar = cmdChar
+                    if let dbPath { self?.worker.dbPath = dbPath }
+                }
                 self.handshake = coord.handshakeTelemetry
                 self.burst = coord.burstTelemetry
                 self.syncProgress = coord.syncProgress
@@ -786,84 +955,118 @@ extension WhoopBLEManager: CBPeripheralDelegate {
         guard error == nil, let data = characteristic.value, !data.isEmpty else { return }
         let bytes = [UInt8](data)
         let charUUID = characteristic.uuid.uuidString
-        Task { @MainActor in
-            if self.store == nil, let fileService = self.fileService {
-                self.store = try? fileService.openOrCreateLiveStore()
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+
+        workerQueue.async { [weak self] in
+            guard let self else { return }
+            if self.worker.dbPath == nil, let loc = self.fileService?.databaseURL.path {
+                self.worker.dbPath = loc
             }
-            guard let store = self.store, var coord = self.coordinator else { return }
-            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            guard var localCoord = self.worker.coordinator,
+                  let bgStore = self.worker.ensureStore() else { return }
+            let cmdChar = self.worker.cmdChar
             let channel = Self.channelForCharacteristic(charUUID)
             do {
-                let out = try coord.receiveRawDataFromStrap(bytes, channel: channel, store: store, nowMs: nowMs)
-                self.coordinator = coord
-                self.handshake = coord.handshakeTelemetry
-                self.burst = coord.burstTelemetry
-                self.isMaverick = coord.isMaverick
-                if let s = coord.serialNumber { self.serialNumber = s }
-                if let pct = coord.batteryPct { self.batteryPct = pct }
-                if let chg = coord.charging { self.charging = chg }
-                if let w = coord.wristOn { self.wristOn = w }
-                self.strapClockDriftSec = coord.strapClockDriftSec
-                self.offloadActive = coord.offloadActive
-                self.syncProgress = coord.syncProgress
-                if let alAct = coord.lastAlarmActive {
-                    if alAct, let alEp = coord.lastAlarmEpoch {
-                        self.lastAlarmStatusText = "Armed on strap: \(WhoopSyncProgressState.formatLocalTime(Int64(alEp)))"
-                    } else {
-                        self.lastAlarmStatusText = "Strap alarm disarmed"
-                    }
-                }
-                if let hr = out.liveHr {
-                    self.liveHrBpm = hr.hrBpm
-                    if !hr.rrMs.isEmpty {
-                        self.liveRrMs.append(contentsOf: hr.rrMs)
-                        if self.liveRrMs.count > 240 {
-                            self.liveRrMs.removeFirst(self.liveRrMs.count - 240)
+                let out = try localCoord.receiveRawDataFromStrap(bytes, channel: channel, store: bgStore, nowMs: nowMs)
+                self.worker.coordinator = localCoord
+                if let cmdChar, !out.txFrames.isEmpty {
+                    self.bleQueue.async {
+                        let writeType: CBCharacteristicWriteType = cmdChar.properties.contains(.write) ? .withResponse : .withoutResponse
+                        for tx in out.txFrames {
+                            peripheral.writeValue(Data(tx), for: cmdChar, type: writeType)
                         }
                     }
-                    let ts = hr.tsEpoch > 0 ? Int64(hr.tsEpoch) : Int64(nowMs / 1000)
-                    self.liveSessionHrSamples.append((tsSec: ts, bpm: hr.hrBpm))
-                    if self.liveSessionHrSamples.count > 10_800 {
-                        self.liveSessionHrSamples.removeFirst(self.liveSessionHrSamples.count - 10_800)
+                }
+
+                var refreshedSummary: WhoopSubstrateSummary?
+                var refreshedInspection: WhoopSqliteInspectionSnapshot?
+                var refreshedBattery: [WhoopBatteryRow]?
+                if out.historyCompleted {
+                    try? bgStore.runAutomaticWakeDerivation()
+                    refreshedSummary = try? bgStore.summary()
+                    refreshedInspection = try? bgStore.inspect(limit: 5)
+                    refreshedBattery = (try? bgStore.batteryHistory(limit: 40)) ?? []
+                    if let latest = refreshedSummary?.latestRecTs {
+                        localCoord.seedFrontier(latestRecTs: latest)
+                        self.worker.coordinator = localCoord
                     }
                 }
 
-                if coord.corruptionTripped {
-                    self.faultWarning = "High BLE frame corruption (>20%). Reconnecting cleanly…"
-                    self.central?.cancelPeripheralConnection(peripheral)
-                    return
-                }
-
-                if let cmdChar = self.cmdToStrapChar {
-                    for tx in out.txFrames {
-                        self.writeFrame(tx, to: cmdChar, on: peripheral)
+                let updatedCoord = localCoord
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.coordinator = updatedCoord
+                    if self.awaitingRebootReconnect, updatedCoord.firmwareVersion != nil {
+                        self.awaitingRebootReconnect = false
+                        let secs = self.rebootRequestedAt.map { max(1, Int(Date().timeIntervalSince($0).rounded())) } ?? 0
+                        self.restartVerificationMessage = "✓ WHOOP Band Reboot Confirmed (reconnected & shook hands in \(secs)s)."
                     }
-                }
-                if out.historyCompleted || !out.txFrames.isEmpty {
+
+                    if updatedCoord.corruptionTripped {
+                        self.faultWarning = "High BLE frame corruption (>20%). Reconnecting cleanly…"
+                        self.central?.cancelPeripheralConnection(peripheral)
+                        return
+                    }
+
+                    if let hr = out.liveHr {
+                        self.liveHrBpm = hr.hrBpm
+                        if !hr.rrMs.isEmpty {
+                            self.liveRrMs.append(contentsOf: hr.rrMs)
+                            if self.liveRrMs.count > 240 {
+                                self.liveRrMs.removeFirst(self.liveRrMs.count - 240)
+                            }
+                        }
+                        let ts = hr.tsEpoch > 0 ? Int64(hr.tsEpoch) : Int64(nowMs / 1000)
+                        self.liveSessionHrSamples.append((tsSec: ts, bpm: hr.hrBpm))
+                        if self.liveSessionHrSamples.count > 10_800 {
+                            self.liveSessionHrSamples.removeFirst(self.liveSessionHrSamples.count - 10_800)
+                        }
+                        self.onLiveHeartRateSample?(hr.hrBpm, ts)
+                    }
+
+                    let shouldPushProgress = out.historyCompleted
+                        || !updatedCoord.offloadActive
+                        || (nowMs - self.lastUiProgressPushMs >= 250)
+                        || updatedCoord.lastAlarmActive != nil
+                    if shouldPushProgress {
+                        self.lastUiProgressPushMs = nowMs
+                        self.handshake = updatedCoord.handshakeTelemetry
+                        self.burst = updatedCoord.burstTelemetry
+                        self.isMaverick = updatedCoord.isMaverick
+                        if let s = updatedCoord.serialNumber { self.serialNumber = s }
+                        if let pct = updatedCoord.batteryPct { self.batteryPct = pct }
+                        if let chg = updatedCoord.charging { self.charging = chg }
+                        if let w = updatedCoord.wristOn { self.wristOn = w }
+                        self.strapClockDriftSec = updatedCoord.strapClockDriftSec
+                        self.offloadActive = updatedCoord.offloadActive
+                        self.syncProgress = updatedCoord.syncProgress
+                        if let alAct = updatedCoord.lastAlarmActive {
+                            if alAct, let alEp = updatedCoord.lastAlarmEpoch {
+                                self.lastAlarmStatusText = "✓ Confirmed on WHOOP Strap: Alarm armed for \(WhoopSyncProgressState.formatLocalTime(Int64(alEp)))"
+                            } else {
+                                self.lastAlarmStatusText = "✓ Confirmed on WHOOP Strap: Alarm disarmed"
+                            }
+                        }
+                        if updatedCoord.burstTelemetry.lastAckWasNack == true {
+                            self.lastSyncNote = "Burst rejected · NACK 0x17 (\(updatedCoord.burstTelemetry.lastAckVerdict))"
+                        } else {
+                            self.lastSyncNote = updatedCoord.syncProgress.statusText()
+                        }
+                    }
+
                     if out.historyCompleted {
-                        try? store.runAutomaticWakeDerivation()
+                        if let refreshedSummary { self.substrateSummary = refreshedSummary }
+                        if let refreshedInspection { self.sqliteInspection = refreshedInspection }
+                        if let refreshedBattery { self.batteryHistoryRows = refreshedBattery }
+                        self.invalidateDashboardCache()
                         self.autoDerivationRevision += 1
                     }
-                    self.substrateSummary = try? store.summary()
-                    self.sqliteInspection = try? store.inspect(limit: 5)
-                    self.batteryHistoryRows = (try? store.batteryHistory(limit: 40)) ?? []
-                    if let latest = self.substrateSummary?.latestRecTs {
-                        coord.seedFrontier(latestRecTs: latest)
-                        self.coordinator = coord
-                        self.syncProgress = coord.syncProgress
-                    }
-                    if out.historyCompleted {
-                        self.lastSyncNote = self.syncProgress.statusText()
-                    } else if coord.burstTelemetry.lastAckWasNack == false {
-                        self.lastSyncNote = self.syncProgress.statusText()
-                    } else if coord.burstTelemetry.lastAckWasNack == true {
-                        self.lastSyncNote = "Burst rejected · NACK 0x17 (\(coord.burstTelemetry.lastAckVerdict))"
-                    }
-                } else if coord.syncProgress.isSyncing && coord.syncProgress.recordsSyncedThisSession % 25 == 0 {
-                    self.lastSyncNote = coord.syncProgress.statusText()
                 }
             } catch {
-                self.faultWarning = error.localizedDescription
+                let msg = error.localizedDescription
+                Task { @MainActor [weak self] in
+                    self?.faultWarning = msg
+                }
             }
         }
     }

@@ -597,21 +597,332 @@ public final class WhoopStore {
         )
     }
 
-    /// Runs automatic model derivations (`HRV`, `RHR`, `Sleep`, `Strain`, `Readiness`, `Auto-Workouts`, `Naps`) upon wake sync completion.
+    /// Runs automatic model derivations (`HRV`, `RHR`, `Sleep`, `Strain`, `Readiness`, `Auto-Workouts`, `Naps`) across recent unscored days up to `latestRecTs`.
     public func runAutomaticWakeDerivation(
         ageYears: Double = 30.0,
         isFemale: Bool = false,
         stepTicksPerStep: Double = 1.0,
+        lookbackDays: Int = 7,
         calendar: Calendar = .current
     ) throws {
         guard let latestSec = try summary().latestRecTs else { return }
         let latestDate = Date(timeIntervalSince1970: TimeInterval(latestSec))
         let comps = calendar.dateComponents([.year, .month, .day], from: latestDate)
-        let dayStr = String(format: "%04d-%02d-%02d", comps.year ?? 2026, comps.month ?? 1, comps.day ?? 1)
-        guard let iso = ISODate(dayStr),
-              let bounds = WhoopSubstrateGates.calendarDayBounds(for: iso, calendar: calendar) else { return }
+        let latestDayStr = String(format: "%04d-%02d-%02d", comps.year ?? 2026, comps.month ?? 1, comps.day ?? 1)
+        guard let latestIso = ISODate(latestDayStr) else { return }
 
         let analyticsStore = WhoopAnalyticsStore(db)
+        let span = max(1, min(14, lookbackDays))
+        let candidateDays: [ISODate] = (0..<span).reversed().map { latestIso.adding(days: -$0) }
+
+        for dayIso in candidateDays {
+            try deriveOvernightSleepAndReadinessIfNeeded(
+                for: dayIso,
+                isLatestDay: dayIso == latestIso,
+                nowSec: Int64(latestSec),
+                calendar: calendar
+            )
+            try deriveWakingStrainStepsAndProposalsIfNeeded(
+                for: dayIso,
+                isLatestDay: dayIso == latestIso,
+                ageYears: ageYears,
+                isFemale: isFemale,
+                stepTicksPerStep: stepTicksPerStep,
+                analyticsStore: analyticsStore,
+                nowSec: Int64(latestSec),
+                calendar: calendar
+            )
+        }
+    }
+
+    private func deriveOvernightSleepAndReadinessIfNeeded(
+        for dayIso: ISODate,
+        isLatestDay: Bool,
+        nowSec: Int64,
+        calendar: Calendar
+    ) throws {
+        let dayStr = dayIso.string
+        let existingKeys = Set(try db.query(
+            "SELECT key FROM metric_series WHERE date = ? AND value IS NOT NULL",
+            [.text(dayStr)]
+        ).map { $0.text("key") })
+        if existingKeys.contains("tst_min") && (existingKeys.contains("readiness") || existingKeys.contains("rmssd")) {
+            return
+        }
+
+        guard let bounds = WhoopSubstrateGates.calendarDayBounds(for: dayIso, calendar: calendar) else { return }
+        let searchStart = bounds.dayStartSec - 6 * 3600   // prior evening 18:00 local
+        let searchEnd = bounds.dayStartSec + 13 * 3600    // wake day 13:00 local
+
+        let nightRows = try db.query("""
+            SELECT rec_ts, hr, ax, ay, az, skin_temp_c, skin_temp_raw, on_wrist, band_sleep_state
+            FROM decoded_onehz
+            WHERE rec_ts >= ? AND rec_ts < ?
+            ORDER BY rec_ts ASC
+            """, [.int(searchStart), .int(searchEnd)])
+        guard nightRows.count >= 5400 else { return } // require at least 1.5h of samples in nocturnal window
+
+        var tsArr: [Int64] = []
+        var hrArr: [Int] = []
+        var wristMask: [Bool] = []
+        var stateArr: [Int?] = []
+        var tempsBySec: [Int64: Double] = [:]
+        tsArr.reserveCapacity(nightRows.count)
+        hrArr.reserveCapacity(nightRows.count)
+        wristMask.reserveCapacity(nightRows.count)
+        stateArr.reserveCapacity(nightRows.count)
+
+        for r in nightRows {
+            let ts = Int64(r.int("rec_ts"))
+            let h = WhoopSubstrateGates.plausibleHrOrZero(r.optionalInt("hr"))
+            let ow = r.optionalInt("on_wrist")
+            let bst = r.optionalInt("band_sleep_state")
+            // Strict anti-false-sleep rule: off-wrist (`on_wrist == 0`) or `on_wrist == NULL` with `STILL (1)` never counts as sleep.
+            let worn = (ow == 1) || (ow == nil && bst == 2 && h > 0)
+            tsArr.append(ts)
+            hrArr.append(worn ? h : 0)
+            wristMask.append(worn)
+            stateArr.append(worn ? bst : nil)
+            if worn {
+                if let tc = r.optionalDouble("skin_temp_c"), tc >= 25.0 && tc <= 42.5 {
+                    tempsBySec[ts] = tc
+                } else if let raw = r.optionalDouble("skin_temp_raw"), raw > 1000.0 && raw < 4500.0 {
+                    tempsBySec[ts] = raw / 100.0
+                }
+            }
+        }
+
+        // Primary window detector: contiguous / bridged Gen5 firmware SLEEP (`band_sleep_state == 2`) while worn
+        var detectedWindow: (onsetSec: Int64, offsetSec: Int64)? = Self.detectFirmwareSleepWindow(
+            tsSec: tsArr, worn: wristMask, bandStates: stateArr, hr: hrArr
+        )
+        if detectedWindow == nil {
+            var wornTs: [Int64] = []
+            var wornHr: [Int] = []
+            for i in 0..<tsArr.count where wristMask[i] && hrArr[i] > 0 {
+                wornTs.append(tsArr[i])
+                wornHr.append(hrArr[i])
+            }
+            let recentRhr = try db.query(
+                "SELECT value FROM metric_series WHERE key = 'rhr' AND date < ? ORDER BY date DESC LIMIT 1",
+                [.text(dayStr)]
+            ).first?.optionalDouble("value")
+            let dayBaseHr = recentRhr.map { $0 + 18.0 }
+            detectedWindow = WhoopSleepAndNapEngine.hrLedSleepWindow(
+                tsSec: wornTs, hr: wornHr, daytimeBaselineHr: dayBaseHr, calendar: calendar
+            )
+        }
+
+        guard let win = detectedWindow, (win.offsetSec - win.onsetSec) >= 5400 else { return }
+        guard let seg = try stageSleepFromSubstrate(onsetSec: win.onsetSec, offsetSec: win.offsetSec, sleepSource: "auto"),
+              seg.tstSec >= 3600 else {
+            return
+        }
+
+        // Extract sleep-window HR & RR for nocturnal RHR, HRV rMSSD, RSA respiratory rate, and settled skin temp
+        var sleepTs: [Int64] = []
+        var sleepHr: [Int] = []
+        var sleepTemps: [Double] = []
+        let trimStart = seg.onsetSec + Int64(Double(seg.offsetSec - seg.onsetSec) * 0.20)
+        let trimEnd = seg.onsetSec + Int64(Double(seg.offsetSec - seg.onsetSec) * 0.85)
+        for i in 0..<tsArr.count {
+            let t = tsArr[i]
+            guard t >= seg.onsetSec && t < seg.offsetSec else { continue }
+            if hrArr[i] > 0 {
+                sleepTs.append(t)
+                sleepHr.append(hrArr[i])
+            }
+            if t >= trimStart && t <= trimEnd, let tc = tempsBySec[t] {
+                sleepTemps.append(tc)
+            }
+        }
+
+        let rhrVal: Double? = {
+            if let nr = WhoopHrvAndRhrEngine.nocturnalRhr(sleepTsSec: sleepTs, sleepHr: sleepHr, tstSec: seg.tstSec) {
+                return nr.low30Mean
+            }
+            let hrs = sleepHr.map(Double.init)
+            return WhoopMath.percentile(hrs, p: 20.0)
+        }()
+
+        let rrRows = try db.query("""
+            SELECT COALESCE(beat_ts_ms, rr_ts_ms) AS b_ms, rr_ms
+            FROM decoded_rr
+            WHERE rec_ts >= ? AND rec_ts < ?
+            ORDER BY rec_ts ASC, beat_index ASC
+            """, [.int(seg.onsetSec), .int(seg.offsetSec)])
+        var rrMs: [Double] = []
+        var rrTsMs: [Int64] = []
+        rrMs.reserveCapacity(rrRows.count)
+        rrTsMs.reserveCapacity(rrRows.count)
+        for r in rrRows {
+            if let v = r.optionalInt("rr_ms"), let b = r.optionalInt64("b_ms") {
+                rrMs.append(Double(v))
+                rrTsMs.append(b)
+            }
+        }
+
+        let hrvDet = WhoopHrvAndRhrEngine.sleepSessionRmssdDetail(
+            rrMs: rrMs, rrTsMs: rrTsMs, startSec: seg.onsetSec, endSec: seg.offsetSec
+        )
+        let corrected = WhoopHrvAndRhrEngine.correctRr(rrMs: rrMs, rrTsMs: rrTsMs)
+        let respVal = WhoopHrvAndRhrEngine.rsaRespRate(nnMs: corrected.nnMs, nnTsMs: corrected.nnTsMs)
+        let sdnnVal = WhoopMath.sampleStdDev(corrected.nnMs)
+        let skinTempAdcVal = WhoopMath.median(sleepTemps).map { $0 * 100.0 }
+
+        // Load prior history to compute Readiness composite
+        let histRows = try db.query(
+            "SELECT date, key, value FROM metric_series WHERE date < ? AND value IS NOT NULL ORDER BY date ASC",
+            [.text(dayStr)]
+        )
+        let history: [WhoopDatedMetric] = histRows.compactMap { r in
+            guard let v = r.optionalDouble("value"), v.isFinite else { return nil }
+            return WhoopDatedMetric(date: r.text("date"), key: r.text("key"), value: v)
+        }
+        let comp = WhoopReadinessAndStrainEngine.readinessComposite(
+            dayId: dayStr,
+            sleepSessionRmssd: hrvDet.rmssd,
+            nocturnalRhr: rhrVal,
+            respRateBrpm: respVal,
+            settledGen4TempAdc: skinTempAdcVal,
+            history: history
+        )
+
+        let tstMin = Double(seg.tstSec) / 60.0
+        let deepMin = Double(seg.deepSec) / 60.0
+        let remMin = Double(seg.remSec) / 60.0
+        let lightMin = Double(seg.lightSec) / 60.0
+        let onsetRelSec = Double(seg.onsetSec - bounds.dayStartSec)
+        let midsleepRelSec = Double((seg.onsetSec + seg.offsetSec) / 2 - bounds.dayStartSec)
+
+        try db.transaction {
+            func putMetric(_ key: String, _ val: Double?) throws {
+                guard let val, val.isFinite else { return }
+                try db.execute(
+                    "INSERT OR REPLACE INTO metric_series (date, key, value) VALUES (?, ?, ?)",
+                    [.text(dayStr), .text(key), .double(val)]
+                )
+            }
+            try putMetric("tst_min", tstMin.rounded())
+            try putMetric("deep_min", deepMin.rounded())
+            try putMetric("rem_min", remMin.rounded())
+            try putMetric("light_min", lightMin.rounded())
+            try putMetric("efficiency", seg.efficiencyPct)
+            try putMetric("awakenings", Double(seg.sustainedAwakenings))
+            try putMetric("sleep_onset_sec", onsetRelSec)
+            try putMetric("midsleep_sec", midsleepRelSec)
+            try putMetric("rhr", rhrVal)
+            try putMetric("rmssd", hrvDet.rmssd)
+            try putMetric("ln_rmssd", hrvDet.lnRmssd)
+            try putMetric("sdnn", sdnnVal)
+            try putMetric("resp_rate", respVal)
+            try putMetric("skin_temp_adc", skinTempAdcVal)
+            if let score = comp.headlineScore {
+                try putMetric("readiness", Double(score))
+            }
+            if let rz = comp.compositeZ {
+                try putMetric("readiness_z", rz)
+            }
+
+            let trimField = seg.bandOffsetTrimSec.map { ",\"band_offset_trim_sec\":\($0)" } ?? ""
+            let winJson = "{\"onset_ms\":\(seg.onsetSec * 1000),\"offset_ms\":\(seg.offsetSec * 1000),\"spt_sec\":\(seg.offsetSec - seg.onsetSec)\(trimField)}"
+            let finalizedFlag = isLatestDay ? 0 : 1
+            try db.execute("""
+                INSERT OR REPLACE INTO day_result (
+                    day_id, algo_version, payload_json, window_json, computed_at, finalized, rhr, rmssd, readiness, source, device_family
+                ) VALUES (?, 133, '{}', ?, ?, ?, ?, ?, ?, 'auto_wake', 'gen5')
+                """, [
+                    .text(dayStr),
+                    .text(winJson),
+                    .int(nowSec),
+                    .int(Int64(finalizedFlag)),
+                    .optional(rhrVal),
+                    .optional(hrvDet.rmssd),
+                    .optional(comp.headlineScore.map(Double.init)),
+                ])
+        }
+    }
+
+    private static func detectFirmwareSleepWindow(
+        tsSec: [Int64],
+        worn: [Bool],
+        bandStates: [Int?],
+        hr: [Int]
+    ) -> (onsetSec: Int64, offsetSec: Int64)? {
+        let n = tsSec.count
+        guard n > 0 else { return nil }
+        var runs: [(Int, Int)] = []
+        var i = 0
+        while i < n {
+            guard worn[i], bandStates[i] == 2 else { i += 1; continue }
+            var j = i + 1
+            while j < n && worn[j] && bandStates[j] == 2 && (tsSec[j] - tsSec[j - 1]) <= 300 {
+                j += 1
+            }
+            if (tsSec[j - 1] - tsSec[i]) >= 600 {
+                runs.append((i, j - 1))
+            }
+            i = j
+        }
+        guard !runs.isEmpty else { return nil }
+
+        // Bridge brief nocturnal awakenings / REM movement <= 45m when strap remains worn
+        var merged: [(Int, Int)] = [runs[0]]
+        for r in runs.dropFirst() {
+            let prev = merged[merged.count - 1]
+            let gapSec = tsSec[r.0] - tsSec[prev.1]
+            if gapSec <= 2700 {
+                var mostlyWorn = 0
+                let spanCount = max(1, r.0 - prev.1)
+                for k in prev.1..<r.0 where worn[k] && hr[k] > 0 { mostlyWorn += 1 }
+                if Double(mostlyWorn) / Double(spanCount) >= 0.70 {
+                    merged[merged.count - 1] = (prev.0, r.1)
+                    continue
+                }
+            }
+            merged.append(r)
+        }
+
+        guard let best = merged.max(by: { (tsSec[$0.1] - tsSec[$0.0]) < (tsSec[$1.1] - tsSec[$1.0]) }) else {
+            return nil
+        }
+        let onset = tsSec[best.0]
+        var offset = tsSec[best.1]
+        // Include trailing continuous light-sleep/stillness tail on wrist if firmware transitioned 2 -> 1 just before wake,
+        // bounded to <= 45m so `bandTrimmedOffsetSec` can trim pure lie-in cleanly while keeping real morning REM/light sleep.
+        var tailIdx = best.1 + 1
+        while tailIdx < n,
+              worn[tailIdx],
+              (bandStates[tailIdx] == 1 || bandStates[tailIdx] == 2),
+              (tsSec[tailIdx] - tsSec[tailIdx - 1]) <= 60,
+              (tsSec[tailIdx] - tsSec[best.1]) <= 2700 {
+            offset = tsSec[tailIdx]
+            tailIdx += 1
+        }
+        guard (offset - onset) >= 5400 else { return nil }
+        return (onset, offset)
+    }
+
+    private func deriveWakingStrainStepsAndProposalsIfNeeded(
+        for dayIso: ISODate,
+        isLatestDay: Bool,
+        ageYears: Double,
+        isFemale: Bool,
+        stepTicksPerStep: Double,
+        analyticsStore: WhoopAnalyticsStore,
+        nowSec: Int64,
+        calendar: Calendar
+    ) throws {
+        let dayStr = dayIso.string
+        if !isLatestDay {
+            let hasStrain = try db.query(
+                "SELECT 1 AS ok FROM metric_series WHERE date = ? AND key = 'strain' AND value IS NOT NULL",
+                [.text(dayStr)]
+            ).first != nil
+            if hasStrain { return }
+        }
+
+        guard let bounds = WhoopSubstrateGates.calendarDayBounds(for: dayIso, calendar: calendar) else { return }
         let stepRes = try WhoopStepsEngine.countStepsFromDatabase(
             whoopDb: db, startSec: bounds.dayStartSec, endSec: bounds.dayEndSec, stepTicksPerStep: stepTicksPerStep
         )
@@ -620,9 +931,8 @@ public final class WhoopStore {
                            [.text(dayStr), .double(Double(stepRes.steps))])
         }
 
-        // Day waking HR -> Strain + Auto-Workout & Nap proposal detection
         let dayRows = try db.query("""
-            SELECT rec_ts, hr, ax, ay, az, dyn_accel_g
+            SELECT rec_ts, hr, ax, ay, az, dyn_accel_g, on_wrist, band_sleep_state
             FROM decoded_onehz
             WHERE rec_ts >= ? AND rec_ts < ?
             ORDER BY rec_ts ASC
@@ -640,6 +950,7 @@ public final class WhoopStore {
         for r in dayRows {
             let ts = Int64(r.int("rec_ts"))
             let h = r.optionalInt("hr") ?? 0
+            let bst = r.optionalInt("band_sleep_state")
             tsArr.append(ts)
             hrArr.append(h)
             axArr.append(r.optionalDouble("ax"))
@@ -647,7 +958,10 @@ public final class WhoopStore {
             azArr.append(r.optionalDouble("az"))
             motArr.append(r.optionalDouble("dyn_accel_g"))
             let pHr = WhoopSubstrateGates.plausibleHrOrZero(h)
-            if pHr > 0 { byMin[ts / 60, default: []].append(pHr) }
+            // Exclude asleep seconds (`band_sleep_state == 2`) from waking strain accumulation
+            if pHr > 0 && bst != 2 {
+                byMin[ts / 60, default: []].append(pHr)
+            }
         }
 
         let rhrRecent = try db.query("SELECT value FROM metric_series WHERE key = 'rhr' AND date <= ? ORDER BY date DESC LIMIT 1", [.text(dayStr)])
@@ -667,33 +981,37 @@ public final class WhoopStore {
             }
         }
 
-        // Queue any newly auto-detected workout bouts
-        let detectedWorkouts = WhoopAutoWorkoutDetector.detect(
-            dayId: dayStr, tsSec: tsArr, hr: hrArr, motionIntensityG: motArr,
-            rhr: Int(rhrRecent.rounded()), maxHr: Int(maxHr.rounded())
-        )
-        if !detectedWorkouts.isEmpty {
-            try WhoopAutoWorkoutDetector.queueProposals(detectedWorkouts, into: analyticsStore, nowSec: Int64(latestSec))
-        }
+        if isLatestDay {
+            let detectedWorkouts = WhoopAutoWorkoutDetector.detect(
+                dayId: dayStr, tsSec: tsArr, hr: hrArr, motionIntensityG: motArr,
+                rhr: Int(rhrRecent.rounded()), maxHr: Int(maxHr.rounded())
+            )
+            if !detectedWorkouts.isEmpty {
+                try WhoopAutoWorkoutDetector.queueProposals(detectedWorkouts, into: analyticsStore, nowSec: nowSec)
+            }
 
-        // Queue any newly auto-detected daytime naps
-        let onWrist = hrArr.map { WhoopSubstrateGates.plausibleHrOrZero($0) > 0 }
-        let chg = [Bool](repeating: false, count: tsArr.count)
-        let detectedNaps = WhoopSleepAndNapEngine.detectNaps(
-            tsSec: tsArr, ax: axArr, ay: ayArr, az: azArr, hr: hrArr,
-            onWrist: onWrist, charging: chg,
-            dayStartSec: bounds.dayStartSec, dayEndSec: bounds.dayEndSec,
-            mainSleepUntrimmed: nil, tonightSleepOnsetSec: nil
-        )
-        for nap in detectedNaps {
-            let pid = "nap:\(nap.startSec)"
-            let durMin = max(1, Int((nap.endSec - nap.startSec) / 60))
-            let json = "{\"start\":\(nap.startSec),\"end\":\(nap.endSec),\"duration_min\":\(durMin),\"confidence\":\(String(format: "%.2f", nap.confidence))}"
-            try analyticsStore.upsertProposal(WhoopActivityProposal(
-                id: pid, kind: "nap", dayId: dayStr, startTs: nap.startSec, endTs: nap.endSec,
-                detectionStart: nap.startSec, detectionEnd: nap.endSec,
-                detailsJson: json, status: "pending", revision: 0
-            ), nowSec: Int64(latestSec))
+            let onWrist = dayRows.map { r -> Bool in
+                let ow = r.optionalInt("on_wrist")
+                let h = WhoopSubstrateGates.plausibleHrOrZero(r.optionalInt("hr"))
+                return ow == 1 && h > 0
+            }
+            let chg = [Bool](repeating: false, count: tsArr.count)
+            let detectedNaps = WhoopSleepAndNapEngine.detectNaps(
+                tsSec: tsArr, ax: axArr, ay: ayArr, az: azArr, hr: hrArr,
+                onWrist: onWrist, charging: chg,
+                dayStartSec: bounds.dayStartSec, dayEndSec: bounds.dayEndSec,
+                mainSleepUntrimmed: nil, tonightSleepOnsetSec: nil
+            )
+            for nap in detectedNaps {
+                let pid = "nap:\(nap.startSec)"
+                let durMin = max(1, Int((nap.endSec - nap.startSec) / 60))
+                let json = "{\"start\":\(nap.startSec),\"end\":\(nap.endSec),\"duration_min\":\(durMin),\"confidence\":\(String(format: "%.2f", nap.confidence))}"
+                try analyticsStore.upsertProposal(WhoopActivityProposal(
+                    id: pid, kind: "nap", dayId: dayStr, startTs: nap.startSec, endTs: nap.endSec,
+                    detectionStart: nap.startSec, detectionEnd: nap.endSec,
+                    detailsJson: json, status: "pending", revision: 0
+                ), nowSec: nowSec)
+            }
         }
     }
 
@@ -808,6 +1126,42 @@ public struct WhoopDatabaseFileService {
         return target
     }
 
+    /// Creates a compact `VACUUM INTO` copy for `.ipa` bundling by clearing raw packet debug archives and duplicate OpenStrap
+    /// legacy tables while keeping 100% of `decoded_onehz`, `decoded_rr`, `metric_series`, `day_result`, overrides, and cursors.
+    public func createSlimBundledCopy(from source: URL, to destination: URL) throws {
+        try validate(fileAt: source)
+        let fm = FileManager.default
+        try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let staged = destination.deletingLastPathComponent().appendingPathComponent(".whoop-slim-\(UUID().uuidString).tmp")
+        defer {
+            try? fm.removeItem(at: staged)
+            for suffix in ["-wal", "-shm", "-journal"] {
+                try? fm.removeItem(atPath: staged.path + suffix)
+            }
+        }
+        try fm.copyItem(at: source, to: staged)
+        do {
+            let stagedStore = try WhoopStore(try Database(path: staged.path))
+            let existingTables = Set(try stagedStore.db.query(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).map { $0.text("name") })
+
+            try stagedStore.db.transaction {
+                for clearTable in ["raw_archive_frames", "samples", "events"] where existingTables.contains(clearTable) {
+                    try stagedStore.db.execute("DELETE FROM \(clearTable)")
+                }
+                for extraBloat in ["substrate_archive", "sync_ledger", "sleep_session_candidates", "day_checkpoint"] where existingTables.contains(extraBloat) {
+                    try stagedStore.db.execute("DROP TABLE IF EXISTS \(extraBloat)")
+                }
+            }
+            if fm.fileExists(atPath: destination.path) {
+                try fm.removeItem(at: destination)
+            }
+            try stagedStore.db.execute("VACUUM INTO ?", [.text(destination.path)])
+        }
+        try validate(fileAt: destination)
+    }
+
     public func filesInDocuments() -> [URL] {
         let fm = FileManager.default
         var candidates: [URL] = []
@@ -856,6 +1210,7 @@ public struct WhoopDatabaseFileService {
         }
 
         let extMaxTs = try liveStore.db.query("SELECT MAX(rec_ts) AS m FROM ext_hist.decoded_onehz").first?.optionalInt("m")
+        let extTables = Set(try liveStore.db.query("SELECT name FROM ext_hist.sqlite_master WHERE type = 'table'").map { $0.text("name") })
 
         try liveStore.db.transaction {
             try liveStore.db.execute("""
@@ -926,6 +1281,43 @@ public struct WhoopDatabaseFileService {
                     WHERE existing.device_id = c.device_id AND existing.start_ts = c.start_ts
                 )
                 """)
+
+            if extTables.contains("metric_series") {
+                try liveStore.db.execute("""
+                    INSERT OR IGNORE INTO metric_series (date, key, value)
+                    SELECT date, key, value FROM ext_hist.metric_series WHERE value IS NOT NULL
+                    """)
+            }
+            if extTables.contains("day_result") {
+                try liveStore.db.execute("""
+                    INSERT OR IGNORE INTO day_result (
+                        day_id, algo_version, payload_json, window_json, computed_at, finalized,
+                        rhr, rmssd, readiness, skipped, partial, imported, source, device_family
+                    )
+                    SELECT
+                        day_id, algo_version, payload_json, window_json, computed_at, finalized,
+                        rhr, rmssd, readiness, skipped, partial, imported, source, device_family
+                    FROM ext_hist.day_result
+                    """)
+            }
+            if extTables.contains("sleep_override") {
+                try liveStore.db.execute("""
+                    INSERT OR IGNORE INTO sleep_override (day_id, onset_ts, offset_ts, source, created_at, note, stages_json)
+                    SELECT day_id, onset_ts, offset_ts, source, created_at, note, stages_json FROM ext_hist.sleep_override
+                    """)
+            }
+            if extTables.contains("sleep_nap") {
+                try liveStore.db.execute("""
+                    INSERT OR IGNORE INTO sleep_nap (day_id, start_ts, end_ts, source, created_at, payload_json)
+                    SELECT day_id, start_ts, end_ts, source, created_at, payload_json FROM ext_hist.sleep_nap
+                    """)
+            }
+            if extTables.contains("breathing_session") {
+                try liveStore.db.execute("""
+                    INSERT OR IGNORE INTO breathing_session (started_at, ended_at, pattern, seconds, coherence, confidence, pre_rmssd, post_rmssd)
+                    SELECT started_at, ended_at, pattern, seconds, coherence, confidence, pre_rmssd, post_rmssd FROM ext_hist.breathing_session
+                    """)
+            }
         }
 
         try liveStore.db.execute("DETACH DATABASE ext_hist")

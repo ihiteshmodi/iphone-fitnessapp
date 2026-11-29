@@ -44,6 +44,7 @@ final class BodyViewModel: ObservableObject {
     @Published private(set) var beforeBreak: (period: BreakPeriod, summary: BeforeBreak)?
 
     private let services: Services
+    private var loadedRevision: Int?
 
     init(services: Services) { self.services = services }
 
@@ -60,6 +61,12 @@ final class BodyViewModel: ObservableObject {
 
     func showPreviousDay() { show(day: shownDay.adding(days: -1)) }
     func showNextDay() { show(day: shownDay.adding(days: 1)) }
+
+    func loadIfNeeded(revision: Int) {
+        guard loadedRevision != revision || (weights.isEmpty && calorieDays.isEmpty && currentDefault == nil) else { return }
+        loadedRevision = revision
+        load()
+    }
 
     func load() {
         do {

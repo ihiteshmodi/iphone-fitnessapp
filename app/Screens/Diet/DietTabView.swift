@@ -52,7 +52,7 @@ private struct DietScreen: View {
             .screenBackground()
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task(id: session.revision) { model.load() }
+        .task(id: session.revision) { model.loadIfNeeded(revision: session.revision) }
         .onAppear(perform: openRequestedDay)
         .onChange(of: session.dietDayToOpen) { _ in openRequestedDay() }
         .errorAlert($model.errorMessage)

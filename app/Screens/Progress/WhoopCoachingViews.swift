@@ -82,14 +82,13 @@ struct WhoopCoachingSection: View {
                 }
             }
         }
-        .task(id: "\(session.revision)-\(whoop.substrateSummary?.oneHzCount ?? 0)") {
-            reload()
+        .task(id: "\(session.revision)-\(whoop.autoDerivationRevision)") {
+            await reloadAsync()
         }
     }
 
-    private func reload() {
+    private func reloadAsync() async {
         let today = services.clock.today()
-        snapshot = try? WhoopDashboardPresenter.build(whoopDb: whoop.db, fitnessDb: services.db, on: today)
         if let def = try? services.appDefaults.load(),
            let actStr = def.coachingModeActivatedOn,
            let actIso = ISODate(actStr) {
@@ -97,6 +96,11 @@ struct WhoopCoachingSection: View {
         } else {
             blockDaysElapsed = 0
         }
+        if let hit = whoop.cachedDashboardSnapshot(for: today, fitnessRevision: session.revision) {
+            snapshot = hit
+            return
+        }
+        snapshot = await whoop.loadDashboardSnapshot(for: today, fitnessDb: services.db, fitnessRevision: session.revision)
     }
 
     private func activateMode(_ mode: WhoopCoachingMode) {
@@ -105,8 +109,9 @@ struct WhoopCoachingSection: View {
             def.coachingModeActivatedOn = services.clock.today().string
             try? services.appDefaults.save(def)
             previewMode = nil
-            reload()
+            whoop.invalidateDashboardCache()
             session.didChange()
+            Task { await reloadAsync() }
         }
     }
 
@@ -125,7 +130,8 @@ struct WhoopCoachingSection: View {
                         def.coachingModeActivatedOn = services.clock.today().string
                         try? services.appDefaults.save(def)
                         showSeasonalPrompt = false
-                        reload()
+                        whoop.invalidateDashboardCache()
+                        Task { await reloadAsync() }
                     }
                 }
                 .buttonStyle(CompactButtonStyle())
