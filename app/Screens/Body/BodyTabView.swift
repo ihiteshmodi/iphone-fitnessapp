@@ -30,6 +30,7 @@ private struct BodyScreen: View {
     @EnvironmentObject private var session: AppSession
     @StateObject private var model: BodyViewModel
     @State private var sheet: BodySheet?
+    @State private var showingGlobalSearch = false
 
     init(services: Services) {
         _model = StateObject(wrappedValue: BodyViewModel(services: services))
@@ -39,7 +40,23 @@ private struct BodyScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    BodyHeader(caption: model.headerCaption, title: "Body")
+                    HStack(alignment: .bottom) {
+                        BodyHeader(caption: model.headerCaption, title: "Body")
+                        Button {
+                            showingGlobalSearch = true
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(Theme.green)
+                                .frame(width: 38, height: 38)
+                                .background(Theme.card)
+                                .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Search")
+                        .accessibilityIdentifier("body-global-search-button")
+                    }
                     if let loadError = model.loadError {
                         Text(loadError).font(.system(size: 13)).foregroundColor(Theme.red).card()
                     }
@@ -81,6 +98,9 @@ private struct BodyScreen: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .task(id: session.revision) { model.loadIfNeeded(revision: session.revision) }
+        .sheet(isPresented: $showingGlobalSearch) {
+            GlobalSearchSheet()
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .calories:

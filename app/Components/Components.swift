@@ -77,7 +77,7 @@ struct ChartPoint: Identifiable {
     var caption: String? = nil
 }
 
-/// Interactive touch-scrubbable line chart with smart start/end X-axis labels on dense ranges (>7 points).
+/// Interactive touch-scrubbable line chart showing only Start and End X-axis labels without cluttered Y-axis ticks.
 struct TrendChart: View {
     let points: [ChartPoint]
     var targetLine: Double? = nil
@@ -99,7 +99,7 @@ struct TrendChart: View {
         let labels = orderedLabels
         let dense = labels.count > 7
 
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
             if let sel = selectedLabel {
                 let matching = points.filter { $0.label == sel }
                 if !matching.isEmpty {
@@ -138,9 +138,9 @@ struct TrendChart: View {
                     if !dense || point.label == selectedLabel {
                         PointMark(x: .value("Date", point.label), y: .value("Value", point.value))
                             .foregroundStyle(color(for: point.series))
-                            .symbolSize(point.label == selectedLabel ? 56 : 28)
+                            .symbolSize(point.label == selectedLabel ? 56 : 24)
                             .annotation(position: .top, spacing: 2) {
-                                if let caption = point.caption {
+                                if point.label == selectedLabel, let caption = point.caption {
                                     Text(caption).font(.system(size: 9)).foregroundColor(color(for: point.series))
                                 }
                             }
@@ -160,19 +160,10 @@ struct TrendChart: View {
             .chartYScale(domain: yDomain)
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
-                    AxisGridLine().foregroundStyle(Theme.line)
-                    AxisValueLabel().foregroundStyle(Theme.muted)
+                    AxisGridLine().foregroundStyle(Theme.line.opacity(0.75))
                 }
             }
-            .chartXAxis {
-                if dense, let first = labels.first, let last = labels.last, first != last {
-                    AxisMarks(values: [first, last]) { _ in
-                        AxisValueLabel().foregroundStyle(Theme.muted)
-                    }
-                } else {
-                    AxisMarks { _ in AxisValueLabel().foregroundStyle(Theme.muted) }
-                }
-            }
+            .chartXAxis(.hidden)
             .chartOverlay { _ in
                 GeometryReader { geo in
                     Rectangle()
@@ -190,6 +181,20 @@ struct TrendChart: View {
                 }
             }
             .frame(height: height)
+
+            if let first = labels.first {
+                HStack {
+                    Text(first)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    if let last = labels.last, last != first {
+                        Text(last)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(Theme.muted)
+                    }
+                }
+            }
         }
     }
 

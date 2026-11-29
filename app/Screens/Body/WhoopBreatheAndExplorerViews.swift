@@ -371,6 +371,7 @@ struct WhoopBreatheAndStressView: View {
 /// Complete 24-Variable Physiological Trend Explorer (`7d` / `30d` / `Custom Date Range`) with 28d Personal Normal Bands.
 struct WhoopMetricsExplorerView: View {
     let initialDay: ISODate
+    var initialMetricId: String = "rmssd"
     @EnvironmentObject private var services: Services
     @EnvironmentObject private var whoop: WhoopBLEManager
 
@@ -381,6 +382,7 @@ struct WhoopMetricsExplorerView: View {
     }
 
     @State private var selectedMetricId = "rmssd"
+    @State private var didApplyInitialMetric = false
     @State private var rangeWindow: RangeWindow = .d30
     @State private var customStart = Date().addingTimeInterval(-30 * 86_400)
     @State private var customEnd = Date()
@@ -400,6 +402,10 @@ struct WhoopMetricsExplorerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .onAppear {
+            if !didApplyInitialMetric {
+                selectedMetricId = initialMetricId
+                didApplyInitialMetric = true
+            }
             tempUnit = (try? services.appDefaults.load().temperatureUnit) ?? .celsius
             if let db = whoop.db,
                let maxDateStr = try? db.query("SELECT MAX(date) AS md FROM metric_series").first?.optionalText("md"),

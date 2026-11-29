@@ -684,17 +684,83 @@ struct Sparkline: View {
 
 struct LabTrendChart: View {
     let points: [TrendPoint]
+    @State private var selectedIndex: Int?
 
     var body: some View {
-        Chart(Array(points.enumerated()), id: \.offset) { _, point in
-            LineMark(x: .value("Date", point.date.string), y: .value("Value", point.value)).foregroundStyle(Theme.green)
-            PointMark(x: .value("Date", point.date.string), y: .value("Value", point.value)).foregroundStyle(Theme.green)
-        }
-        .chartYScale(domain: .automatic(includesZero: false))
-        .chartXAxis {
-            AxisMarks { value in
-                AxisValueLabel {
-                    if let text = value.as(String.self), let day = ISODate(text) { Text(Format.monthYear(day)).font(.system(size: 9)) }
+        let active: TrendPoint? = {
+            guard let idx = selectedIndex, idx >= 0 && idx < points.count else { return nil }
+            return points[idx]
+        }()
+
+        VStack(alignment: .leading, spacing: 4) {
+            if let active {
+                HStack(spacing: 6) {
+                    Text(Format.shortDate(active.date))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundColor(Theme.green)
+                    Text(Format.number(active.value, maxDecimals: 2))
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(Theme.text)
+                    Spacer(minLength: 0)
+                    Button { selectedIndex = nil } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundColor(Theme.muted)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Theme.card2)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
+
+            Chart(Array(points.enumerated()), id: \.offset) { index, point in
+                LineMark(x: .value("Date", point.date.string), y: .value("Value", point.value))
+                    .foregroundStyle(Theme.green)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
+                PointMark(x: .value("Date", point.date.string), y: .value("Value", point.value))
+                    .foregroundStyle(selectedIndex == index ? Theme.gold : Theme.green)
+                    .symbolSize(selectedIndex == index ? 60 : 24)
+                if selectedIndex == index {
+                    RuleMark(x: .value("Selected", point.date.string))
+                        .foregroundStyle(Theme.gold.opacity(0.85))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                }
+            }
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(Theme.line.opacity(0.75))
+                }
+            }
+            .chartXAxis(.hidden)
+            .chartOverlay { _ in
+                GeometryReader { geo in
+                    Rectangle()
+                        .fill(Color.clear)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { drag in
+                                    guard !points.isEmpty, geo.size.width > 1 else { return }
+                                    let frac = min(1.0, max(0.0, drag.location.x / geo.size.width))
+                                    selectedIndex = min(points.count - 1, max(0, Int((frac * Double(points.count - 1)).rounded())))
+                                }
+                        )
+                }
+            }
+
+            if let first = points.first {
+                HStack {
+                    Text(Format.shortDate(first.date))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    if let last = points.last, last.date != first.date {
+                        Text(Format.shortDate(last.date))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(Theme.muted)
+                    }
                 }
             }
         }

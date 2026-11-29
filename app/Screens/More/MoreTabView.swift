@@ -14,6 +14,7 @@ struct MoreTabView: View {
     @State private var whoopImportedNotice = false
     @State private var fileToRestore: URL?
     @State private var errorMessage: String?
+    @State private var showingGlobalSearch = false
 
     var body: some View {
         NavigationStack {
@@ -23,6 +24,24 @@ struct MoreTabView: View {
                     Text("More").font(.system(size: 30, weight: .bold)).foregroundColor(Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
+                    Button {
+                        showingGlobalSearch = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundColor(Theme.green)
+                            Text("Search metrics, screens, VO2, stress…")
+                                .font(.system(size: 14.5, weight: .medium))
+                                .foregroundColor(Theme.muted)
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(Theme.card)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("more-global-search-button")
                     backupCard
                     whoopBackupCard
                     BreakModeCard(services: services, onChange: { session.didChange() })
@@ -44,6 +63,7 @@ struct MoreTabView: View {
             model.bind(services) { session.didChange() }
         }
         .sheet(item: $shareItem) { item in ShareSheet(items: [item.url]) }
+        .sheet(isPresented: $showingGlobalSearch) { GlobalSearchSheet() }
         .dataFileImporter(isPresented: $isImporterPresented, errorMessage: $errorMessage) { importedNotice = true }
         .whoopFileImporter(isPresented: $isWhoopImporterPresented, errorMessage: $errorMessage) { whoopImportedNotice = true }
         .errorAlert($errorMessage)
