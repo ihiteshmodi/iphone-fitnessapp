@@ -381,4 +381,32 @@ final class DailyDietTests: XCTestCase {
 
         XCTAssertEqual(floor, (64 * 6 + 65) / 7 * 0.8, accuracy: 0.001)
     }
+
+    func testMealLineItemsSortDescendingByCaloriesWithZeroCalorieSupplementsAtBottom() throws {
+        let lowFood = try library.add(FoodDraft(name: "Berries", baseQuantity: 100, labelCalories: 60))
+        let zeroCap = try library.add(FoodDraft(name: "Omega-3 Capsule", kind: .supplement, unit: "capsule", baseQuantity: 1, labelCalories: 0))
+        let midFood = try library.add(FoodDraft(name: "Eggs", baseQuantity: 100, labelCalories: 310))
+
+        // Insert in ascending / scrambled order into Dinner: zeroCap (0), lowFood (60), midFood (310), shake (800)
+        let d = date("2026-10-10")
+        try plans.addItem(foodID: zeroCap, quantity: 1, meal: "Dinner", from: d)
+        try plans.addItem(foodID: lowFood, quantity: 100, meal: "Dinner", from: d)
+        try plans.addItem(foodID: midFood, quantity: 100, meal: "Dinner", from: d)
+        try plans.addItem(foodID: shake, quantity: 1, meal: "Dinner", from: d)
+
+        let dinner = try XCTUnwrap(try diet.day(d).meals.first { $0.name == "Dinner" })
+        XCTAssertEqual(dinner.lines.map(\.name), ["Shake", "Eggs", "Berries", "Omega-3 Capsule"])
+    }
+
+    func testSmartMealTimePromptTriggersAtOneHourDifferenceAndLogsSilentlyWhenClose() {
+        let early = MealTimePromptEvaluator.evaluate(mealName: "Brunch", currentHm: "09:30", defaultHm: "12:30", thresholdMinutes: 60)
+        XCTAssertNotNil(early)
+        XCTAssertEqual(early?.isEarlier, true)
+        XCTAssertEqual(early?.diffMinutes, 180)
+        XCTAssertTrue(early?.message.contains("09:30") == true)
+        XCTAssertTrue(early?.message.contains("12:30") == true)
+
+        let close = MealTimePromptEvaluator.evaluate(mealName: "Brunch", currentHm: "12:05", defaultHm: "12:30", thresholdMinutes: 60)
+        XCTAssertNil(close)
+    }
 }

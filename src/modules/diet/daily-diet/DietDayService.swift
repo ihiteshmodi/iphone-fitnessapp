@@ -1,5 +1,41 @@
 import Foundation
 
+public struct MealTimePrompt: Equatable, Sendable {
+    public let mealName: String
+    public let currentHm: String
+    public let defaultHm: String
+    public let diffMinutes: Int
+    public let isEarlier: Bool
+
+    public var message: String {
+        let hrs = Double(abs(diffMinutes)) / 60.0
+        let hrsTxt = abs(hrs - hrs.rounded()) < 0.15 ? "\(Int(hrs.rounded()))" : String(format: "%.1f", hrs)
+        let dir = isEarlier ? "earlier" : "later"
+        return "You're logging \(mealName) ~\(hrsTxt) hours \(dir) than your default time (\(defaultHm)). Log at current time (\(currentHm)) or default time (\(defaultHm))?"
+    }
+}
+
+public enum MealTimePromptEvaluator {
+    public static func evaluate(mealName: String, currentHm: String, defaultHm: String, thresholdMinutes: Int = 60) -> MealTimePrompt? {
+        guard let curMin = parseHm(currentHm), let defMin = parseHm(defaultHm) else { return nil }
+        let diff = curMin - defMin
+        guard abs(diff) >= max(1, thresholdMinutes) else { return nil }
+        return MealTimePrompt(
+            mealName: mealName,
+            currentHm: currentHm,
+            defaultHm: defaultHm,
+            diffMinutes: abs(diff),
+            isEarlier: diff < 0
+        )
+    }
+
+    private static func parseHm(_ hm: String) -> Int? {
+        let parts = hm.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else { return nil }
+        return parts[0] * 60 + parts[1]
+    }
+}
+
 /// Adds up what was eaten on a day: the plan in force (ticked items, items that are on their cycle) plus extras,
 /// measured against the diet rules. Nutrition and cost are always worked out from the current foods.
 public final class DietDayService {
@@ -31,7 +67,7 @@ public final class DietDayService {
 
         var meals: [DietMeal] = []
         for meal in plan?.meals ?? [] {
-            let lines = try meal.items.map { item -> DietLine in
+            let builtLines = try meal.items.map { item -> DietLine in
                 let food = try require(book.food(item.foodID))
                 let cycle = item.cycle.state(on: date, trainingWeekdays: training)
                 let state: DietItemState = !cycle.isOn ? .offCycle(backOn: cycle.nextChange)
@@ -44,6 +80,14 @@ public final class DietDayService {
                                 kind: food.kind,
                                 glycemicLoad: try book.glycemicLoad(of: item.foodID, quantity: item.quantity))
             }
+            let lines = builtLines.enumerated()
+                .sorted { a, b in
+                    let calA = a.element.nutrition.calories
+                    let calB = b.element.nutrition.calories
+                    if abs(calA - calB) > 1e-6 { return calA > calB }
+                    return a.offset < b.offset
+                }
+                .map(\.element)
             meals.append(DietMeal(name: meal.name, lines: lines, ateAt: mealTimes[meal.name]))
         }
 

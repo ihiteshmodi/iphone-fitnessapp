@@ -152,4 +152,26 @@ final class MealProfileTests: XCTestCase {
         let plannedIron = try XCTUnwrap(plannedTargets.nutrientRows.first { $0.row.nutrient == .iron })
         XCTAssertEqual(plannedIron.row.amount ?? 0, 9 + 2 + 9, accuracy: 0.001, "Brunch bowl (11 mg) + Dinner soy (9 mg) = 20 mg")
     }
+
+    func testRecipeAndDailyFiberTargetsUseProportional14GramsPer1000CaloriesWithoutHardcoded28gFloor() throws {
+        let db = try Database.inMemory()
+        let foods = FoodLibrary(db)
+        let plans = DietPlanService(db)
+        let diet = DietDayService(db)
+        let start = date("2026-11-20")
+
+        let rice = try foods.add(FoodDraft(name: "Rice", kind: .food, unit: "g", baseQuantity: 100, fiber: 4, labelCalories: 500))
+        let bowl = try foods.add(FoodDraft(name: "Half Bowl", kind: .recipe, unit: "unit", baseQuantity: 1, recipeMakes: 1))
+        try foods.setIngredients(of: bowl, [RecipeLine(foodID: rice, quantity: 100)]) // 500 kcal -> 7.0 g fiber target!
+
+        let book = try foods.book()
+        let recipeReport = try DailyTargetsBreakdownEvaluator.evaluateRecipe(recipeID: bowl, quantity: 1, book: book)
+        XCTAssertEqual(recipeReport.dailyTargets.fiberTarget, 7.0, accuracy: 0.05, "500 kcal recipe must target 7g fiber (14g/1,000 kcal), never 28g")
+
+        // Plan 3.6 bowls = 1,800 kcal planned day -> daily fiber target = 25.2 g even when 0 items are ticked yet!
+        try plans.addItem(foodID: bowl, quantity: 3.6, meal: "Dinner", from: start)
+        let day = try diet.day(start)
+        let dailyReport = try DailyTargetsBreakdownEvaluator.evaluate(day: day, book: book, plannedMode: false)
+        XCTAssertEqual(dailyReport.fiberTarget, 25.2, accuracy: 0.1, "Daily fiber target compares against planned daily calories × 14 / 1,000")
+    }
 }

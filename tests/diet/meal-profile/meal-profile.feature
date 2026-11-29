@@ -38,3 +38,9 @@ Feature: Meal glycemic load, per-meal amino acid profile, and food contributor d
     When I inspect Planned Daily Targets and Brunch's planned Meal Profile in Diet Plan
     Then Planned Daily Targets sums both Brunch and Dinner active items
     And Brunch's planned Meal Profile includes both the Shake and DL-Methionine rather than only the ticked item
+
+  Scenario: Recipe and daily fiber targets use proportional 14 g per 1,000 kcal without a hardcoded 28 g floor
+    Given a 500 kcal recipe with 4 g fiber and a 1,500 kcal planned daily diet
+    When I evaluate the recipe profile and the day's Daily Targets
+    Then the recipe fiber target is 7.0 g and the daily fiber target is 21.0 g
+

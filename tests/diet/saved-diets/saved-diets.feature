@@ -32,3 +32,9 @@ Feature: Saved diets
     When I inspect its detail preview
     Then it lists Brunch (Oats 100 g) and Dinner (Lentils 200 g) with meal and whole-diet macros
     And the active plan is unchanged
+
+  Scenario: Editing a saved diet in place adds, updates, and removes items without touching the active plan
+    Given "High-protein 2-meal" is saved
+    When I add Rice 150 g to Dinner, update Oats to 120 g, and remove Lentils inside "High-protein 2-meal"
+    Then "High-protein 2-meal" reflects the updated items and macros while the active plan remains untouched until applied
+

@@ -202,6 +202,9 @@ struct MultivitaminWhatIfView: View {
     @State private var options: [MultivitaminOption] = []
     @State private var counts: [Int: Int] = [:]
     @State private var mode: MultivitaminBaselineMode = .tabletsOnly
+    @State private var foodSourceSelection: StackFoodSourceSelection = .todayPlannedDay
+    @State private var savedDietsList: [SavedDiet] = []
+    @State private var plannedMealNames: [String] = []
     @State private var excludeOverULPills = false
     @State private var rest = NutrientProfile.empty
     @State private var suggestionNote: String?
@@ -256,7 +259,7 @@ struct MultivitaminWhatIfView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(mode == .tabletsOnly
                  ? "Comparing multivitamin tablets alone against daily targets and upper limits. Missing nutrients show 0 / target."
-                 : "Stack combined with today's eaten non-multivitamin food. Nothing here is logged.")
+                 : "Stack combined with your selected diet baseline (defaults to today's full planned diet even before meals are ticked). Nothing here is logged.")
                 .font(.system(size: 12)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
             Picker("Baseline", selection: $mode) {
                 ForEach(MultivitaminBaselineMode.allCases, id: \.self) { item in
@@ -265,6 +268,31 @@ struct MultivitaminWhatIfView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("whatif-mode-picker")
+
+            if mode != .tabletsOnly {
+                HStack {
+                    Text("Food source")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    Picker("Food source", selection: $foodSourceSelection) {
+                        Text("Today's Planned Diet").tag(StackFoodSourceSelection.todayPlannedDay)
+                        ForEach(savedDietsList) { diet in
+                            Text("Saved: \(diet.name)").tag(StackFoodSourceSelection.savedDiet(diet.id))
+                        }
+                        ForEach(plannedMealNames, id: \.self) { mealName in
+                            Text("Meal: \(mealName)").tag(StackFoodSourceSelection.plannedMeal(mealName))
+                        }
+                        Text("Eaten So Far Today").tag(StackFoodSourceSelection.todayEatenSoFar)
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Theme.green)
+                    .accessibilityIdentifier("stack-food-source-picker")
+                }
+                .onChange(of: foodSourceSelection) { _ in
+                    recomputeFoodBaseline()
+                }
+            }
         }
     }
 
@@ -396,14 +424,20 @@ struct MultivitaminWhatIfView: View {
         if counts.isEmpty {
             counts = [food.id: 1]
         }
+        let today = services.clock.today()
+        savedDietsList = (try? services.savedDiets.all(inForceOn: today)) ?? []
+        plannedMealNames = (try? services.dietDays.day(today).meals.map(\.name)) ?? []
+        recomputeFoodBaseline()
+    }
+
+    private func recomputeFoodBaseline() {
         let mviIDs = Set(options.map(\.id))
-        if let day = try? services.dietDays.day(services.clock.today()) {
-            let mviEaten = day.meals.flatMap(\.lines)
-                .filter { $0.state == .eaten && mviIDs.contains($0.foodID) }
-                .reduce(NutrientProfile.empty) { $0 + $1.profile }
-            rest = NutrientProfile(values: day.eatenProfile.values.merging(mviEaten.values.mapValues { -$0 }, uniquingKeysWith: +)
-                .mapValues { max($0, 0) }, unknown: [])
-        }
+        rest = (try? StackFoodBaselineResolver.resolve(
+            selection: foodSourceSelection,
+            db: services.db,
+            today: services.clock.today(),
+            excludedMultivitaminIDs: mviIDs
+        )) ?? .empty
     }
 
     private func applyBestStack() {

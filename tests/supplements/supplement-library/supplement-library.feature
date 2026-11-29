@@ -64,3 +64,9 @@ Feature: Supplement library and checks
     And "ASES White Tub" (kind supplement, no creatine in its name) has 1 g creatine per 1 g and 2 g is planned
     Then whole-day creatine is 5 g, within 3-5 g with no warning
     And when "ASES White Tub" is raised to 6 g, whole-day creatine is 9 g and Supplement checks flags it above 3-5 g
+
+  Scenario: Multivitamin stack builder defaults With Today's Food to the full planned daily diet and supports Saved Diets
+    Given Today's plan has Oats and Spinach (even before any meal is ticked) and a Saved Diet "Cut Plan" has Kale
+    When I switch the stack builder to With Today's Food
+    Then it pulls the full planned day's micronutrients by default and lets me switch the baseline to "Cut Plan", a single meal, or eaten so far
+

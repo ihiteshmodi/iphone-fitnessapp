@@ -488,3 +488,71 @@ public enum MultivitaminWhatIf {
                                            averageCoveragePercent: 0, breachedNutrients: [], hasUnavoidableULBreach: false)
     }
 }
+
+public enum StackFoodSourceSelection: Equatable, Hashable {
+    case todayPlannedDay
+    case savedDiet(Int)
+    case plannedMeal(String)
+    case todayEatenSoFar
+}
+
+public enum StackFoodBaselineResolver {
+    public static func resolve(
+        selection: StackFoodSourceSelection,
+        db: Database,
+        today: ISODate,
+        excludedMultivitaminIDs: Set<Int>
+    ) throws -> NutrientProfile {
+        switch selection {
+        case .todayPlannedDay:
+            let day = try DietDayService(db).day(today)
+            let mviPlanned = day.meals.flatMap(\.lines)
+                .filter { line in
+                    if case .offCycle = line.state { return false }
+                    return excludedMultivitaminIDs.contains(line.foodID)
+                }
+                .reduce(NutrientProfile.empty) { $0 + $1.profile }
+            let book = try FoodLibrary(db).book()
+            let nonMviExtras = try day.extras
+                .filter { !excludedMultivitaminIDs.contains($0.foodID) }
+                .reduce(NutrientProfile.empty) { $0 + (try book.profile(of: $1.foodID, quantity: $1.amount)) }
+            let combined = day.plannedProfile + nonMviExtras
+            return subtract(mviPlanned, from: combined)
+
+        case .savedDiet(let dietId):
+            let book = try FoodLibrary(db).book()
+            let rows = try db.query("SELECT food_id, quantity FROM saved_diet_items WHERE diet_id = ?", [.int(Int64(dietId))])
+            var acc = NutrientProfile.empty
+            for r in rows {
+                let fid = r.int("food_id")
+                guard !excludedMultivitaminIDs.contains(fid) else { continue }
+                acc = acc + (try book.profile(of: fid, quantity: r.double("quantity")))
+            }
+            return acc
+
+        case .plannedMeal(let mealName):
+            let day = try DietDayService(db).day(today)
+            guard let meal = day.meals.first(where: { $0.name == mealName }) else { return .empty }
+            return meal.lines
+                .filter { line in
+                    if case .offCycle = line.state { return false }
+                    return !excludedMultivitaminIDs.contains(line.foodID)
+                }
+                .reduce(NutrientProfile.empty) { $0 + $1.profile }
+
+        case .todayEatenSoFar:
+            let day = try DietDayService(db).day(today)
+            let mviEaten = day.meals.flatMap(\.lines)
+                .filter { $0.state == .eaten && excludedMultivitaminIDs.contains($0.foodID) }
+                .reduce(NutrientProfile.empty) { $0 + $1.profile }
+            return subtract(mviEaten, from: day.eatenProfile)
+        }
+    }
+
+    private static func subtract(_ sub: NutrientProfile, from base: NutrientProfile) -> NutrientProfile {
+        NutrientProfile(
+            values: base.values.merging(sub.values.mapValues { -$0 }, uniquingKeysWith: +).mapValues { max($0, 0) },
+            unknown: []
+        )
+    }
+}

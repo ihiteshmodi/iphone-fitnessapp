@@ -81,8 +81,16 @@ public final class SavedDietService {
                     nutrition: nutrition,
                     cycleSummary: cycleText)
             }
-            let mealNutrition = itemDetails.reduce(Nutrition.zero) { $0 + $1.nutrition }
-            return SavedDietMealDetail(name: meal.name, nutrition: mealNutrition, items: itemDetails)
+            let sortedDetails = itemDetails.enumerated()
+                .sorted { a, b in
+                    if abs(a.element.nutrition.calories - b.element.nutrition.calories) > 1e-6 {
+                        return a.element.nutrition.calories > b.element.nutrition.calories
+                    }
+                    return a.offset < b.offset
+                }
+                .map(\.element)
+            let mealNutrition = sortedDetails.reduce(Nutrition.zero) { $0 + $1.nutrition }
+            return SavedDietMealDetail(name: meal.name, nutrition: mealNutrition, items: sortedDetails)
         }
         let effective = DigestionCost(diet.nutrition).effective(of: diet.nutrition.calories)
         return SavedDietDetail(diet: diet, meals: detailedMeals, effectiveCalories: effective)
@@ -132,6 +140,52 @@ public final class SavedDietService {
 
     public func delete(_ id: Int) throws {
         try db.execute("DELETE FROM saved_diets WHERE id = ?", [.int(Int64(id))])
+    }
+
+    @discardableResult
+    public func addItem(toDiet dietId: Int, meal: String, foodID: Int, quantity: Double, cycle: CycleRule = .daily) throws -> Int {
+        guard try !db.query("SELECT 1 FROM saved_diets WHERE id = ?", [.int(Int64(dietId))]).isEmpty else {
+            throw ValidationError("That saved diet is no longer there")
+        }
+        guard try library.food(foodID) != nil else {
+            throw ValidationError("That food is not in the library")
+        }
+        let cleanMeal = meal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanMeal.isEmpty else { throw ValidationError("Give the meal a name") }
+        guard quantity.isFinite, quantity > 0 else { throw ValidationError("Enter an amount above 0") }
+
+        let nextPos = (try db.query("SELECT COALESCE(MAX(position), 0) AS p FROM saved_diet_items WHERE diet_id = ?", [.int(Int64(dietId))]).first?.int("p") ?? 0) + 1
+        let c = cycle.columns
+        try db.execute("""
+            INSERT INTO saved_diet_items (diet_id, meal, position, food_id, quantity, cycle_mode, cycle_on, cycle_off, cycle_start, cycle_weekdays)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [
+                .int(Int64(dietId)), .text(cleanMeal), .int(Int64(nextPos)), .int(Int64(foodID)), .double(quantity),
+                .text(c.mode), .optional(c.on), .optional(c.off), .optional(c.start), .optional(c.weekdays),
+            ])
+        return db.lastInsertRowID
+    }
+
+    public func updateItem(inDiet dietId: Int, itemID: Int, meal: String, quantity: Double, cycle: CycleRule = .daily) throws {
+        let cleanMeal = meal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanMeal.isEmpty else { throw ValidationError("Give the meal a name") }
+        guard quantity.isFinite, quantity > 0 else { throw ValidationError("Enter an amount above 0") }
+        let exists = try !db.query("SELECT 1 FROM saved_diet_items WHERE diet_id = ? AND rowid = ?", [.int(Int64(dietId)), .int(Int64(itemID))]).isEmpty
+        guard exists else { throw ValidationError("That item is not in the saved diet") }
+
+        let c = cycle.columns
+        try db.execute("""
+            UPDATE saved_diet_items
+            SET meal = ?, quantity = ?, cycle_mode = ?, cycle_on = ?, cycle_off = ?, cycle_start = ?, cycle_weekdays = ?
+            WHERE diet_id = ? AND rowid = ?
+            """, [
+                .text(cleanMeal), .double(quantity), .text(c.mode), .optional(c.on), .optional(c.off), .optional(c.start), .optional(c.weekdays),
+                .int(Int64(dietId)), .int(Int64(itemID)),
+            ])
+    }
+
+    public func removeItem(inDiet dietId: Int, itemID: Int) throws {
+        try db.execute("DELETE FROM saved_diet_items WHERE diet_id = ? AND rowid = ?", [.int(Int64(dietId)), .int(Int64(itemID))])
     }
 
     // MARK: Private

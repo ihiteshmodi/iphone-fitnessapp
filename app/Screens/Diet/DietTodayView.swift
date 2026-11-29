@@ -274,6 +274,54 @@ struct DietTodayView: View {
                 Text("\(Format.grouped(meal.eatenCalories)) of \(Format.grouped(meal.plannedCalories)) kcal")
                     .font(.system(size: 12)).foregroundColor(Theme.muted)
             }
+            if let prompt = model.activeMealTimePrompts[meal.name] {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Logged at \(prompt.currentHm) (your default \(meal.name) time is \(prompt.defaultHm))")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Theme.amber)
+                    HStack(spacing: 8) {
+                        Button("Keep \(prompt.currentHm)") {
+                            model.dismissMealTimePrompt(mealName: meal.name)
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Theme.text)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Theme.card)
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("meal-time-keep-\(meal.name)")
+
+                        Button("Use default (\(prompt.defaultHm))") {
+                            model.applyMealTimeChoice(mealName: meal.name, hm: prompt.defaultHm)
+                            session.didChange()
+                        }
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(Theme.onGreen)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Theme.green)
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("meal-time-default-\(meal.name)")
+
+                        Button("Custom time…") {
+                            model.dismissMealTimePrompt(mealName: meal.name)
+                            editingMealTime = meal
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Theme.green)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Theme.green.opacity(0.14))
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("meal-time-custom-\(meal.name)")
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.card2)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityIdentifier("meal-time-prompt-\(meal.name)")
+            }
             VStack(spacing: 0) {
                 ForEach(meal.lines) { line in
                     DietLineRow(line: line) { model.toggle(line) }

@@ -27,9 +27,25 @@ final class SavedDietsModel: ObservableObject {
     func rename(_ diet: SavedDiet, to name: String) { perform { try self.services.savedDiets.rename(diet.id, to: name) } }
     func delete(_ diet: SavedDiet) { perform { try self.services.savedDiets.delete(diet.id) } }
 
-    func detail(of diet: SavedDiet) -> SavedDietDetail? {
+    func addItem(to dietId: Int, meal: String, foodID: Int, quantity: Double) {
+        perform { _ = try self.services.savedDiets.addItem(toDiet: dietId, meal: meal, foodID: foodID, quantity: quantity) }
+    }
+
+    func updateItem(in dietId: Int, itemID: Int, meal: String, quantity: Double) {
+        perform { try self.services.savedDiets.updateItem(inDiet: dietId, itemID: itemID, meal: meal, quantity: quantity) }
+    }
+
+    func removeItem(in dietId: Int, itemID: Int) {
+        perform { try self.services.savedDiets.removeItem(inDiet: dietId, itemID: itemID) }
+    }
+
+    func allFoods() -> [Food] {
+        (try? services.foods.foods(matching: "")) ?? []
+    }
+
+    func detail(of dietId: Int) -> SavedDietDetail? {
         do {
-            return try services.savedDiets.detail(of: diet.id, inForceOn: day)
+            return try services.savedDiets.detail(of: dietId, inForceOn: day)
         } catch {
             errorMessage = error.localizedDescription
             return nil
@@ -106,10 +122,14 @@ struct SavedDietsView: View {
         }
         .sheet(item: $choosingStart) { diet in startSheet(diet) }
         .sheet(item: $previewing) { detail in
-            SavedDietDetailSheet(detail: detail) {
+            SavedDietDetailSheet(
+                initialDetail: detail,
+                model: model
+            ) {
+                let latestDiet = model.diets.first(where: { $0.id == detail.diet.id }) ?? detail.diet
                 previewing = nil
                 startDate = BodyDates.date(from: model.today)
-                choosingStart = detail.diet
+                choosingStart = latestDiet
             }
         }
     }
@@ -132,7 +152,7 @@ struct SavedDietsView: View {
 
     private func row(_ diet: SavedDiet) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { previewing = model.detail(of: diet) } label: {
+            Button { previewing = model.detail(of: diet.id) } label: {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(diet.name).font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text)
@@ -151,7 +171,8 @@ struct SavedDietsView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    Button("Preview") { previewing = model.detail(of: diet) }
+                    Button("Preview / Edit") { previewing = model.detail(of: diet.id) }
+                        .accessibilityIdentifier("edit-diet-\(diet.name)")
                     Button("Use from…") {
                         startDate = BodyDates.date(from: model.today)
                         choosingStart = diet
@@ -196,9 +217,15 @@ struct SavedDietsView: View {
 }
 
 private struct SavedDietDetailSheet: View {
-    let detail: SavedDietDetail
+    let initialDetail: SavedDietDetail
+    @ObservedObject var model: SavedDietsModel
     let onUse: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var currentDetail: SavedDietDetail?
+    @State private var editingItem: (meal: String, item: SavedDietItemDetail)?
+    @State private var addingToMeal: String?
+
+    private var detail: SavedDietDetail { currentDetail ?? initialDetail }
 
     var body: some View {
         NavigationStack {
@@ -215,6 +242,8 @@ private struct SavedDietDetailSheet: View {
                         }
                         Text("P \(Format.number(detail.diet.nutrition.protein, maxDecimals: 0)) g · C \(Format.number(detail.diet.nutrition.carbs, maxDecimals: 0)) g · F \(Format.number(detail.diet.nutrition.fat, maxDecimals: 0)) g · Fiber \(Format.number(detail.diet.nutrition.fiber, maxDecimals: 1)) g")
                             .font(.system(size: 12, weight: .medium)).foregroundColor(Theme.greenSoft)
+                        Text("Tap any item below to edit its amount, move meals, or remove it. Changes stay in this saved diet until you tap 'Use from…'.")
+                            .font(.system(size: 11.5)).foregroundColor(Theme.muted)
                     }
                     .card()
 
@@ -225,29 +254,55 @@ private struct SavedDietDetailSheet: View {
                                 Spacer()
                                 Text("\(Format.grouped(meal.nutrition.calories)) kcal · P \(Format.number(meal.nutrition.protein, maxDecimals: 0)) g")
                                     .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted)
+                                Button("+ Add") { addingToMeal = meal.name }
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(Theme.green)
+                                    .accessibilityIdentifier("saved-diet-add-\(meal.name)")
                             }
                             Divider().overlay(Theme.line)
                             ForEach(meal.items) { item in
-                                HStack(alignment: .firstTextBaseline) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.name).font(.system(size: 14, weight: .medium)).foregroundColor(Theme.text)
-                                        if let cycle = item.cycleSummary {
-                                            Text(cycle).font(.system(size: 11)).foregroundColor(Theme.amber)
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Button {
+                                        editingItem = (meal.name, item)
+                                    } label: {
+                                        HStack(alignment: .firstTextBaseline) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(item.name).font(.system(size: 14, weight: .medium)).foregroundColor(Theme.text)
+                                                if let cycle = item.cycleSummary {
+                                                    Text(cycle).font(.system(size: 11)).foregroundColor(Theme.amber)
+                                                }
+                                            }
+                                            Spacer()
+                                            VStack(alignment: .trailing, spacing: 2) {
+                                                Text(Format.amount(item.quantity, unit: item.unit))
+                                                    .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.green)
+                                                Text("\(Format.number(item.nutrition.calories, maxDecimals: 0)) kcal · P \(Format.number(item.nutrition.protein, maxDecimals: 1)) g")
+                                                    .font(.system(size: 11)).foregroundColor(Theme.muted)
+                                            }
                                         }
+                                        .contentShape(Rectangle())
                                     }
-                                    Spacer()
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text(Format.amount(item.quantity, unit: item.unit))
-                                            .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.green)
-                                        Text("\(Format.number(item.nutrition.calories, maxDecimals: 0)) kcal · P \(Format.number(item.nutrition.protein, maxDecimals: 1)) g")
-                                            .font(.system(size: 11)).foregroundColor(Theme.muted)
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("saved-diet-item-\(item.name)")
+
+                                    Button(role: .destructive) {
+                                        model.removeItem(in: detail.diet.id, itemID: item.id)
+                                        refreshDetail()
+                                    } label: {
+                                        Image(systemName: "trash").font(.system(size: 12)).foregroundColor(Theme.red)
                                     }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityIdentifier("saved-diet-delete-\(item.name)")
                                 }
                                 .padding(.vertical, 2)
                             }
                         }
                         .card()
                     }
+
+                    Button("+ Add item to a meal") { addingToMeal = detail.meals.first?.name ?? "Meal 1" }
+                        .buttonStyle(PrimaryButtonStyle(ghost: true))
+                        .accessibilityIdentifier("saved-diet-add-any")
 
                     Button("Use from…", action: onUse)
                         .buttonStyle(PrimaryButtonStyle())
@@ -261,6 +316,155 @@ private struct SavedDietDetailSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }.accessibilityIdentifier("saved-diet-preview-done")
+                }
+            }
+            .sheet(isPresented: Binding(get: { editingItem != nil }, set: { if !$0 { editingItem = nil } })) {
+                if let target = editingItem {
+                    SavedDietItemEditorSheet(
+                        dietId: detail.diet.id,
+                        initialMeal: target.meal,
+                        existingItem: target.item,
+                        mealSuggestions: detail.meals.map(\.name),
+                        model: model
+                    ) {
+                        editingItem = nil
+                        refreshDetail()
+                    }
+                }
+            }
+            .sheet(isPresented: Binding(get: { addingToMeal != nil }, set: { if !$0 { addingToMeal = nil } })) {
+                if let meal = addingToMeal {
+                    SavedDietItemEditorSheet(
+                        dietId: detail.diet.id,
+                        initialMeal: meal,
+                        existingItem: nil,
+                        mealSuggestions: detail.meals.map(\.name),
+                        model: model
+                    ) {
+                        addingToMeal = nil
+                        refreshDetail()
+                    }
+                }
+            }
+        }
+    }
+
+    private func refreshDetail() {
+        if let updated = model.detail(of: initialDetail.diet.id) {
+            currentDetail = updated
+        } else {
+            dismiss()
+        }
+    }
+}
+
+private struct SavedDietItemEditorSheet: View {
+    let dietId: Int
+    let initialMeal: String
+    let existingItem: SavedDietItemDetail?
+    let mealSuggestions: [String]
+    @ObservedObject var model: SavedDietsModel
+    let onSaved: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var mealText = ""
+    @State private var quantityText = ""
+    @State private var searchQuery = ""
+    @State private var selectedFood: Food?
+
+    var body: some View {
+        let allFoods = model.allFoods()
+        let filteredFoods = searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+            ? Array(allFoods.prefix(40))
+            : allFoods.filter { $0.name.localizedCaseInsensitiveContains(searchQuery) }
+
+        NavigationStack {
+            Form {
+                Section("Meal") {
+                    TextField("Meal name (e.g. Breakfast)", text: $mealText)
+                        .accessibilityIdentifier("saved-diet-item-meal")
+                    if !mealSuggestions.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(mealSuggestions, id: \.self) { m in
+                                    Button(m) { mealText = m }
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundColor(mealText == m ? Theme.onGreen : Theme.text)
+                                        .padding(.horizontal, 10).padding(.vertical, 5)
+                                        .background(mealText == m ? Theme.green : Theme.card2)
+                                        .clipShape(Capsule())
+                                        .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let item = existingItem {
+                    Section("Food") {
+                        Text(item.name).font(.system(size: 14, weight: .semibold))
+                    }
+                } else {
+                    Section("Pick Food") {
+                        TextField("Search foods…", text: $searchQuery)
+                            .textInputAutocapitalization(.never)
+                            .accessibilityIdentifier("saved-diet-food-search")
+                        ForEach(Array(filteredFoods.prefix(25))) { food in
+                            foodPickerRow(food)
+                        }
+                    }
+                }
+
+                Section("Quantity (\(existingItem?.unit ?? selectedFood?.unit ?? "g"))") {
+                    TextField("Amount", text: $quantityText)
+                        .keyboardType(.decimalPad)
+                        .accessibilityIdentifier("saved-diet-item-qty")
+                }
+            }
+            .navigationTitle(existingItem == nil ? "Add Food" : "Edit Item")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let qty = Format.decimal(quantityText), qty > 0 else { return }
+                        if let item = existingItem {
+                            model.updateItem(in: dietId, itemID: item.id, meal: mealText, quantity: qty)
+                            onSaved()
+                        } else if let food = selectedFood {
+                            model.addItem(to: dietId, meal: mealText, foodID: food.id, quantity: qty)
+                            onSaved()
+                        }
+                    }
+                    .accessibilityIdentifier("saved-diet-item-save")
+                }
+            }
+            .onAppear {
+                mealText = initialMeal
+                if let item = existingItem {
+                    quantityText = Format.number(item.quantity, maxDecimals: 1)
+                } else {
+                    selectedFood = allFoods.first
+                    if let first = allFoods.first {
+                        quantityText = Format.number(first.draft.baseQuantity, maxDecimals: 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func foodPickerRow(_ food: Food) -> some View {
+        Button {
+            selectedFood = food
+            if quantityText.isEmpty {
+                quantityText = Format.number(food.draft.baseQuantity, maxDecimals: 1)
+            }
+        } label: {
+            HStack {
+                Text(food.name).foregroundColor(Theme.text)
+                Spacer()
+                if selectedFood?.id == food.id {
+                    Image(systemName: "checkmark").foregroundColor(Theme.green)
                 }
             }
         }

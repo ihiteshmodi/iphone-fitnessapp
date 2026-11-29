@@ -80,4 +80,25 @@ final class SavedDietsTests: XCTestCase {
         XCTAssertEqual(detail.meals[0].nutrition.protein, 13, accuracy: 1e-6)
         XCTAssertEqual(detail.meals[1].nutrition.protein, 18, accuracy: 1e-6)
     }
+
+    func testEditingSavedDietInPlaceAddsUpdatesAndRemovesItemsWithoutTouchingActivePlan() throws {
+        let id = try saved.saveCurrent(as: "Cut Template", on: date("2026-11-19"))
+        let newItemId = try saved.addItem(toDiet: id, meal: "Snack", foodID: rice, quantity: 120)
+        XCTAssertGreaterThan(newItemId, 0)
+
+        var detail = try XCTUnwrap(try saved.detail(of: id, inForceOn: date("2026-11-19")))
+        XCTAssertEqual(detail.meals.count, 3)
+
+        try saved.updateItem(inDiet: id, itemID: newItemId, meal: "Dinner", quantity: 180)
+        detail = try XCTUnwrap(try saved.detail(of: id, inForceOn: date("2026-11-19")))
+        let dinner = try XCTUnwrap(detail.meals.first { $0.name == "Dinner" })
+        XCTAssertTrue(dinner.items.contains { $0.id == newItemId && abs($0.quantity - 180) < 0.01 })
+
+        try saved.removeItem(inDiet: id, itemID: newItemId)
+        detail = try XCTUnwrap(try saved.detail(of: id, inForceOn: date("2026-11-19")))
+        XCTAssertFalse(detail.meals.flatMap(\.items).contains { $0.id == newItemId })
+
+        // Active plan on 2026-11-19 was never mutated
+        XCTAssertEqual(try summary(on: "2026-11-19").count, 2)
+    }
 }

@@ -113,3 +113,15 @@ Feature: What I ate on a day
   Scenario: An extra whose food no longer exists cannot be edited
     When I change an extra that was removed
     Then it is rejected with "That extra is no longer there"
+
+  Scenario: Meal line items sort descending by calories with 0 kcal supplements at the bottom
+    Given a meal has Vitamin D3 (0 kcal), Rolled Oats (468 kcal), and Egg Whites (100 kcal)
+    When the day's meals are built
+    Then the meal lists Rolled Oats first, Egg Whites second, and Vitamin D3 last
+
+  Scenario: Smart meal time prompt fires when logging a meal at least 60 minutes away from its default time
+    Given Dinner's default meal time is 20:00
+    When I tick Dinner on Today at 18:45
+    Then a meal-time prompt offers keeping 18:45, using default 20:00, or picking a custom time
+    And ticking Dinner at 19:20 logs silently without prompting
+

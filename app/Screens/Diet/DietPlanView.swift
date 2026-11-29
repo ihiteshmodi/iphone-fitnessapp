@@ -7,6 +7,7 @@ final class DietPlanViewModel: ObservableObject {
     @Published private(set) var plan: DietPlan?
     @Published private(set) var planned: DietDay?
     @Published private(set) var foods: [Int: Food] = [:]
+    private var bookCache: FoodBook?
     @Published private(set) var rules = DietRules(proteinMinimumGrams: 180, fatMinPercent: 20, fatMaxPercent: 35, fatFloorGramsPerKg: 0.8)
     @Published private(set) var training: Set<Int> = []
     @Published var errorMessage: String?
@@ -24,7 +25,9 @@ final class DietPlanViewModel: ObservableObject {
         do {
             plan = try services.dietPlans.plan(inForceOn: editFrom)
             planned = try services.dietDays.day(editFrom)
-            foods = try services.foods.book().foods
+            let b = try services.foods.book()
+            bookCache = b
+            foods = b.foods
             rules = try services.dietRules.load()
             training = try services.dietPlans.trainingWeekdays()
         } catch {
@@ -38,6 +41,21 @@ final class DietPlanViewModel: ObservableObject {
     }
 
     func food(_ id: Int) -> Food? { foods[id] }
+
+    func itemCalories(_ item: PlanItem) -> Double {
+        (try? bookCache?.nutrition(of: item.foodID, quantity: item.quantity).calories) ?? 0
+    }
+
+    func sortedItems(for meal: PlanMeal) -> [PlanItem] {
+        meal.items.enumerated()
+            .sorted { a, b in
+                let calA = itemCalories(a.element)
+                let calB = itemCalories(b.element)
+                if abs(calA - calB) > 1e-6 { return calA > calB }
+                return a.offset < b.offset
+            }
+            .map(\.element)
+    }
 
     var mealNames: [String] { plan?.meals.map(\.name) ?? [] }
 
@@ -254,12 +272,17 @@ struct DietPlanView: View {
                     .accessibilityIdentifier("plan-add-\(meal.name)")
             }
             VStack(spacing: 0) {
-                ForEach(meal.items) { item in
+                ForEach(model.sortedItems(for: meal)) { item in
+                    let kcal = model.itemCalories(item)
                     Button { editing = item } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(model.food(item.foodID)?.name ?? "").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
-                                if let cycle = model.cycleText(item) { Pill(text: "⟳ \(cycle)", tone: .green) }
+                                HStack(spacing: 6) {
+                                    Text("\(Format.number(kcal, maxDecimals: 0)) kcal")
+                                        .font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                                    if let cycle = model.cycleText(item) { Pill(text: "⟳ \(cycle)", tone: .green) }
+                                }
                             }
                             Spacer()
                             Text(Format.amount(item.quantity, unit: model.food(item.foodID)?.unit ?? "")).font(.system(size: 13, weight: .bold)).foregroundColor(Theme.text)

@@ -225,7 +225,8 @@ public enum DailyTargetsBreakdownEvaluator {
 
         let profile = plannedMode ? day.plannedProfile : day.eatenProfile
         let baseNutrition = plannedMode ? day.planned : day.total
-        let fiberTarget = max(Nutrient.fiberDailyTarget, baseNutrition.calories / 1000.0 * 14.0)
+        let plannedKcal = day.planned.calories > 0 ? day.planned.calories : baseNutrition.calories
+        let fiberTarget = pyRound((plannedKcal / 1000.0) * 14.0, 1)
         return buildTargetsReport(
             isPlannedMode: plannedMode,
             scoped: scoped,
@@ -242,7 +243,7 @@ public enum DailyTargetsBreakdownEvaluator {
         let scoped = leaves.map { ScopedLeaf(sourceLabel: "Ingredient", food: $0.food, quantity: $0.quantity) }
         let profile = try book.profile(of: recipeID, quantity: quantity)
         let nutrition = try book.nutrition(of: recipeID, quantity: quantity)
-        let fiberTarget = max(Nutrient.fiberDailyTarget, nutrition.calories / 1000.0 * 14.0)
+        let fiberTarget = pyRound((nutrition.calories / 1000.0) * 14.0, 1)
         let targets = buildTargetsReport(
             isPlannedMode: false,
             scoped: scoped,

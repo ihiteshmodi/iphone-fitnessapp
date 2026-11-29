@@ -37,6 +37,7 @@ final class DietViewModel: ObservableObject {
 
     var today: ISODate { services.clock.today() }
     @Published private(set) var defaultMealTimes: [String: String] = [:]
+    @Published private(set) var activeMealTimePrompts: [String: MealTimePrompt] = [:]
 
     func loadIfNeeded(revision: Int) {
         guard loadedRevision != revision || day == nil else { return }
@@ -72,13 +73,57 @@ final class DietViewModel: ObservableObject {
     /// Ticks or unticks a planned item for this day. An item that is off its cycle has nothing to tick.
     func toggle(_ line: DietLine) {
         if case .offCycle = line.state { return }
-        perform { try self.services.dietDays.setEaten(line.state != .eaten, meal: line.meal, foodID: line.foodID, on: self.date) }
+        let becomingEaten = line.state != .eaten
+        let existingMeal = day?.meals.first(where: { $0.name == line.meal })
+        let hadNoTimestamp = existingMeal?.ateAt == nil
+        perform {
+            try self.services.dietDays.setEaten(becomingEaten, meal: line.meal, foodID: line.foodID, on: self.date)
+            if becomingEaten, let existingMeal, existingMeal.isRealMeal, hadNoTimestamp, self.date == self.today {
+                let curHm = self.currentClockHm()
+                try self.services.dietDays.setMealAteAt(curHm, meal: line.meal, on: self.date)
+                self.evaluateMealTimePromptIfNeeded(mealName: line.meal, currentHm: curHm)
+            }
+        }
     }
 
     /// Ticks the whole meal, or clears it when everything in it is already ticked.
     func toggle(_ meal: DietMeal) {
         guard meal.canTick else { return }
-        perform { try self.services.dietDays.setMealEaten(meal.tickState != .all, meal: meal.name, on: self.date) }
+        let becomingAll = meal.tickState != .all
+        let hadNoTimestamp = meal.ateAt == nil
+        perform {
+            try self.services.dietDays.setMealEaten(becomingAll, meal: meal.name, on: self.date)
+            if becomingAll, meal.isRealMeal, hadNoTimestamp, self.date == self.today {
+                let curHm = self.currentClockHm()
+                try self.services.dietDays.setMealAteAt(curHm, meal: meal.name, on: self.date)
+                self.evaluateMealTimePromptIfNeeded(mealName: meal.name, currentHm: curHm)
+            } else if !becomingAll {
+                self.activeMealTimePrompts.removeValue(forKey: meal.name)
+            }
+        }
+    }
+
+    func applyMealTimeChoice(mealName: String, hm: String) {
+        activeMealTimePrompts.removeValue(forKey: mealName)
+        perform { try self.services.dietDays.setMealAteAt(hm, meal: mealName, on: self.date) }
+    }
+
+    func dismissMealTimePrompt(mealName: String) {
+        activeMealTimePrompts.removeValue(forKey: mealName)
+    }
+
+    private func evaluateMealTimePromptIfNeeded(mealName: String, currentHm: String) {
+        let defHm = (try? services.appDefaults.defaultMealTime(forMeal: mealName)) ?? defaultMealTimes[mealName] ?? "19:30"
+        if let prompt = MealTimePromptEvaluator.evaluate(mealName: mealName, currentHm: currentHm, defaultHm: defHm, thresholdMinutes: 60) {
+            activeMealTimePrompts[mealName] = prompt
+        } else {
+            activeMealTimePrompts.removeValue(forKey: mealName)
+        }
+    }
+
+    private func currentClockHm() -> String {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        return String(format: "%02d:%02d", comps.hour ?? 12, comps.minute ?? 0)
     }
 
     func confirmEaten(_ item: UnconfirmedMeal, ateAtOverride: String? = nil) {

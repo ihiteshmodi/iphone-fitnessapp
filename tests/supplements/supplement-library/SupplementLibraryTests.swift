@@ -228,4 +228,31 @@ final class SupplementLibraryTests: XCTestCase {
         let check = try XCTUnwrap(overInsights.first { $0.ruleID == "supplement-checks" })
         XCTAssertTrue(check.detail.contains("9 g is above 3-5 g"), check.detail)
     }
+
+    func testStackFoodBaselineResolverPullsFullPlannedDayEvenWhenMealsAreUntickedAndSupportsSavedDiets() throws {
+        let foods = FoodLibrary(db)
+        let plans = DietPlanService(db)
+        let saved = SavedDietService(db)
+        let day = date("2026-11-26")
+
+        let spinach = try foods.add(FoodDraft(name: "Spinach", kind: .food, unit: "g", baseQuantity: 100,
+                                              protein: 3, carbs: 4, nutrients: [.vitaminK: 480, .magnesium: 79]))
+        let multi = try foods.add(FoodDraft(name: "Multi", kind: .supplement, unit: "unit", baseQuantity: 1,
+                                            nutrients: [.vitaminA: 900, .b1: 2, .b2: 2, .b3: 20, .vitaminK: 50]))
+        try plans.addItem(foodID: spinach, quantity: 100, meal: "Dinner", from: day)
+        try plans.addItem(foodID: multi, quantity: 1, meal: "Brunch", from: day)
+        // Intentionally leave Dinner UNTICKED (simulating 8:30 AM morning check)
+
+        let plannedProf = try StackFoodBaselineResolver.resolve(
+            selection: .todayPlannedDay, db: db, today: day, excludedMultivitaminIDs: [multi]
+        )
+        XCTAssertEqual(plannedProf[.vitaminK] ?? 0, 480, accuracy: 0.01, "Must include unticked planned Dinner Spinach while excluding Multi pill")
+        XCTAssertEqual(plannedProf[.magnesium] ?? 0, 79, accuracy: 0.01)
+
+        let savedId = try saved.saveCurrent(as: "Spinach Template", on: day)
+        let savedProf = try StackFoodBaselineResolver.resolve(
+            selection: .savedDiet(savedId), db: db, today: day, excludedMultivitaminIDs: [multi]
+        )
+        XCTAssertEqual(savedProf[.vitaminK] ?? 0, 480, accuracy: 0.01)
+    }
 }
