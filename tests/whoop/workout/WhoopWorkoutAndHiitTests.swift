@@ -201,4 +201,89 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
         XCTAssertEqual(created.endTs, 11_500)
         XCTAssertEqual(try analyticsStore.activityProposals(status: "accepted").count, 1)
     }
+
+    func testDailyWorkoutHistoryServiceLoadsExercisesTimestampsHrCurveAndZonesForSelectedDate() throws {
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+
+        let day = try XCTUnwrap(ISODate("2026-11-26"))
+        let logger = LogSets(fitnessDb)
+        _ = try logger.logSets(
+            .named("Barbell Bench Press", muscle: "Chest"),
+            on: day,
+            sets: [
+                SetEntry(weightKg: 80, reps: 10, loggedAtTs: 1_795_650_000),
+                SetEntry(weightKg: 82.5, reps: 8, loggedAtTs: 1_795_650_180),
+            ]
+        )
+        _ = try logger.logSets(
+            .named("Seated Row", muscle: "Back"),
+            on: day,
+            sets: [
+                SetEntry(weightKg: 70, reps: 12, loggedAtTs: 1_795_650_600),
+            ]
+        )
+
+        for s in 0...900 {
+            let ts = Int64(1_795_649_950 + s)
+            let bpm = s < 400 ? 138 : 162
+            try whoopDb.execute(
+                "INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr) VALUES ('', ?, ?, ?, ?)",
+                [.int(ts * 1000), .int(ts), .int(Int64(s + 1)), .int(Int64(bpm))]
+            )
+        }
+
+        let zones = WhoopTrainingZones(source: "manual", boundsBpm: [105, 125, 145, 160, 178], maxHrBpm: 192)
+        let historySvc = DailyWorkoutHistoryService(fitnessDb: fitnessDb)
+        let dates = try historySvc.availableDates()
+        XCTAssertEqual(dates, [day])
+
+        let sessions = try historySvc.sessions(on: day, whoopDb: whoopDb, zones: zones)
+        XCTAssertEqual(sessions.count, 1)
+        XCTAssertEqual(sessions[0].exercises.map(\.exerciseName), ["Barbell Bench Press", "Seated Row"])
+        XCTAssertFalse(sessions[0].hrPoints.isEmpty)
+        XCTAssertEqual(sessions[0].zoneRows.count, 6)
+        XCTAssertGreaterThan(sessions[0].zoneRows.reduce(0) { $0 + $1.minutes }, 0)
+
+        let emptyDay = try XCTUnwrap(ISODate("2026-11-25"))
+        XCTAssertTrue(try historySvc.sessions(on: emptyDay, whoopDb: whoopDb, zones: zones).isEmpty)
+    }
+
+    func testLastUsedHiitSettingsPersistAcrossReopenAndEditingPresetUpdatesInPlace() throws {
+        let db = try Database.inMemory()
+        let store = AppDefaultsStore(db)
+
+        let lastUsed = HiitPreset(
+            id: "last-used",
+            name: "Last Used",
+            mode: .time,
+            hrGoalMode: .fixedRounds,
+            workSec: 10,
+            restSec: 10,
+            rounds: 6,
+            totalDurationSec: 600,
+            highBpm: 164,
+            lowBpm: 122
+        )
+        try store.saveLastUsedHiitSettings(lastUsed)
+        let loaded = try XCTUnwrap(try store.lastUsedHiitSettings())
+        XCTAssertEqual(loaded.mode, .time)
+        XCTAssertEqual(loaded.workSec, 10)
+        XCTAssertEqual(loaded.restSec, 10)
+        XCTAssertEqual(loaded.rounds, 6)
+        XCTAssertEqual(loaded.highBpm, 164)
+        XCTAssertEqual(loaded.lowBpm, 122)
+
+        let preset = HiitPreset(id: "p-1", name: "4x4", mode: .time, workSec: 240, restSec: 180, rounds: 4, highBpm: 170, lowBpm: 130, position: 1)
+        try store.upsertHiitPreset(preset)
+        let edited = HiitPreset(id: "p-1", name: "Edited 30/30", mode: .time, workSec: 30, restSec: 30, rounds: 8, highBpm: 166, lowBpm: 124, position: 1)
+        try store.upsertHiitPreset(edited)
+
+        let all = try store.hiitPresets()
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all[0].name, "Edited 30/30")
+        XCTAssertEqual(all[0].workSec, 30)
+        XCTAssertEqual(all[0].rounds, 8)
+    }
 }

@@ -541,6 +541,45 @@ public final class AppDefaultsStore {
         try db.execute("DELETE FROM hiit_presets WHERE id = ?", [.text(id)])
     }
 
+    public func lastUsedHiitSettings() throws -> HiitPreset? {
+        let rows = try db.query("SELECT key, value FROM settings WHERE key LIKE 'app_default.hiit_last.%'")
+        guard !rows.isEmpty else { return nil }
+        let kv = Dictionary(uniqueKeysWithValues: rows.map { ($0.text("key"), $0.text("value")) })
+        let mode: HiitTriggerMode = kv["app_default.hiit_last.mode"] == HiitTriggerMode.hrThreshold.rawValue ? .hrThreshold : .time
+        let goalMode = kv["app_default.hiit_last.hr_goal"].flatMap(HiitHrGoalMode.init(rawValue:)) ?? .fixedRounds
+        let workSec = kv["app_default.hiit_last.work_sec"].flatMap(Int.init) ?? 60
+        let restSec = kv["app_default.hiit_last.rest_sec"].flatMap(Int.init) ?? 60
+        let rounds = kv["app_default.hiit_last.rounds"].flatMap(Int.init) ?? 4
+        let totalDur = kv["app_default.hiit_last.total_dur_sec"].flatMap(Int.init) ?? 1200
+        let highBpm = kv["app_default.hiit_last.high_bpm"].flatMap(Int.init) ?? 168
+        let lowBpm = kv["app_default.hiit_last.low_bpm"].flatMap(Int.init) ?? 128
+        return HiitPreset(
+            id: "last-used",
+            name: "Last Used",
+            mode: mode,
+            hrGoalMode: goalMode,
+            workSec: max(5, workSec),
+            restSec: max(5, restSec),
+            rounds: max(1, rounds),
+            totalDurationSec: max(60, totalDur),
+            highBpm: max(lowBpm + 5, highBpm),
+            lowBpm: max(50, lowBpm)
+        )
+    }
+
+    public func saveLastUsedHiitSettings(_ preset: HiitPreset) throws {
+        try db.transaction {
+            try put("app_default.hiit_last.mode", preset.mode.rawValue)
+            try put("app_default.hiit_last.hr_goal", preset.hrGoalMode.rawValue)
+            try put("app_default.hiit_last.work_sec", String(max(5, preset.workSec)))
+            try put("app_default.hiit_last.rest_sec", String(max(5, preset.restSec)))
+            try put("app_default.hiit_last.rounds", String(max(1, preset.rounds)))
+            try put("app_default.hiit_last.total_dur_sec", String(max(60, preset.totalDurationSec)))
+            try put("app_default.hiit_last.high_bpm", String(preset.highBpm))
+            try put("app_default.hiit_last.low_bpm", String(preset.lowBpm))
+        }
+    }
+
     // MARK: 7-Day Silent Alarms CRUD
 
     public func alarmSchedules() throws -> [WhoopAlarmDaySchedule] {

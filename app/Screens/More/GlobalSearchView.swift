@@ -154,7 +154,9 @@ struct GlobalSearchSheet: View {
             WhoopStepsDetailView(initialDay: today)
         case .trendMetric(let metricId):
             WhoopMetricsExplorerView(initialDay: today, initialMetricId: metricId)
-        case .workoutToday, .workoutHistory, .hiitTimer:
+        case .workoutHistory:
+            WorkoutHistoryView()
+        case .workoutToday, .hiitTimer:
             WorkoutTabView()
         case .dietToday:
             EmptyView()

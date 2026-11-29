@@ -15,11 +15,11 @@ final class MuscleSelectionTests: XCTestCase {
         XCTAssertNil(selection.role(of: .lats))
     }
 
-    // Scenario: Choose the entire upper back
+    // Scenario: Choose the entire back
     func testSelectingTheEntireRegionMakesEveryPartPrimary() {
         var selection = MuscleSelection()
-        selection.selectEntire(.upperBack)
-        for part in MuscleRegion.upperBack.parts {
+        selection.selectEntire(.back)
+        for part in MuscleRegion.back.parts {
             XCTAssertEqual(selection.role(of: part), .primary, "\(part)")
         }
         XCTAssertNil(selection.role(of: .biceps), "other regions are untouched")
@@ -27,16 +27,16 @@ final class MuscleSelectionTests: XCTestCase {
 
     func testSelectingTheEntireRegionOverridesSecondaryParts() {
         var selection = MuscleSelection(assignments: [MuscleAssignment(part: .lats, role: .secondary)])
-        selection.selectEntire(.upperBack)
+        selection.selectEntire(.back)
         XCTAssertEqual(selection.role(of: .lats), .primary)
     }
 
     func testClearingARegionOnlyClearsThatRegion() {
         var selection = MuscleSelection()
-        selection.selectEntire(.upperBack)
+        selection.selectEntire(.back)
         selection.selectEntire(.biceps)
-        selection.clear(.upperBack)
-        XCTAssertTrue(MuscleRegion.upperBack.parts.allSatisfy { selection.role(of: $0) == nil })
+        selection.clear(.back)
+        XCTAssertTrue(MuscleRegion.back.parts.allSatisfy { selection.role(of: $0) == nil })
         XCTAssertEqual(selection.role(of: .biceps), .primary)
     }
 

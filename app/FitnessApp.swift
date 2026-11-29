@@ -7,6 +7,7 @@ struct FitnessApp: App {
     @StateObject private var session = AppSession()
 
     init() {
+        LiveWorkoutNotificationDispatcher.shared.installDelegate()
         let tabBar = UITabBarAppearance()
         tabBar.configureWithOpaqueBackground()
         tabBar.backgroundColor = UIColor(Theme.card)

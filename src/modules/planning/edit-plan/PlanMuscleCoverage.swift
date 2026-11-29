@@ -91,7 +91,12 @@ public final class PlanMuscleCoverageService {
         let hasTable = !(try db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'muscle_set_targets'")).isEmpty
         guard hasTable else { return map }
         for row in try db.query("SELECT region, min_sets, max_sets FROM muscle_set_targets") {
-            guard let region = MuscleRegion(rawValue: row.text("region")) else { continue }
+            let rawRegion = row.text("region")
+            let mappedRegion: MuscleRegion? = {
+                if rawRegion == "upperBack" || rawRegion == "lowerBack" { return .back }
+                return MuscleRegion(rawValue: rawRegion)
+            }()
+            guard let region = mappedRegion else { continue }
             let lo = row.int("min_sets")
             let hi = row.int("max_sets")
             let custom = lo != MuscleSetTarget.defaultMin || hi != MuscleSetTarget.defaultMax

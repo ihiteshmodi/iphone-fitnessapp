@@ -75,7 +75,22 @@ struct WorkoutDayScreen: View {
                 Text("Workout").font(.system(size: 30, weight: .bold)).foregroundColor(Theme.text)
             }
             Spacer()
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                NavigationLink {
+                    WorkoutHistoryView()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar.badge.clock")
+                        Text("History")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Theme.green)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Theme.green.opacity(0.14).cornerRadius(8))
+                }
+                .accessibilityIdentifier("workout-open-history-button")
+
                 Button {
                     showingWhoopDiag = true
                 } label: {

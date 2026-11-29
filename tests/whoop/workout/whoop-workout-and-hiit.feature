@@ -15,3 +15,14 @@ Feature: Live Workout Session, Set Timestamps, Dual-Mode HIIT Haptics, and AutoW
   Scenario: AutoWorkoutDetector detects >=12m elevated HR bouts, bridges <=15m unrecovered pauses, rescues low-wrist-motion cycling via +25 bpm onset, and skips already-saved workouts
     When 1 Hz HR has a 20-min stationary cycling bout with low wrist motion (<0.15g) but a +32 bpm 3-minute cardiac onset, and another bout overlapping a saved workout
     Then the cycling bout is proposed in activity_suggestions without auto-creating a workout, the overlapping bout is suppressed, and accepting an edited proposal creates a clean workout session
+
+  Scenario: DailyWorkoutHistoryService builds daily workout sessions with timestamps, exercises, HR curve, and Zone 0–5 breakdowns
+    Given 2026-11-26 has logged Bench Press and Row sets with timestamps in set_logs plus 1 Hz WHOOP HR samples across the session window
+    When DailyWorkoutHistoryService queries availableDates and history on 2026-11-26
+    Then 2026-11-26 appears in availableDates, and the returned session includes both exercises, timestamps, HR curve points, and non-zero HR zone breakdowns
+
+  Scenario: HIIT remembers last-used time and HR settings across launches and edits saved presets in place without deleting them
+    Given last-used HIIT settings of Time mode 10s work / 10s rest × 6 rounds with HR 164 / 122 bpm
+    When saved via AppDefaultsStore.saveLastUsedHiitSettings and reloaded, and an existing preset is edited via upsertHiitPreset
+    Then lastUsedHiitSettings restores 10s/10s × 6 and 164/122 bpm, and the edited preset updates in place without deleting or duplicating rows
+

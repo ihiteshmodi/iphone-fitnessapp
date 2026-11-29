@@ -65,15 +65,15 @@ final class ExerciseMuscleServiceTests: XCTestCase {
         XCTAssertEqual(muscles.secondary, [.lats])
     }
 
-    // Scenario: Choose the entire upper back
-    func testChoosingTheEntireUpperBack() throws {
+    // Scenario: Choose the entire back
+    func testChoosingTheEntireBack() throws {
         let id = try exercise("Seated rows mid back", group: "Back")
         var selection = MuscleSelection()
-        selection.selectEntire(.upperBack)
+        selection.selectEntire(.back)
 
         try service.save(exerciseId: id, assignments: selection.assignments)
 
-        XCTAssertEqual(Set(try service.muscles(exerciseId: id).primary), Set(MuscleRegion.upperBack.parts))
+        XCTAssertEqual(Set(try service.muscles(exerciseId: id).primary), Set(MuscleRegion.back.parts))
     }
 
     func testSavingAgainReplacesThePreviousChoice() throws {

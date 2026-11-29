@@ -6,9 +6,9 @@ public enum BodyView: String, CaseIterable, Hashable {
     case back
 }
 
-/// A group of muscle parts the editor can select in one tap ("the entire upper back").
+/// A group of muscle parts the editor can select in one tap ("the entire back").
 public enum MuscleRegion: String, CaseIterable, Identifiable, Hashable {
-    case chest, shoulders, upperBack, lowerBack, biceps, triceps, forearms, core, quads, hamstrings, glutes, hips, calves, shins
+    case chest, shoulders, back, biceps, triceps, forearms, core, quads, hamstrings, glutes, hips, calves, shins
 
     public var id: String { rawValue }
 
@@ -16,8 +16,7 @@ public enum MuscleRegion: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .chest: return "Chest"
         case .shoulders: return "Shoulders"
-        case .upperBack: return "Upper back"
-        case .lowerBack: return "Lower back"
+        case .back: return "Back"
         case .biceps: return "Biceps"
         case .triceps: return "Triceps"
         case .forearms: return "Forearms"
@@ -115,8 +114,7 @@ public enum MusclePart: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .chestUpper, .chestMid, .chestLower: return .chest
         case .deltFront, .deltSide, .deltRear: return .shoulders
-        case .trapsUpper, .trapsMid, .trapsLower, .lats, .rhomboids, .teres: return .upperBack
-        case .erectors: return .lowerBack
+        case .trapsUpper, .trapsMid, .trapsLower, .lats, .rhomboids, .teres, .erectors: return .back
         case .biceps, .brachialis: return .biceps
         case .tricepsLong, .tricepsLateral: return .triceps
         case .forearmFlexors, .forearmExtensors: return .forearms

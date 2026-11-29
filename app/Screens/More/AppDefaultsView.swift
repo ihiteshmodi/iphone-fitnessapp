@@ -280,6 +280,7 @@ struct AppDefaultsView: View {
     @State private var manualZonesText = ""
     @State private var warmupText = "50,70,85"
     @State private var hiitPresets: [HiitPreset] = []
+    @State private var editingHiitPreset: HiitPreset?
     @State private var newPresetName = ""
     @State private var stepBreakdown: WhoopStepsEngine.StepBreakdown?
     @State private var deloadEnabled = false
@@ -386,22 +387,41 @@ struct AppDefaultsView: View {
                 }
             }
 
-            Section("HIIT Time & HR Presets") {
+            Section("HIIT Time & HR Presets (Tap row to Edit)") {
                 ForEach(hiitPresets) { preset in
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(preset.name).font(.system(size: 13.5, weight: .semibold))
-                            Text(preset.mode == .hrThreshold
-                                 ? "HR Trigger: \(preset.highBpm) → \(preset.lowBpm) bpm ×\(preset.rounds)"
-                                 : "Time: \(preset.workSec)s / \(preset.restSec)s ×\(preset.rounds)")
-                                .font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                        Button {
+                            editingHiitPreset = preset
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(preset.name).font(.system(size: 13.5, weight: .semibold)).foregroundColor(Theme.text)
+                                Text(preset.mode == .hrThreshold
+                                     ? "HR Trigger: \(preset.highBpm) → \(preset.lowBpm) bpm ×\(preset.rounds)"
+                                     : "Time: \(preset.workSec)s / \(preset.restSec)s ×\(preset.rounds)")
+                                    .font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        Spacer()
+                        .buttonStyle(.borderless)
+
+                        Button(role: .destructive) {
+                            try? services.appDefaults.deleteHiitPreset(id: preset.id)
+                            hiitPresets = (try? services.appDefaults.hiitPresets()) ?? []
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 13))
+                                .foregroundColor(Theme.red)
+                                .padding(6)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Delete \(preset.name)")
+                    }
+                    .swipeActions(edge: .trailing) {
                         Button("Delete", role: .destructive) {
                             try? services.appDefaults.deleteHiitPreset(id: preset.id)
                             hiitPresets = (try? services.appDefaults.hiitPresets()) ?? []
                         }
-                        .font(.system(size: 12))
                     }
                 }
                 HStack {
@@ -413,6 +433,7 @@ struct AppDefaultsView: View {
                         newPresetName = ""
                         hiitPresets = (try? services.appDefaults.hiitPresets()) ?? []
                     }
+                    .buttonStyle(.borderless)
                     .font(.system(size: 12.5, weight: .bold))
                 }
             }
@@ -481,6 +502,19 @@ struct AppDefaultsView: View {
             }
         }
         .onAppear(perform: load)
+        .sheet(item: $editingHiitPreset) { preset in
+            HiitPresetEditorSheet(
+                preset: preset,
+                onSave: { updated in
+                    try? services.appDefaults.upsertHiitPreset(updated)
+                    hiitPresets = (try? services.appDefaults.hiitPresets()) ?? hiitPresets
+                },
+                onDelete: {
+                    try? services.appDefaults.deleteHiitPreset(id: preset.id)
+                    hiitPresets = (try? services.appDefaults.hiitPresets()) ?? hiitPresets
+                }
+            )
+        }
         .errorAlert($errorMessage)
     }
 

@@ -68,6 +68,7 @@ struct WorkoutWhoopLiveBar: View {
     @State private var zoneThrottle = WorkoutZoneNotificationThrottle(minIntervalSec: 30)
     @State private var pendingProposals: [WhoopActivityProposal] = []
     @State private var showingHiit = false
+    @State private var hiitEngine: DualModeHiitEngine?
     @State private var editingSession: WorkoutSessionRecord?
     @State private var hiitSummaryBadge: String?
     @State private var elapsedTick = 0
@@ -85,24 +86,52 @@ struct WorkoutWhoopLiveBar: View {
                 proposalCard(prop)
             }
         }
-        .task(id: "\(today.string)-\(session.revision)") { reload() }
-        .onReceive(timer) { _ in
-            if activeSession != nil { elapsedTick += 1 }
-            if let bpm = whoop.liveHrBpm, bpm > 0 {
-                recentHrSpark.append(Double(bpm))
-                if recentHrSpark.count > 20 { recentHrSpark.removeFirst() }
-                if activeSession != nil {
+        .task(id: "\(today.string)-\(session.revision)-\(whoop.autoDerivationRevision)") {
+            await reloadAsync()
+        }
+        .onAppear {
+            attachBackgroundLiveHrHook()
+        }
+        .onReceive(timer) { nowDate in
+            let nowSec = Int64(nowDate.timeIntervalSince1970)
+            tickHiitEngineIfActive(nowSec: nowSec, latestBpm: whoop.liveHrBpm)
+
+            if let active = activeSession {
+                elapsedTick += 1
+                let bpm = whoop.liveHrBpm
+                var playSound = false
+                if let bpm, bpm > 0 {
+                    recentHrSpark.append(Double(bpm))
+                    if recentHrSpark.count > 20 { recentHrSpark.removeFirst() }
                     let z = WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones)
                     if z == 2 { liveZ2Sec += 1 }
                     if z >= 4 { liveZ45Sec += 1 }
-                    if let ev = zoneThrottle.onBpmSample(tsSec: Int64(Date().timeIntervalSince1970), bpm: bpm, zones: zones) {
-                        LiveWorkoutNotificationDispatcher.shared.postZoneEvent(ev)
+                    if zoneThrottle.onBpmSample(tsSec: nowSec, bpm: bpm, zones: zones) != nil {
+                        playSound = true
                     }
+                    LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
+                        bpm: bpm,
+                        zoneIndex: z,
+                        elapsedSec: max(0, Int(nowSec - active.startTs)),
+                        sport: active.sport,
+                        playAlertSound: playSound
+                    )
+                } else {
+                    LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
+                        bpm: nil,
+                        zoneIndex: 0,
+                        elapsedSec: max(0, Int(nowSec - active.startTs)),
+                        sport: active.sport,
+                        playAlertSound: false
+                    )
                 }
+            } else if let bpm = whoop.liveHrBpm, bpm > 0 {
+                recentHrSpark.append(Double(bpm))
+                if recentHrSpark.count > 20 { recentHrSpark.removeFirst() }
             }
         }
         .sheet(isPresented: $showingHiit) {
-            WhoopHiitSheet(zones: zones, hiitSummaryBadge: $hiitSummaryBadge)
+            WhoopHiitSheet(zones: zones, engine: $hiitEngine, hiitSummaryBadge: $hiitSummaryBadge)
                 .environmentObject(services)
                 .environmentObject(whoop)
                 .preferredColorScheme(.dark)
@@ -291,12 +320,84 @@ struct WorkoutWhoopLiveBar: View {
         .accessibilityIdentifier("workout-completed-sessions-list")
     }
 
+    private func attachBackgroundLiveHrHook() {
+        whoop.onLiveHeartRateSample = { bpm, tsSec in
+            tickHiitEngineIfActive(nowSec: tsSec, latestBpm: bpm)
+            guard let active = activeSession else { return }
+            let z = WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones)
+            let changed = zoneThrottle.onBpmSample(tsSec: tsSec, bpm: bpm, zones: zones) != nil
+            LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
+                bpm: bpm,
+                zoneIndex: z,
+                elapsedSec: max(0, Int(tsSec - active.startTs)),
+                sport: active.sport,
+                playAlertSound: changed
+            )
+        }
+    }
+
+    private func tickHiitEngineIfActive(nowSec: Int64, latestBpm: Int?) {
+        guard var eng = hiitEngine else { return }
+        let prevPhase = eng.phase
+        let prevRound = eng.currentRound
+        if eng.preset.mode == .time {
+            _ = eng.tick(nowSec: nowSec)
+        } else {
+            _ = eng.checkHrDurationCap(nowSec: nowSec)
+            if eng.phase == prevPhase, let bpm = latestBpm, bpm > 0 {
+                _ = eng.ingestHeartRate(tsSec: nowSec, bpm: bpm)
+            }
+        }
+        // Vibrate WHOOP strap ONLY (never phone haptics) whenever phase or round transitions
+        if eng.phase != prevPhase || eng.currentRound != prevRound {
+            switch eng.phase {
+            case .completed:
+                _ = whoop.triggerStrapBuzz(pattern: 3, loops: 3)
+            case .restOrRecoverLower:
+                _ = whoop.triggerStrapBuzz(pattern: 2, loops: 2)
+            case .workOrPushUpper:
+                _ = whoop.triggerStrapBuzz(pattern: 1, loops: 1)
+            }
+        }
+        hiitEngine = eng
+        if eng.phase == .completed {
+            hiitSummaryBadge = "HIIT Complete ✓"
+        } else if eng.preset.mode == .time {
+            let dur = eng.phase == .workOrPushUpper ? eng.preset.workSec : eng.preset.restSec
+            let rem = max(0, dur - Int(nowSec - eng.phaseStartedSec))
+            let lbl = eng.phase == .workOrPushUpper ? "Work" : "Rest"
+            hiitSummaryBadge = String(format: "HIIT R%d/%d · %@ %02d:%02d", eng.currentRound, eng.preset.rounds, lbl, rem / 60, rem % 60)
+        } else {
+            switch eng.preset.hrGoalMode {
+            case .fixedRounds:
+                hiitSummaryBadge = "HIIT R\(eng.currentRound)/\(eng.preset.rounds)"
+            case .totalDuration:
+                let remMin = max(1, (eng.preset.totalDurationSec - Int(nowSec - eng.sessionStartedSec) + 59) / 60)
+                hiitSummaryBadge = "HIIT R\(eng.currentRound) (\(remMin)m left)"
+            case .openUnlimited:
+                hiitSummaryBadge = "HIIT R\(eng.currentRound) ∞"
+            }
+        }
+    }
+
     private func reload() {
         let allOnDay = (try? services.workoutSessions.sessions(on: today)) ?? []
         activeSession = allOnDay.first(where: { $0.endTs == nil })
         completedToday = allOnDay.filter { $0.endTs != nil }
+        if let snap = whoop.cachedDashboardSnapshot(for: today, fitnessRevision: session.revision) {
+            zones = snap.zones
+            pendingProposals = snap.pendingWorkoutProposals
+            weeklyZ2CompletedMin = snap.coaching.weeklyZone2Minutes
+            weeklyZ45CompletedMin = snap.coaching.weeklyZone4And5Minutes
+            weeklyZoneWindowLabel = snap.coaching.weeklyZoneWindowLabel
+        }
+    }
 
-        if let snap = try? WhoopDashboardPresenter.build(whoopDb: whoop.db, fitnessDb: services.db, on: today) {
+    private func reloadAsync() async {
+        let allOnDay = (try? services.workoutSessions.sessions(on: today)) ?? []
+        activeSession = allOnDay.first(where: { $0.endTs == nil })
+        completedToday = allOnDay.filter { $0.endTs != nil }
+        if let snap = await whoop.loadDashboardSnapshot(for: today, fitnessDb: services.db, fitnessRevision: session.revision) {
             zones = snap.zones
             pendingProposals = snap.pendingWorkoutProposals
             weeklyZ2CompletedMin = snap.coaching.weeklyZone2Minutes
@@ -310,12 +411,18 @@ struct WorkoutWhoopLiveBar: View {
         liveZ2Sec = 0
         liveZ45Sec = 0
         LiveWorkoutNotificationDispatcher.shared.requestAuthorizationIfNeeded()
+        attachBackgroundLiveHrHook()
         if let res = try? services.workoutSessions.startSession(
             performedOn: today, kind: .lifting, sport: "Strength", startTs: nowSec, profile: whoop.activeBandProfile
         ) {
             _ = whoop.sendRawCommandFrame(res.toggleHrFrame)
             whoop.toggleLiveHeartRate(true)
             activeSession = res.session
+            let curBpm = whoop.liveHrBpm
+            let z = curBpm.map { WorkoutSessionService.zoneIndex(forBpm: $0, zones: zones) } ?? 0
+            LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
+                bpm: curBpm, zoneIndex: z, elapsedSec: 0, sport: res.session.sport, playAlertSound: false
+            )
         }
     }
 
@@ -327,6 +434,7 @@ struct WorkoutWhoopLiveBar: View {
         ) {
             _ = whoop.sendRawCommandFrame(res.toggleHrFrame)
             whoop.toggleLiveHeartRate(false)
+            LiveWorkoutNotificationDispatcher.shared.clearLiveWorkoutCard()
             activeSession = nil
             reload()
             editingSession = res.session
@@ -381,28 +489,30 @@ struct WorkoutWhoopLiveBar: View {
     }
 }
 
-// MARK: - Concentric Dual-Hoop HIIT Sheet (`0x13` / `0x4F` Strap Haptics)
+// MARK: - Concentric Dual-Hoop HIIT Sheet (`0x13` / `0x4F` WHOOP Strap-Only Haptics)
 
 struct WhoopHiitSheet: View {
     let zones: WhoopTrainingZones
+    @Binding var engine: DualModeHiitEngine?
     @Binding var hiitSummaryBadge: String?
     @EnvironmentObject private var services: Services
     @EnvironmentObject private var whoop: WhoopBLEManager
     @Environment(\.dismiss) private var dismiss
 
-    @State private var mode: HiitTriggerMode = .hrThreshold
+    @State private var mode: HiitTriggerMode = .time
     @State private var hrGoalMode: HiitHrGoalMode = .fixedRounds
-    @State private var workSec: Int = 240
-    @State private var restSec: Int = 180
+    @State private var workSec: Int = 60
+    @State private var restSec: Int = 60
     @State private var rounds: Int = 4
     @State private var totalDurationMin: Int = 20
-    @State private var highBpm: Int = 172
-    @State private var lowBpm: Int = 130
+    @State private var highBpm: Int = 168
+    @State private var lowBpm: Int = 128
     @State private var presets: [HiitPreset] = []
-    @State private var engine: DualModeHiitEngine?
+    @State private var editingPreset: HiitPreset?
     @State private var nowSec: Int64 = Int64(Date().timeIntervalSince1970)
+    @State private var didLoadInitial = false
 
-    private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let uiTicker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     private var headerGoalPillText: String {
         let curRound = engine?.currentRound ?? 1
@@ -429,7 +539,7 @@ struct WhoopHiitSheet: View {
                 VStack(spacing: 14) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            SectionLabel("WHOOP Haptics · Opcode \(whoop.activeBandProfile.isGen5 ? "0x13" : "0x4F")")
+                            SectionLabel("WHOOP Strap Haptics Only · Opcode \(whoop.activeBandProfile.isGen5 ? "0x13" : "0x4F")")
                             Text("Dual-Mode HIIT").font(.system(size: 20, weight: .bold)).foregroundColor(Theme.text)
                         }
                         Spacer()
@@ -442,13 +552,12 @@ struct WhoopHiitSheet: View {
                     parameterSteppers
 
                     HStack(spacing: 10) {
-                        if engine == nil {
+                        if engine == nil || engine?.phase == .completed {
                             Button("Start HIIT") { startEngine() }
                                 .buttonStyle(PrimaryButtonStyle())
                                 .accessibilityIdentifier("hiit-start-button")
                         } else {
                             Button("Keep in top bar") {
-                                updateBadge()
                                 dismiss()
                             }
                             .buttonStyle(PrimaryButtonStyle(ghost: true))
@@ -468,36 +577,43 @@ struct WhoopHiitSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") {
-                        updateBadge()
+                        persistLastUsedSettings()
                         dismiss()
                     }
                     .accessibilityIdentifier("hiit-done-button")
                 }
-            }
-            .onAppear(perform: loadPresets)
-            .onReceive(ticker) { d in
-                nowSec = Int64(d.timeIntervalSince1970)
-                guard var eng = engine else { return }
-                var frames: [[UInt8]] = []
-                if eng.preset.mode == .time {
-                    frames = eng.tick(nowSec: nowSec)
-                } else {
-                    frames.append(contentsOf: eng.checkHrDurationCap(nowSec: nowSec))
-                    if frames.isEmpty, let bpm = whoop.liveHrBpm {
-                        frames.append(contentsOf: eng.ingestHeartRate(tsSec: nowSec, bpm: bpm))
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Hide Keyboard") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     }
+                    .font(.system(size: 12))
                 }
-                for f in frames { _ = whoop.sendRawCommandFrame(f) }
-                engine = eng
-                updateBadge()
+            }
+            .onAppear(perform: loadPresetsAndLastUsed)
+            .onReceive(uiTicker) { d in
+                nowSec = Int64(d.timeIntervalSince1970)
+            }
+            .sheet(item: $editingPreset) { p in
+                HiitPresetEditorSheet(
+                    preset: p,
+                    onSave: { updated in
+                        try? services.appDefaults.upsertHiitPreset(updated)
+                        presets = (try? services.appDefaults.hiitPresets()) ?? presets
+                        applyPreset(updated)
+                    },
+                    onDelete: {
+                        try? services.appDefaults.deleteHiitPreset(id: p.id)
+                        presets = (try? services.appDefaults.hiitPresets()) ?? presets
+                    }
+                )
             }
         }
     }
 
     private var modeSwitcher: some View {
         HStack(spacing: 0) {
-            modeOption("HR Threshold", .hrThreshold, id: "hiit-mode-hr")
             modeOption("Time Intervals", .time, id: "hiit-mode-time")
+            modeOption("HR Threshold", .hrThreshold, id: "hiit-mode-hr")
         }
         .padding(3)
         .background(Theme.card)
@@ -510,6 +626,7 @@ struct WhoopHiitSheet: View {
         return Button {
             mode = target
             engine = nil
+            persistLastUsedSettings()
         } label: {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
@@ -526,20 +643,26 @@ struct WhoopHiitSheet: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(presets) { p in
-                    Button(p.name) {
-                        mode = p.mode
-                        hrGoalMode = p.hrGoalMode
-                        workSec = p.workSec
-                        restSec = p.restSec
-                        rounds = p.rounds
-                        totalDurationMin = max(2, p.totalDurationSec / 60)
-                        highBpm = p.highBpm
-                        lowBpm = p.lowBpm
+                    HStack(spacing: 4) {
+                        Button(p.name) {
+                            applyPreset(p)
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Theme.green)
+                        .buttonStyle(.plain)
+
+                        Button {
+                            editingPreset = p
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(Theme.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Edit \(p.name)")
                     }
-                    .font(.system(size: 12, weight: .semibold))
-                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(Theme.card)
-                    .foregroundColor(Theme.green)
                     .overlay(Capsule().stroke(Theme.line))
                     .clipShape(Capsule())
                 }
@@ -549,8 +672,21 @@ struct WhoopHiitSheet: View {
                     .background(Theme.card2)
                     .foregroundColor(Theme.muted)
                     .clipShape(Capsule())
+                    .buttonStyle(.plain)
             }
         }
+    }
+
+    private func applyPreset(_ p: HiitPreset) {
+        mode = p.mode
+        hrGoalMode = p.hrGoalMode
+        workSec = p.workSec
+        restSec = p.restSec
+        rounds = p.rounds
+        totalDurationMin = max(2, p.totalDurationSec / 60)
+        highBpm = p.highBpm
+        lowBpm = p.lowBpm
+        persistLastUsedSettings()
     }
 
     private var concentricDial: some View {
@@ -570,8 +706,14 @@ struct WhoopHiitSheet: View {
             }()
             let phase = engine?.phase ?? .workOrPushUpper
             let innerProg = bpm > 0 ? Double(bpm) / Double(max(1, highBpm)) : 0.75
-            let mainTxt = bpm > 0 ? "\(bpm)" : "\(highBpm)"
-            let subTxt = phase == .workOrPushUpper ? "push ≥\(highBpm) bpm" : "recover ≤\(lowBpm) bpm"
+            let elapsedPhase = engine.map { max(0, Int(nowSec - $0.phaseStartedSec)) } ?? 0
+            let swTxt = String(format: "%02d:%02d", elapsedPhase / 60, elapsedPhase % 60)
+            let mainTxt = bpm > 0 ? "\(bpm) bpm" : swTxt
+            let subTxt: String = {
+                if engine?.phase == .completed { return "COMPLETED ✓" }
+                let targetTxt = phase == .workOrPushUpper ? "push ≥\(highBpm)" : "rec ≤\(lowBpm)"
+                return engine != nil ? "\(swTxt) · \(targetTxt)" : "\(targetTxt) bpm"
+            }()
             return VStack(spacing: 8) {
                 ConcentricHoopView(
                     outerProgress: outerProg,
@@ -580,18 +722,21 @@ struct WhoopHiitSheet: View {
                     subLabel: subTxt,
                     innerColor: phase == .workOrPushUpper ? Theme.amber : Theme.green
                 )
-                Text("Fires wrist haptic when HR crosses ≥\(highBpm) or drops ≤\(lowBpm) bpm (10s hysteresis).")
+                Text("WHOOP strap vibrates when HR crosses ≥\(highBpm) or drops ≤\(lowBpm) bpm (10s hysteresis · zero phone vibration).")
                     .font(.system(size: 11.5)).foregroundColor(Theme.muted).multilineTextAlignment(.center)
             }
         } else {
             let outerProg = Double(engine?.currentRound ?? 1) / Double(max(1, rounds))
             let phase = engine?.phase ?? .workOrPushUpper
-            let targetDur = phase == .workOrPushUpper ? workSec : restSec
+            let targetDur = phase == .workOrPushUpper ? (engine?.preset.workSec ?? workSec) : (engine?.preset.restSec ?? restSec)
             let elapsed = engine.map { max(0, Int(nowSec - $0.phaseStartedSec)) } ?? 0
-            let rem = max(0, targetDur - elapsed)
+            let rem = engine?.phase == .completed ? 0 : max(0, targetDur - elapsed)
             let innerProg = Double(rem) / Double(max(1, targetDur))
-            let mainTxt = String(format: "%02d:%02d", rem / 60, rem % 60)
-            let subTxt = phase == .workOrPushUpper ? "WORK · \(bpm > 0 ? "\(bpm) bpm" : "go")" : "REST · recover"
+            let mainTxt = engine?.phase == .completed ? "DONE" : String(format: "%02d:%02d", rem / 60, rem % 60)
+            let subTxt: String = {
+                if engine?.phase == .completed { return "COMPLETED ✓" }
+                return phase == .workOrPushUpper ? "WORK · \(bpm > 0 ? "\(bpm) bpm" : "go")" : "REST · \(bpm > 0 ? "\(bpm) bpm" : "recover")"
+            }()
             return VStack(spacing: 8) {
                 ConcentricHoopView(
                     outerProgress: outerProg,
@@ -600,7 +745,7 @@ struct WhoopHiitSheet: View {
                     subLabel: subTxt,
                     innerColor: phase == .workOrPushUpper ? Theme.green : Theme.amber
                 )
-                Text("Fires wrist haptic at the end of every work and rest interval.")
+                Text("WHOOP wrist strap vibrates at start and every work/rest transition (zero phone vibration).")
                     .font(.system(size: 11.5)).foregroundColor(Theme.muted).multilineTextAlignment(.center)
             }
         }
@@ -610,12 +755,24 @@ struct WhoopHiitSheet: View {
         VStack(spacing: 10) {
             if mode == .hrThreshold {
                 HStack(spacing: 10) {
-                    stepperCard("Upper Push", "\(highBpm) bpm",
-                                minus: { highBpm = max(lowBpm + 10, highBpm - 2) },
-                                plus: { highBpm = min(220, highBpm + 2) })
-                    stepperCard("Recover To", "\(lowBpm) bpm",
-                                minus: { lowBpm = max(60, lowBpm - 2) },
-                                plus: { lowBpm = min(highBpm - 10, lowBpm + 2) })
+                    editableNumberCard(
+                        title: "Upper Push",
+                        value: Binding(
+                            get: { highBpm },
+                            set: { highBpm = min(225, max(lowBpm + 5, $0)); persistLastUsedSettings() }
+                        ),
+                        unit: "bpm",
+                        step: 2
+                    )
+                    editableNumberCard(
+                        title: "Recover To",
+                        value: Binding(
+                            get: { lowBpm },
+                            set: { lowBpm = max(50, min(highBpm - 5, $0)); persistLastUsedSettings() }
+                        ),
+                        unit: "bpm",
+                        step: 2
+                    )
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -626,6 +783,7 @@ struct WhoopHiitSheet: View {
                             Button(gm.shortTitle) {
                                 hrGoalMode = gm
                                 engine = nil
+                                persistLastUsedSettings()
                             }
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundColor(on ? Theme.onGreen : Theme.muted)
@@ -644,13 +802,25 @@ struct WhoopHiitSheet: View {
 
                 switch hrGoalMode {
                 case .fixedRounds:
-                    stepperCard("Rounds", "\(rounds) rounds",
-                                minus: { rounds = max(1, rounds - 1) },
-                                plus: { rounds = min(30, rounds + 1) })
+                    editableNumberCard(
+                        title: "Rounds",
+                        value: Binding(
+                            get: { rounds },
+                            set: { rounds = min(50, max(1, $0)); persistLastUsedSettings() }
+                        ),
+                        unit: "rounds",
+                        step: 1
+                    )
                 case .totalDuration:
-                    stepperCard("Total Session Duration", "\(totalDurationMin) min",
-                                minus: { totalDurationMin = max(4, totalDurationMin - 2) },
-                                plus: { totalDurationMin = min(120, totalDurationMin + 2) })
+                    editableNumberCard(
+                        title: "Total Session Duration",
+                        value: Binding(
+                            get: { totalDurationMin },
+                            set: { totalDurationMin = min(180, max(1, $0)); persistLastUsedSettings() }
+                        ),
+                        unit: "min",
+                        step: 2
+                    )
                 case .openUnlimited:
                     HStack {
                         Image(systemName: "infinity.circle.fill")
@@ -668,53 +838,93 @@ struct WhoopHiitSheet: View {
                 }
             } else {
                 HStack(spacing: 10) {
-                    stepperCard("Work", "\(workSec)s",
-                                minus: { workSec = max(10, workSec - 10) },
-                                plus: { workSec = min(1200, workSec + 10) })
-                    stepperCard("Rest", "\(restSec)s",
-                                minus: { restSec = max(10, restSec - 10) },
-                                plus: { restSec = min(1200, restSec + 10) })
+                    editableNumberCard(
+                        title: "Work (tap # to type)",
+                        value: Binding(
+                            get: { workSec },
+                            set: { workSec = min(3600, max(5, $0)); persistLastUsedSettings() }
+                        ),
+                        unit: "s",
+                        step: 5
+                    )
+                    editableNumberCard(
+                        title: "Rest (tap # to type)",
+                        value: Binding(
+                            get: { restSec },
+                            set: { restSec = min(3600, max(5, $0)); persistLastUsedSettings() }
+                        ),
+                        unit: "s",
+                        step: 5
+                    )
                 }
-                stepperCard("Rounds", "\(rounds) rounds",
-                            minus: { rounds = max(1, rounds - 1) },
-                            plus: { rounds = min(30, rounds + 1) })
+                editableNumberCard(
+                    title: "Rounds (tap # to type)",
+                    value: Binding(
+                        get: { rounds },
+                        set: { rounds = min(50, max(1, $0)); persistLastUsedSettings() }
+                    ),
+                    unit: "rounds",
+                    step: 1
+                )
             }
         }
     }
 
-    private func stepperCard(_ title: String, _ value: String, minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
-        VStack(spacing: 6) {
-            SectionLabel(title)
-            HStack {
-                Button("−", action: minus)
-                    .font(.system(size: 20, weight: .bold)).foregroundColor(Theme.green)
-                    .frame(width: 36, height: 36).background(Theme.card).clipShape(RoundedRectangle(cornerRadius: 10))
-                Spacer()
-                Text(value).font(.system(size: 18, weight: .heavy)).foregroundColor(Theme.text)
-                Spacer()
-                Button("+", action: plus)
-                    .font(.system(size: 20, weight: .bold)).foregroundColor(Theme.green)
-                    .frame(width: 36, height: 36).background(Theme.card).clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-        }
-        .padding(10)
-        .background(Theme.card2)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+    private func editableNumberCard(title: String, value: Binding<Int>, unit: String, step: Int) -> some View {
+        HiitNumericFieldCard(title: title, value: value, unit: unit, step: step)
     }
 
-    private func loadPresets() {
+    private func loadPresetsAndLastUsed() {
         var loaded = (try? services.appDefaults.hiitPresets()) ?? []
         if loaded.isEmpty {
             let defaults: [HiitPreset] = [
-                HiitPreset(id: "vo2-hr", name: "Peak 172 / Rec 130", mode: .hrThreshold, hrGoalMode: .fixedRounds, workSec: 60, restSec: 60, rounds: 4, highBpm: 172, lowBpm: 130, position: 1),
-                HiitPreset(id: "vo2-hr-20m", name: "20m HR 172/130", mode: .hrThreshold, hrGoalMode: .totalDuration, rounds: 4, totalDurationSec: 1200, highBpm: 172, lowBpm: 130, position: 2),
-                HiitPreset(id: "norwegian-4x4", name: "Norwegian 4×4", mode: .time, workSec: 240, restSec: 180, rounds: 4, highBpm: 178, lowBpm: 132, position: 3),
+                HiitPreset(id: "norwegian-4x4", name: "Norwegian 4×4", mode: .time, workSec: 240, restSec: 180, rounds: 4, highBpm: 168, lowBpm: 128, position: 1),
+                HiitPreset(id: "vo2-hr", name: "Peak 168 / Rec 128", mode: .hrThreshold, hrGoalMode: .fixedRounds, workSec: 60, restSec: 60, rounds: 4, highBpm: 168, lowBpm: 128, position: 2),
+                HiitPreset(id: "vo2-hr-20m", name: "20m HR 168/128", mode: .hrThreshold, hrGoalMode: .totalDuration, rounds: 4, totalDurationSec: 1200, highBpm: 168, lowBpm: 128, position: 3),
             ]
             for p in defaults { try? services.appDefaults.upsertHiitPreset(p) }
             loaded = defaults
         }
         presets = loaded
+
+        if !didLoadInitial {
+            didLoadInitial = true
+            if let existing = engine {
+                mode = existing.preset.mode
+                hrGoalMode = existing.preset.hrGoalMode
+                workSec = existing.preset.workSec
+                restSec = existing.preset.restSec
+                rounds = existing.preset.rounds
+                totalDurationMin = max(1, existing.preset.totalDurationSec / 60)
+                highBpm = existing.preset.highBpm
+                lowBpm = existing.preset.lowBpm
+            } else if let saved = try? services.appDefaults.lastUsedHiitSettings() {
+                mode = saved.mode
+                hrGoalMode = saved.hrGoalMode
+                workSec = saved.workSec
+                restSec = saved.restSec
+                rounds = saved.rounds
+                totalDurationMin = max(1, saved.totalDurationSec / 60)
+                highBpm = saved.highBpm
+                lowBpm = saved.lowBpm
+            }
+        }
+    }
+
+    private func persistLastUsedSettings() {
+        let p = HiitPreset(
+            id: "last-used",
+            name: "Last Used",
+            mode: mode,
+            hrGoalMode: hrGoalMode,
+            workSec: workSec,
+            restSec: restSec,
+            rounds: rounds,
+            totalDurationSec: totalDurationMin * 60,
+            highBpm: highBpm,
+            lowBpm: lowBpm
+        )
+        try? services.appDefaults.saveLastUsedHiitSettings(p)
     }
 
     private func saveCurrentPreset() {
@@ -746,7 +956,10 @@ struct WhoopHiitSheet: View {
     }
 
     private func startEngine() {
+        persistLastUsedSettings()
         whoop.toggleLiveHeartRate(true)
+        let start = Int64(Date().timeIntervalSince1970)
+        nowSec = start
         let preset = HiitPreset(
             id: "live",
             name: "Live",
@@ -759,27 +972,186 @@ struct WhoopHiitSheet: View {
             highBpm: highBpm,
             lowBpm: lowBpm
         )
-        engine = DualModeHiitEngine(preset: preset, profile: whoop.activeBandProfile, startSec: Int64(Date().timeIntervalSince1970))
-        updateBadge()
+        engine = DualModeHiitEngine(preset: preset, profile: whoop.activeBandProfile, startSec: start)
+        // Buzz WHOOP wrist strap once on start (never vibrates iPhone)
+        _ = whoop.triggerStrapBuzz(pattern: 1, loops: 1)
+        hiitSummaryBadge = "HIIT R1/\(rounds)"
+    }
+}
+
+struct HiitNumericFieldCard: View {
+    let title: String
+    @Binding var value: Int
+    let unit: String
+    let step: Int
+
+    @State private var text: String = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            SectionLabel(title)
+            HStack(spacing: 6) {
+                Button {
+                    let next = value - step
+                    value = next
+                    text = "\(value)"
+                } label: {
+                    Text("−")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundColor(Theme.green)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+
+                HStack(spacing: 3) {
+                    TextField("\(value)", text: $text)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.center)
+                        .font(.system(size: 18, weight: .heavy))
+                        .foregroundColor(Theme.text)
+                        .focused($focused)
+                        .onChange(of: text) { newVal in
+                            let digits = newVal.filter(\.isNumber)
+                            if let parsed = Int(digits), parsed > 0 {
+                                value = parsed
+                            }
+                        }
+                    Text(unit)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Theme.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(Theme.card.opacity(0.6))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                Button {
+                    let next = value + step
+                    value = next
+                    text = "\(value)"
+                } label: {
+                    Text("+")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundColor(Theme.green)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .background(Theme.card2)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .onAppear { text = "\(value)" }
+        .onChange(of: value) { newVal in
+            if !focused { text = "\(newVal)" }
+        }
+    }
+}
+
+struct HiitPresetEditorSheet: View {
+    let preset: HiitPreset
+    let onSave: (HiitPreset) -> Void
+    let onDelete: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name: String
+    @State private var mode: HiitTriggerMode
+    @State private var hrGoalMode: HiitHrGoalMode
+    @State private var workSecText: String
+    @State private var restSecText: String
+    @State private var roundsText: String
+    @State private var highBpmText: String
+    @State private var lowBpmText: String
+    @State private var confirmDelete = false
+
+    init(preset: HiitPreset, onSave: @escaping (HiitPreset) -> Void, onDelete: @escaping () -> Void) {
+        self.preset = preset
+        self.onSave = onSave
+        self.onDelete = onDelete
+        _name = State(initialValue: preset.name)
+        _mode = State(initialValue: preset.mode)
+        _hrGoalMode = State(initialValue: preset.hrGoalMode)
+        _workSecText = State(initialValue: "\(preset.workSec)")
+        _restSecText = State(initialValue: "\(preset.restSec)")
+        _roundsText = State(initialValue: "\(preset.rounds)")
+        _highBpmText = State(initialValue: "\(preset.highBpm)")
+        _lowBpmText = State(initialValue: "\(preset.lowBpm)")
     }
 
-    private func updateBadge() {
-        guard let eng = engine, eng.phase != .completed else {
-            hiitSummaryBadge = nil
-            return
-        }
-        if eng.preset.mode == .hrThreshold {
-            switch eng.preset.hrGoalMode {
-            case .fixedRounds:
-                hiitSummaryBadge = "HIIT R\(eng.currentRound)/\(eng.preset.rounds)"
-            case .totalDuration:
-                let remMin = max(1, (eng.preset.totalDurationSec - Int(nowSec - eng.sessionStartedSec) + 59) / 60)
-                hiitSummaryBadge = "HIIT R\(eng.currentRound) (\(remMin)m left)"
-            case .openUnlimited:
-                hiitSummaryBadge = "HIIT R\(eng.currentRound) ∞"
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Preset Name & Mode") {
+                    TextField("Preset name", text: $name)
+                    Picker("Mode", selection: $mode) {
+                        Text("Time Intervals").tag(HiitTriggerMode.time)
+                        Text("HR Threshold").tag(HiitTriggerMode.hrThreshold)
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                if mode == .time {
+                    Section("Time Intervals (seconds)") {
+                        HStack { Text("Work (sec)"); Spacer(); TextField("60", text: $workSecText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                        HStack { Text("Rest (sec)"); Spacer(); TextField("60", text: $restSecText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                        HStack { Text("Rounds"); Spacer(); TextField("4", text: $roundsText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                    }
+                } else {
+                    Section("Heart Rate Thresholds (BPM)") {
+                        HStack { Text("Upper Push BPM"); Spacer(); TextField("168", text: $highBpmText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                        HStack { Text("Recover To BPM"); Spacer(); TextField("128", text: $lowBpmText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                        HStack { Text("Rounds"); Spacer(); TextField("4", text: $roundsText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                    }
+                }
+
+                Section {
+                    Button("Delete Preset", role: .destructive) {
+                        confirmDelete = true
+                    }
+                }
             }
-        } else {
-            hiitSummaryBadge = "HIIT R\(eng.currentRound)/\(eng.preset.rounds)"
+            .navigationTitle("Edit HIIT Preset")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let w = max(5, Int(workSecText) ?? preset.workSec)
+                        let r = max(5, Int(restSecText) ?? preset.restSec)
+                        let rnd = max(1, Int(roundsText) ?? preset.rounds)
+                        let lo = max(50, Int(lowBpmText) ?? preset.lowBpm)
+                        let hi = max(lo + 5, Int(highBpmText) ?? preset.highBpm)
+                        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let updated = HiitPreset(
+                            id: preset.id,
+                            name: cleanName.isEmpty ? preset.name : cleanName,
+                            mode: mode,
+                            hrGoalMode: hrGoalMode,
+                            workSec: w,
+                            restSec: r,
+                            rounds: rnd,
+                            totalDurationSec: preset.totalDurationSec,
+                            highBpm: hi,
+                            lowBpm: lo,
+                            position: preset.position
+                        )
+                        onSave(updated)
+                        dismiss()
+                    }
+                }
+            }
+            .confirmationDialog("Delete \(preset.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    onDelete()
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            }
         }
     }
 }

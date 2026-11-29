@@ -3,9 +3,9 @@ import XCTest
 
 /// Scenarios from muscle-anatomy.feature about the catalog the figure and editor are built on.
 final class MuscleCatalogTests: XCTestCase {
-    func testCatalogHas33PartsIn14Regions() {
+    func testCatalogHas33PartsIn13Regions() {
         XCTAssertEqual(MusclePart.allCases.count, 33)
-        XCTAssertEqual(MuscleRegion.allCases.count, 14)
+        XCTAssertEqual(MuscleRegion.allCases.count, 13)
     }
 
     func testEveryPartBelongsToExactlyOneRegionAndEveryRegionHasParts() {
@@ -19,7 +19,7 @@ final class MuscleCatalogTests: XCTestCase {
 
     func testRegionsListTheirPartsInBodyOrder() {
         XCTAssertEqual(MuscleRegion.chest.parts, [.chestUpper, .chestMid, .chestLower])
-        XCTAssertEqual(MuscleRegion.upperBack.parts, [.trapsUpper, .trapsMid, .trapsLower, .lats, .rhomboids, .teres])
+        XCTAssertEqual(MuscleRegion.back.parts, [.trapsUpper, .trapsMid, .trapsLower, .lats, .rhomboids, .teres, .erectors])
         XCTAssertEqual(MuscleRegion.triceps.parts, [.tricepsLong, .tricepsLateral])
     }
 
@@ -27,7 +27,7 @@ final class MuscleCatalogTests: XCTestCase {
         XCTAssertEqual(MusclePart.chestUpper.displayName, "Upper chest")
         XCTAssertEqual(MusclePart.teres.displayName, "Teres and rotator cuff")
         XCTAssertEqual(MusclePart.tricepsLong.displayName, "Triceps long head")
-        XCTAssertEqual(MuscleRegion.upperBack.displayName, "Upper back")
+        XCTAssertEqual(MuscleRegion.back.displayName, "Back")
         XCTAssertEqual(MusclePart.gluteMax.displayName, "Glute max")
     }
 

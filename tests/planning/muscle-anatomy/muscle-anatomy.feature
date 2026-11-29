@@ -6,8 +6,7 @@ Feature: Muscles worked by an exercise
     The catalog has 33 muscle parts in 14 regions. Parts:
       Chest:      Upper chest, Mid chest, Lower chest
       Shoulders:  Front delts, Side delts, Rear delts
-      Upper back: Upper traps, Mid traps, Lower traps, Lats, Rhomboids, Teres and rotator cuff
-      Lower back: Spinal erectors
+      Back: Upper traps, Mid traps, Lower traps, Lats, Rhomboids, Teres and rotator cuff, Spinal erectors
       Biceps:     Biceps, Brachialis
       Triceps:    Triceps long head, Triceps lateral head
       Forearms:   Forearm flexors, Forearm extensors
@@ -101,7 +100,7 @@ Feature: Muscles worked by an exercise
 
   Scenario: Choose the entire upper back
     Given I am editing the muscles of "Seated rows mid back"
-    When I choose the entire "Upper back" region
+    When I choose the entire "Back" region
     Then Upper traps, Mid traps, Lower traps, Lats, Rhomboids and Teres and rotator cuff are all primary
     And after saving the card says "Customised"
 

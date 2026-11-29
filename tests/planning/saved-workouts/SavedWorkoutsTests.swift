@@ -64,7 +64,7 @@ final class SavedWorkoutsTests: XCTestCase {
         XCTAssertEqual(detail.days[0].exercises.map(\.name), ["Bench press", "Row"])
         XCTAssertEqual(detail.days[0].exercises[0].warmupSets, 2)
         XCTAssertTrue(detail.days[0].muscleSummary.contains("Chest 4"))
-        XCTAssertTrue(detail.days[0].muscleSummary.contains("Upper back 3"))
+        XCTAssertTrue(detail.days[0].muscleSummary.contains("Back 3"))
 
         let copy = try saved.copy(preset, as: "My Upper/Lower")
         XCTAssertFalse(try XCTUnwrap(try saved.all().first { $0.id == copy }).isPreset)

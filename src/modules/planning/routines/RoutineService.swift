@@ -170,7 +170,7 @@ public final class RoutineService {
         switch needle {
         case "chest": return regions.contains(.chest)
         case "shoulders": return regions.contains(.shoulders)
-        case "back", "mid back", "upper back", "lower back": return regions.contains(.upperBack) || regions.contains(.lowerBack)
+        case "back", "mid back", "upper back", "lower back": return regions.contains(.back)
         case "lats": return primaryParts.contains(.lats)
         case "traps": return !primaryParts.isDisjoint(with: [.trapsUpper, .trapsMid, .trapsLower])
         case "arms": return !regions.isDisjoint(with: [.biceps, .triceps, .forearms])

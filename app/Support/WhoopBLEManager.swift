@@ -475,20 +475,26 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
 
     @discardableResult
     public func triggerVibrationTest(loops: UInt8 = 1) -> Bool {
+        triggerStrapBuzz(pattern: 2, loops: loops)
+    }
+
+    /// Sends a wrist-only haptic buzz frame to the connected WHOOP strap (never vibrates the iPhone).
+    @discardableResult
+    public func triggerStrapBuzz(pattern: UInt8 = 2, loops: UInt8 = 1) -> Bool {
         if let char = cmdToStrapChar, let p = activePeripheral, coordinator != nil {
             workerQueue.async { [weak self] in
                 guard let self, var coord = self.worker.coordinator else { return }
-                let frame = coord.buildBuzzRequest(pattern: 2, loops: loops)
+                let frame = coord.buildBuzzRequest(pattern: pattern, loops: loops)
                 self.worker.coordinator = coord
                 self.bleQueue.async {
                     let wt: CBCharacteristicWriteType = char.properties.contains(.write) ? .withResponse : .withoutResponse
                     p.writeValue(Data(frame), for: char, type: wt)
                 }
             }
-            lastSyncNote = "Sent haptic vibration test (\(activeBandProfile.isGen5 ? "0x13" : "0x4F"))"
+            lastSyncNote = "Sent WHOOP wrist buzz (\(activeBandProfile.isGen5 ? "0x13" : "0x4F"))"
             return true
         }
-        let fallback = WhoopCommands.cmdBuzz(seq: 1, pattern: 2, overallLoop: loops, profile: activeBandProfile)
+        let fallback = WhoopCommands.cmdBuzz(seq: 1, pattern: pattern, overallLoop: loops, profile: activeBandProfile)
         return sendRawCommandFrame(fallback)
     }
 

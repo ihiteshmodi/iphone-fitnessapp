@@ -495,3 +495,248 @@ public struct DualModeHiitEngine: Equatable, Sendable {
         return WhoopCommands.cmdBuzz(seq: seq, pattern: pattern, overallLoop: loop, profile: profile)
     }
 }
+
+// MARK: - Daily Workout History Presenter / Service (Section 4.1)
+
+public struct DailyWorkoutExerciseItem: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let exerciseName: String
+    public let setsSummary: [String]
+    public let firstLoggedTs: Int64?
+    public let lastLoggedTs: Int64?
+    public let avgHr: Int?
+    public let peakHr: Int?
+}
+
+public struct DailyWorkoutHistorySession: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let kind: WhoopCardioSessionKind
+    public let startTs: Int64?
+    public let endTs: Int64?
+    public let exercises: [DailyWorkoutExerciseItem]
+    public let hrPoints: [WhoopIntradayPoint]
+    public let zoneRows: [WhoopZoneDurationRow]
+    public let avgHr: Int?
+    public let maxHr: Int?
+    public let strain: Double?
+}
+
+public final class DailyWorkoutHistoryService {
+    private let fitnessDb: Database
+    public init(fitnessDb: Database) { self.fitnessDb = fitnessDb }
+
+    public func availableDates() throws -> [ISODate] {
+        let rows = try fitnessDb.query("""
+            SELECT performed_on AS d FROM set_logs
+            UNION
+            SELECT performed_on AS d FROM workout_sessions
+            ORDER BY d DESC
+            """)
+        return rows.compactMap { ISODate($0.text("d")) }
+    }
+
+    public func sessions(on date: ISODate, whoopDb: Database?, zones: WhoopTrainingZones, calendar: Calendar = .current) throws -> [DailyWorkoutHistorySession] {
+        let explicitSessions = try WorkoutSessionService(fitnessDb: fitnessDb).sessions(on: date)
+            .sorted { $0.startTs < $1.startTs }
+        let setRows = try fitnessDb.query("""
+            SELECT s.id, s.exercise_id, e.name AS exercise_name, s.weight_kg, s.reps, s.logged_at_ts, s.session_id
+            FROM set_logs s
+            JOIN exercises e ON e.id = s.exercise_id
+            WHERE s.performed_on = ?
+            ORDER BY COALESCE(s.logged_at_ts, 0) ASC, s.id ASC
+            """, [.text(date.string)])
+
+        if explicitSessions.isEmpty && setRows.isEmpty {
+            return []
+        }
+
+        struct RawSet {
+            let exerciseId: Int
+            let exerciseName: String
+            let weightKg: Double
+            let reps: Int
+            let loggedAtTs: Int64?
+            let sessionId: String?
+        }
+
+        let allSets: [RawSet] = setRows.map { r in
+            RawSet(
+                exerciseId: r.int("exercise_id"),
+                exerciseName: r.text("exercise_name"),
+                weightKg: r.double("weight_kg"),
+                reps: r.int("reps"),
+                loggedAtTs: r.optionalInt64("logged_at_ts"),
+                sessionId: r.optionalText("session_id")
+            )
+        }
+
+        func buildExercises(from sets: [RawSet], hrSamples: [(tsSec: Int64, bpm: Int)]) -> [DailyWorkoutExerciseItem] {
+            var order: [Int] = []
+            var byId: [Int: [RawSet]] = [:]
+            for s in sets {
+                if byId[s.exerciseId] == nil { order.append(s.exerciseId) }
+                byId[s.exerciseId, default: []].append(s)
+            }
+            return order.compactMap { exId -> DailyWorkoutExerciseItem? in
+                guard let group = byId[exId], let first = group.first else { return nil }
+                let summaries = group.map { s -> String in
+                    let wTxt = s.weightKg == s.weightKg.rounded() ? "\(Int(s.weightKg))" : String(format: "%.1f", s.weightKg)
+                    return "\(wTxt) kg × \(s.reps)"
+                }
+                let tsVals = group.compactMap(\.loggedAtTs)
+                let minTs = tsVals.min()
+                let maxTs = tsVals.max()
+                var avgHr: Int? = nil
+                var peakHr: Int? = nil
+                if let lo = minTs, let hi = maxTs {
+                    let slice = hrSamples.filter { $0.tsSec >= (lo - 30) && $0.tsSec <= (hi + 90) }.map(\.bpm)
+                    if !slice.isEmpty {
+                        avgHr = Int((Double(slice.reduce(0, +)) / Double(slice.count)).rounded())
+                        peakHr = slice.max()
+                    }
+                }
+                return DailyWorkoutExerciseItem(
+                    id: exId,
+                    exerciseName: first.exerciseName,
+                    setsSummary: summaries,
+                    firstLoggedTs: minTs,
+                    lastLoggedTs: maxTs,
+                    avgHr: avgHr,
+                    peakHr: peakHr
+                )
+            }
+        }
+
+        func buildHrAndZones(startTs: Int64?, endTs: Int64?, fallbackZoneSeconds: [Int]? = nil) -> (
+            samples: [(tsSec: Int64, bpm: Int)],
+            points: [WhoopIntradayPoint],
+            zones: [WhoopZoneDurationRow],
+            avg: Int?,
+            peak: Int?
+        ) {
+            var samples: [(tsSec: Int64, bpm: Int)] = []
+            if let whoopDb, let s0 = startTs, let s1 = endTs, s1 > s0 {
+                if let rows = try? whoopDb.query(
+                    "SELECT rec_ts, hr FROM decoded_onehz WHERE rec_ts >= ? AND rec_ts <= ? AND hr >= 30 AND hr <= 230 ORDER BY rec_ts ASC",
+                    [.int(s0), .int(s1)]
+                ) {
+                    samples = rows.compactMap { r in
+                        guard let ts = r.optionalInt64("rec_ts"), let h = r.optionalInt("hr"), h > 0 else { return nil }
+                        return (ts, h)
+                    }
+                }
+            }
+
+            var zSec = fallbackZoneSeconds ?? [0, 0, 0, 0, 0, 0]
+            if zSec.count < 6 { zSec = [0, 0, 0, 0, 0, 0] }
+            if !samples.isEmpty {
+                zSec = [0, 0, 0, 0, 0, 0]
+                for s in samples {
+                    let z = WorkoutSessionService.zoneIndex(forBpm: s.bpm, zones: zones)
+                    if z >= 0 && z < 6 { zSec[z] += 1 }
+                }
+            }
+
+            let totalSec = max(1, zSec.reduce(0, +))
+            let b = zones.boundsBpm
+            let titles = [
+                "Zone 0 (Rest / Easy)", "Zone 1 (Warm-Up)", "Zone 2 (Aerobic)",
+                "Zone 3 (Tempo)", "Zone 4 (Threshold)", "Zone 5 (VO2 Max)",
+            ]
+            let ranges = b.count == 5 ? [
+                "<\(b[0]) bpm", "\(b[0])–\(b[1] - 1) bpm", "\(b[1])–\(b[2] - 1) bpm",
+                "\(b[2])–\(b[3] - 1) bpm", "\(b[3])–\(b[4] - 1) bpm", "≥\(b[4]) bpm",
+            ] : ["", "", "", "", "", ""]
+
+            let zoneRows: [WhoopZoneDurationRow] = (0..<6).map { idx in
+                let mins = (zSec[idx] + 30) / 60
+                let pct = zSec.reduce(0, +) > 0 ? Int((Double(zSec[idx]) / Double(totalSec) * 100.0).rounded()) : 0
+                return WhoopZoneDurationRow(id: idx, title: titles[idx], bpmRangeText: ranges[idx], minutes: mins, pctOfTracked: pct)
+            }
+
+            // Downsample 1 Hz samples into ~60 crisp curve points
+            var pts: [WhoopIntradayPoint] = []
+            if !samples.isEmpty {
+                let strideStep = max(1, samples.count / 60)
+                let f = DateFormatter()
+                f.calendar = calendar
+                f.timeZone = calendar.timeZone
+                f.dateFormat = "HH:mm"
+                var idx = 0
+                var i = 0
+                while i < samples.count {
+                    let chunk = samples[i..<min(samples.count, i + strideStep)]
+                    let avgBpm = Double(chunk.reduce(0) { $0 + $1.bpm }) / Double(chunk.count)
+                    let lbl = f.string(from: Date(timeIntervalSince1970: TimeInterval(chunk.first!.tsSec)))
+                    pts.append(WhoopIntradayPoint(id: idx, label: lbl, value: avgBpm, detail: "\(lbl) · \(Int(avgBpm.rounded())) bpm"))
+                    idx += 1
+                    i += strideStep
+                }
+            }
+
+            let bpms = samples.map(\.bpm)
+            let avg = bpms.isEmpty ? nil : Int((Double(bpms.reduce(0, +)) / Double(bpms.count)).rounded())
+            let peak = bpms.max()
+            return (samples, pts, zoneRows, avg, peak)
+        }
+
+        var result: [DailyWorkoutHistorySession] = []
+        var consumedSetIndices: Set<Int> = []
+
+        for exp in explicitSessions {
+            var matchedSets: [RawSet] = []
+            for (idx, s) in allSets.enumerated() where !consumedSetIndices.contains(idx) {
+                if s.sessionId == exp.id {
+                    matchedSets.append(s)
+                    consumedSetIndices.insert(idx)
+                } else if exp.kind == .lifting, let ts = s.loggedAtTs,
+                          ts >= exp.startTs - 300, ts <= (exp.endTs ?? (exp.startTs + 7200)) + 300 {
+                    matchedSets.append(s)
+                    consumedSetIndices.insert(idx)
+                }
+            }
+            let endEff = exp.endTs ?? (exp.startTs + 3600)
+            let hrBundle = buildHrAndZones(startTs: exp.startTs, endTs: endEff, fallbackZoneSeconds: exp.zoneSeconds)
+            let exItems = buildExercises(from: matchedSets, hrSamples: hrBundle.samples)
+            result.append(DailyWorkoutHistorySession(
+                id: exp.id,
+                title: exp.sport.isEmpty ? exp.kind.rawValue.capitalized : exp.sport,
+                kind: exp.kind,
+                startTs: exp.startTs,
+                endTs: exp.endTs,
+                exercises: exItems,
+                hrPoints: hrBundle.points,
+                zoneRows: hrBundle.zones,
+                avgHr: exp.avgHr ?? hrBundle.avg,
+                maxHr: exp.maxHr ?? hrBundle.peak,
+                strain: exp.strain
+            ))
+        }
+
+        let remainingSets = allSets.enumerated().compactMap { consumedSetIndices.contains($0.offset) ? nil : $0.element }
+        if !remainingSets.isEmpty {
+            let tsList = remainingSets.compactMap(\.loggedAtTs)
+            let sStart = tsList.min().map { $0 - 120 }
+            let sEnd = tsList.max().map { max($0 + 180, (sStart ?? $0) + 600) }
+            let hrBundle = buildHrAndZones(startTs: sStart, endTs: sEnd)
+            let exItems = buildExercises(from: remainingSets, hrSamples: hrBundle.samples)
+            result.append(DailyWorkoutHistorySession(
+                id: "lifting-\(date.string)",
+                title: "Strength Session",
+                kind: .lifting,
+                startTs: sStart,
+                endTs: sEnd,
+                exercises: exItems,
+                hrPoints: hrBundle.points,
+                zoneRows: hrBundle.zones,
+                avgHr: hrBundle.avg,
+                maxHr: hrBundle.peak,
+                strain: nil
+            ))
+        }
+
+        return result
+    }
+}
+

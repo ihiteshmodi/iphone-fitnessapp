@@ -58,7 +58,7 @@ final class ScreenTourUITests: XCTestCase {
         app.swipeUp()
         snap("02-muscle-editor-scrolled")
         let wholeRegion = app.buttons["muscle-region-triceps"]
-        if wholeRegion.waitForExistence(timeout: 3) || app.buttons["muscle-region-upperBack"].exists {
+        if wholeRegion.waitForExistence(timeout: 3) || app.buttons["muscle-region-back"].exists {
             snap("02-muscle-editor-regions")
         }
     }
