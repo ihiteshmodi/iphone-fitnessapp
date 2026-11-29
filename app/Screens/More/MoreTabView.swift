@@ -42,6 +42,7 @@ struct MoreTabView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("more-global-search-button")
+                    profileAndDefaultsCard
                     backupCard
                     whoopBackupCard
                     BreakModeCard(services: services, onChange: { session.didChange() })
@@ -218,6 +219,31 @@ struct MoreTabView: View {
         .onAppear { whoop.refreshSummaryAndFiles() }
     }
 
+    private var profileAndDefaultsCard: some View {
+        NavigationLink { AppDefaultsView() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.crop.circle.badge.checkmark")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundColor(Theme.green)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Profile & Defaults")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(Theme.text)
+                    Text("Birth date, live weight & waist, HR zones, HIIT presets, meal/sleep cutoffs, 70%/90% warm-ups & PR rules")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.muted)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundColor(Theme.muted)
+            }
+            .card(highlighted: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("app-defaults-row")
+    }
+
     // MARK: Tools
 
     private func exportDietReview() {
@@ -281,15 +307,6 @@ struct MoreTabView: View {
             .buttonStyle(.plain)
             .padding(.top, 4)
             .accessibilityIdentifier("whoop-band-row")
-            NavigationLink { AppDefaultsView() } label: {
-                MoreRow(title: "Defaults & Rules", subtitle: "Profile, HR zones, HIIT presets, step breakdown, meal/sleep cutoffs, warm-up %, PR & deload rules") {
-                    Image(systemName: "chevron.right").foregroundColor(Theme.muted)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 4)
-            .accessibilityIdentifier("app-defaults-row")
         }
         .card()
     }

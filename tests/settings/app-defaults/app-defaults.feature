@@ -22,3 +22,9 @@ Feature: Centralized AppDefaultsStore, Meal Timestamps (ate_at), Check-In Cutoff
   Scenario: AppDefaultsStore persists meal defaults, cutoffs, 1-Mile Max HR, manual HR zones, HIIT presets, stepTicksPerStep, and 7-day silent alarms
     When I save custom settings in AppDefaultsStore and schedule a weekday alarm with +12s strap clock drift
     Then reloading AppDefaultsStore returns every updated setting and builds a 0x42 alarm frame compensated into the strap's RTC frame
+
+  Scenario: Profile & Defaults sets 70%, 90% warm-up sets as the single source of truth for Workout and applies an alarm to all 7 days
+    Given a fresh or legacy AppDefaultsStore
+    Then warmupPercents defaults to 70%, 90% and drives ExerciseDetailService warm-up weights directly
+    And calling applyAlarmToAllDays configures Monday through Sunday in one atomic update
+

@@ -274,7 +274,7 @@ public struct AppDefaultsSnapshot: Equatable, Sendable {
         sleepLiftingHours: Double = 7.5,
         sleepEnduranceHours: Double = 8.0,
         targetWakeHm: String = "07:00",
-        warmupPercents: [Double] = [0.50, 0.70, 0.85],
+        warmupPercents: [Double] = [0.70, 0.90],
         requireCleanFormForPR: Bool = true,
         deloadScheduleWeeks: Int = 5
     ) {
@@ -369,7 +369,11 @@ public final class AppDefaultsStore {
         if let v = rows["app_default.target_wake_hm"] { snap.targetWakeHm = v }
         if let v = rows["app_default.warmup_percents"] {
             let parsed = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-            if !parsed.isEmpty { snap.warmupPercents = parsed }
+            if parsed == [0.5, 0.7, 0.85] {
+                snap.warmupPercents = [0.70, 0.90]
+            } else if !parsed.isEmpty {
+                snap.warmupPercents = parsed
+            }
         }
         if let v = rows["app_default.require_clean_form_pr"] { snap.requireCleanFormForPR = (v == "1") }
         if let v = rows["app_default.deload_schedule_weeks"].flatMap(Int.init) { snap.deloadScheduleWeeks = max(3, v) }
@@ -615,6 +619,22 @@ public final class AppDefaultsStore {
 
     public func deleteAlarmSchedule(weekday: Int) throws {
         try db.execute("DELETE FROM whoop_alarm_schedules WHERE weekday = ?", [.int(Int64(weekday))])
+    }
+
+    public func applyAlarmToAllDays(hour: Int, minute: Int, enabled: Bool = true, mode: WhoopAlarmMode = .exact, smartWindowMinutes: Int = 0) throws {
+        try db.transaction {
+            for wd in 1...7 {
+                let item = WhoopAlarmDaySchedule(
+                    weekday: wd,
+                    hour: hour,
+                    minute: minute,
+                    enabled: enabled,
+                    mode: mode,
+                    smartWindowMinutes: mode == .smart ? max(5, smartWindowMinutes) : 0
+                )
+                try upsertAlarmSchedule(item)
+            }
+        }
     }
 
     private func put(_ key: String, _ value: String) throws {

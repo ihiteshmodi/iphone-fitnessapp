@@ -47,6 +47,6 @@ final class AimSummaryTests: XCTestCase {
     }
 
     func testTheWarmupPercentagesAreNamed() {
-        XCTAssertEqual(WarmupLabels.percentages, [75, 90])
+        XCTAssertEqual(WarmupLabels.percentages, [70, 90])
     }
 }

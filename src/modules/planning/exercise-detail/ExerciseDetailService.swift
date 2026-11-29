@@ -12,15 +12,37 @@ public struct WarmupStep: Equatable {
 }
 
 public enum WarmupPlan {
-    /// 1 warm-up: 75%. 2: 75% and 90%. 3: 60%, 75% and 90%. Weights rounded to 2 decimals.
-    public static func steps(count: Int, workingWeight: Double?) -> [WarmupStep] {
-        guard let workingWeight else { return [] }
+    /// Driven by `AppDefaultsStore.warmupPercents` (default `70%, 90%`).
+    /// 1 warm-up: first configured %. 2: first two %. 3: three % steps. Weights rounded to 2 decimals.
+    public static func steps(count: Int, workingWeight: Double?, configuredPercents: [Double] = [0.70, 0.90]) -> [WarmupStep] {
+        guard let workingWeight, count > 0 else { return [] }
+        let normalizedInts: [Int] = {
+            let parsed = configuredPercents.map { raw -> Int in
+                let pct = raw <= 1.5 ? raw * 100.0 : raw
+                return max(20, min(98, Int(pct.rounded())))
+            }
+            return parsed.isEmpty ? [70, 90] : parsed
+        }()
         let percents: [Int]
         switch count {
-        case 1: percents = [75]
-        case 2: percents = [75, 90]
-        case 3: percents = [60, 75, 90]
-        default: percents = []
+        case 1:
+            percents = [normalizedInts[0]]
+        case 2:
+            if normalizedInts.count >= 2 {
+                percents = Array(normalizedInts.prefix(2))
+            } else {
+                percents = [normalizedInts[0], min(95, normalizedInts[0] + 15)]
+            }
+        case 3:
+            if normalizedInts.count >= 3 {
+                percents = Array(normalizedInts.prefix(3))
+            } else if normalizedInts.count == 2 {
+                percents = [max(40, normalizedInts[0] - 15), normalizedInts[0], normalizedInts[1]]
+            } else {
+                percents = [max(40, normalizedInts[0] - 15), normalizedInts[0], min(95, normalizedInts[0] + 15)]
+            }
+        default:
+            percents = []
         }
         return percents.map { WarmupStep(percent: $0, weightKg: pyRound(workingWeight * Double($0) / 100, 2)) }
     }
@@ -107,7 +129,7 @@ public struct AimSummary: Equatable {
 
 /// The warm-up steps shown next to the working weight, as percentages of it.
 public enum WarmupLabels {
-    public static let percentages = [75, 90]
+    public static let percentages = [70, 90]
 }
 
 public final class ExerciseDetailService {
@@ -158,13 +180,14 @@ public final class ExerciseDetailService {
         let todaySets = try history.sets(exerciseId: exerciseId, on: today)
         let todayCleanForm = try FormChecks(db).answer(exerciseId: exerciseId, on: today)
         let reachedTopReps = !settings.deload.enabled && todaySets.contains { $0.reps >= entry.maxReps }
+        let configuredWarmupPercents = (try? AppDefaultsStore(db).load().warmupPercents) ?? [0.70, 0.90]
 
         return ExerciseDetail(
             exercise: entry.exercise,
             hasHistory: heaviest != nil,
             isDeload: settings.deload.enabled,
             target: DetailTarget(sets: entry.sets, warmupSets: entry.warmupSets,
-                                 warmups: WarmupPlan.steps(count: entry.warmupSets, workingWeight: shownWorking), minReps: target.minReps, maxReps: target.maxReps,
+                                 warmups: WarmupPlan.steps(count: entry.warmupSets, workingWeight: shownWorking, configuredPercents: configuredWarmupPercents), minReps: target.minReps, maxReps: target.maxReps,
                                  workingWeight: shownWorking, warmup75: target.warmup75, warmup90: target.warmup90,
                                  recommendation: target.recommendation),
             lastSession: lastSession,

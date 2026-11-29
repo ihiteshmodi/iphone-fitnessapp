@@ -194,4 +194,45 @@ final class AppDefaultsAndEditabilityTests: XCTestCase {
         let strapEpoch = WhoopBytes.u32(decoded.body, 2)
         XCTAssertEqual(Int64(strapEpoch), targetWallEpoch - 12)
     }
+
+    func testWarmupPercentsDefaultTo70And90AndDriveExerciseDetailSingleSourceOfTruthPlusApplyAlarmToAllDays() throws {
+        let db = try Database.inMemory()
+        let store = AppDefaultsStore(db)
+
+        // Default warm-up percentages are 70%, 90% (migrating untouched legacy 50,70,85 too)
+        let initial = try store.load()
+        XCTAssertEqual(initial.warmupPercents, [0.70, 0.90])
+
+        try db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('app_default.warmup_percents', '0.5,0.7,0.85')")
+        XCTAssertEqual(try store.load().warmupPercents, [0.70, 0.90])
+
+        // ExerciseDetailService uses AppDefaultsStore warmupPercents as the single source of truth
+        let dayId = try db.addDay(position: 1)
+        let exId = try db.addExercise("Bench Press", muscle: "Chest")
+        _ = try PlanEditor(db).addExercise(dayId: dayId, exerciseId: exId, sets: 3, minReps: 6, maxReps: 10, warmupSets: 2)
+        try db.addSet(exercise: exId, on: "2026-10-18", weight: 100, reps: 8)
+
+        let svc = ExerciseDetailService(db, clock: FixedClock(ISODate("2026-10-20")!))
+        let defaultDetail = try svc.detail(exerciseId: exId, dayId: dayId)
+        XCTAssertEqual(defaultDetail.target.warmups, [
+            WarmupStep(percent: 70, weightKg: 70.0),
+            WarmupStep(percent: 90, weightKg: 90.0),
+        ])
+
+        // Changing warmupPercents in Profile & Defaults immediately updates ExerciseDetail warmups
+        var customSnap = try store.load()
+        customSnap.warmupPercents = [0.65, 0.85]
+        try store.save(customSnap)
+        let updatedDetail = try svc.detail(exerciseId: exId, dayId: dayId)
+        XCTAssertEqual(updatedDetail.target.warmups, [
+            WarmupStep(percent: 65, weightKg: 65.0),
+            WarmupStep(percent: 85, weightKg: 85.0),
+        ])
+
+        // Apply Alarm to All 7 Days sets Mon..Sun in one atomic operation
+        try store.applyAlarmToAllDays(hour: 6, minute: 30, enabled: true, mode: .smart, smartWindowMinutes: 20)
+        let allAlarms = try store.alarmSchedules()
+        XCTAssertEqual(allAlarms.count, 7)
+        XCTAssertTrue(allAlarms.allSatisfy { $0.hour == 6 && $0.minute == 30 && $0.enabled && $0.mode == .smart && $0.smartWindowMinutes == 20 })
+    }
 }

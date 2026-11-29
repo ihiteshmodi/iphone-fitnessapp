@@ -84,7 +84,7 @@ final class ProgressionTests: XCTestCase {
         try PlanEditor(db).updateEntry(entryId: planned.entryId, sets: 1, minReps: 8, maxReps: 16, warmupSets: 2)
         try log("2026-10-13", 60, 16, clean: true)
 
-        XCTAssertEqual(try detail().target.warmups, [WarmupStep(percent: 75, weightKg: 54.38), WarmupStep(percent: 90, weightKg: 65.25)])
+        XCTAssertEqual(try detail().target.warmups, [WarmupStep(percent: 70, weightKg: 50.75), WarmupStep(percent: 90, weightKg: 65.25)])
     }
 
     func testTopRepsWithoutCleanFormMeansTheSameWeightAgain() throws {

@@ -270,10 +270,20 @@ struct WhoopBandView: View {
                 .accessibilityIdentifier("whoop-restart-band-button")
             }
 
-            if let hardwareFeedbackNote {
-                Text(hardwareFeedbackNote)
-                    .font(.system(size: 12))
-                    .foregroundColor(Theme.green)
+            if let restartStatus = whoop.restartVerificationMessage ?? hardwareFeedbackNote {
+                HStack(spacing: 8) {
+                    Image(systemName: restartStatus.contains("✓") ? "checkmark.seal.fill" : "arrow.triangle.2.circlepath.circle.fill")
+                        .foregroundColor(restartStatus.contains("✓") ? Theme.green : Theme.amber)
+                    Text(restartStatus)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(restartStatus.contains("✓") ? Theme.green : Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.card2)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityIdentifier("whoop-restart-status-banner")
             }
         }
         .card()

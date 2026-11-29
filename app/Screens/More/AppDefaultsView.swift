@@ -10,6 +10,14 @@ struct WhoopSilentAlarmsSection: View {
     @State private var schedules: [WhoopAlarmDaySchedule] = []
     @State private var stepDivisor: Double = 1.0
     @State private var editingDay: WhoopAlarmDaySchedule?
+    @State private var applyAllTimeDate: Date = {
+        var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        comps.hour = 7
+        comps.minute = 0
+        return Calendar.current.date(from: comps) ?? Date()
+    }()
+    @State private var applyAllMode: WhoopAlarmMode = .exact
+    @State private var applyAllSmartMinutes: Int = 15
     @State private var syncBanner: String?
 
     private static let weekdayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -22,9 +30,48 @@ struct WhoopSilentAlarmsSection: View {
                     Spacer()
                     Pill(text: "Exact + Smart", tone: .green)
                 }
-                Text("Tap any day's wake time to switch between Normal (Exact) wake and Smart Wake (light-sleep window).")
+                Text("Tap any day's wake time to customize individually, or set one wake time below and apply it across all 7 days.")
                     .font(.system(size: 11.5))
                     .foregroundColor(Theme.muted)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        DatePicker("Wake time", selection: $applyAllTimeDate, displayedComponents: .hourAndMinute)
+                            .labelsHidden()
+                            .tint(Theme.green)
+                        Picker("Mode", selection: $applyAllMode) {
+                            Text("Exact").tag(WhoopAlarmMode.exact)
+                            Text("Smart").tag(WhoopAlarmMode.smart)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 128)
+                        Spacer(minLength: 4)
+                        Button("Apply All 7 Days") {
+                            let comps = Calendar.current.dateComponents([.hour, .minute], from: applyAllTimeDate)
+                            let h = comps.hour ?? 7
+                            let m = comps.minute ?? 0
+                            try? services.appDefaults.applyAlarmToAllDays(
+                                hour: h,
+                                minute: m,
+                                enabled: true,
+                                mode: applyAllMode,
+                                smartWindowMinutes: applyAllMode == .smart ? applyAllSmartMinutes : 0
+                            )
+                            reload()
+                            syncBanner = String(format: "Applied %02d:%02d (%@) across all 7 days ✓", h, m, applyAllMode == .smart ? "Smart \(applyAllSmartMinutes)m" : "Exact")
+                        }
+                        .buttonStyle(CompactButtonStyle())
+                        .accessibilityIdentifier("whoop-alarm-apply-all-button")
+                    }
+                    if applyAllMode == .smart {
+                        Stepper("Smart wake window: \(applyAllSmartMinutes) min", value: $applyAllSmartMinutes, in: 5...60, step: 5)
+                            .font(.system(size: 12))
+                            .foregroundColor(Theme.muted)
+                    }
+                }
+                .padding(10)
+                .background(Theme.card2)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 ForEach(schedules) { item in
                     HStack(spacing: 8) {
@@ -94,7 +141,19 @@ struct WhoopSilentAlarmsSection: View {
                 }
 
                 if let status = whoop.lastAlarmStatusText ?? syncBanner {
-                    Text(status).font(.system(size: 12)).foregroundColor(Theme.green)
+                    HStack(spacing: 8) {
+                        Image(systemName: status.contains("✓") ? "checkmark.seal.fill" : "bell.badge.fill")
+                            .foregroundColor(status.contains("✓") ? Theme.green : Theme.amber)
+                        Text(status)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(status.contains("✓") ? Theme.green : Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.card2)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityIdentifier("whoop-alarm-confirm-banner")
                 }
             }
             .card()
@@ -184,9 +243,14 @@ struct WhoopSilentAlarmsSection: View {
                 _ = whoop.sendRawCommandFrame(pollFrame)
             }
             let modeLabel = enabledFirst.mode == .smart ? "Smart \(enabledFirst.smartWindowMinutes)m" : "Normal Exact"
-            syncBanner = sent
-                ? "Sent 0x42 \(modeLabel) alarm (\(enabledFirst.formattedHm), RTC drift \(Int(whoop.strapClockDriftSec.rounded()))s)."
-                : "Saved \(modeLabel) schedule (\(enabledFirst.formattedHm)); connect strap to push 0x42."
+            if sent {
+                syncBanner = "Sent 0x42 \(modeLabel) alarm (\(enabledFirst.formattedHm)) — reading back 0x43 from strap…"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    _ = whoop.readStrapAlarm()
+                }
+            } else {
+                syncBanner = "Saved \(modeLabel) schedule (\(enabledFirst.formattedHm)) locally — connect WHOOP strap to arm 0x42 & verify 0x43."
+            }
         }
     }
 }
@@ -260,25 +324,34 @@ struct AlarmDayEditorSheet: View {
     }
 }
 
-/// Centralized `Defaults & Rules` screen reachable from MoreTabView.
+/// Centralized `Profile & Defaults` screen reachable from the top of MoreTabView.
 struct AppDefaultsView: View {
     @EnvironmentObject private var services: Services
     @EnvironmentObject private var session: AppSession
     @EnvironmentObject private var whoop: WhoopBLEManager
 
     @State private var snap = AppDefaultsSnapshot()
-    @State private var ageYearsInt = 30
+    @State private var birthDateValue: Date = {
+        var comps = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+        comps.year = (comps.year ?? 2026) - 28
+        comps.month = 6
+        comps.day = 15
+        return Calendar(identifier: .gregorian).date(from: comps) ?? Date()
+    }()
     @State private var profileSex: LabSex = .male
-    @State private var weightKgText = "75.0"
+    @State private var syncedWeightSummary = "Log in Body"
+    @State private var quickWeightOverrideText = ""
     @State private var syncedWaistSummary = "Log in Body → Measurements"
     @State private var oneMileMaxHrText = ""
+    @State private var useManualHrZones = false
+    @State private var manualZoneFloors: [Int] = [110, 128, 146, 164, 178]
     @State private var breakfastHm = "09:00"
     @State private var brunchHm = "12:30"
     @State private var lunchHm = "13:30"
     @State private var snackHm = "17:00"
     @State private var dinnerHm = "20:00"
-    @State private var manualZonesText = ""
-    @State private var warmupText = "50,70,85"
+    @State private var warmupSet1Pct: Int = 70
+    @State private var warmupSet2Pct: Int = 90
     @State private var hiitPresets: [HiitPreset] = []
     @State private var editingHiitPreset: HiitPreset?
     @State private var newPresetName = ""
@@ -287,18 +360,30 @@ struct AppDefaultsView: View {
     @State private var savedBanner = false
     @State private var errorMessage: String?
 
+    private var computedAgeYears: Int {
+        let today = services.clock.today()
+        let dob = BodyDates.day(from: birthDateValue)
+        return max(14, min(95, Int((Double(today.days(since: dob)) / 365.25).rounded(.down))))
+    }
+
     private var computedZones: WhoopTrainingZones {
         let mileHr = Int(oneMileMaxHrText.trimmingCharacters(in: .whitespaces))
-        let manual: [Int]? = {
-            let parsed = manualZonesText.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            return parsed.count == 5 ? parsed : nil
-        }()
+        let manual: [Int]? = useManualHrZones && manualZoneFloors.count == 5 ? manualZoneFloors : nil
         return WhoopReadinessAndStrainEngine.trainingZones(
-            ageYears: Double(ageYearsInt),
+            ageYears: Double(computedAgeYears),
             manualBounds: manual,
             oneMileMaxHr: mileHr
         )
     }
+
+    private static let hrZoneTitles = [
+        "Zone 1 · Recovery",
+        "Zone 2 · Aerobic Base",
+        "Zone 3 · Tempo",
+        "Zone 4 · Threshold",
+        "Zone 5 · VO2 Max",
+    ]
+    private static let hrZoneTones: [Pill.Tone] = [.grey, .green, .amber, .gold, .red]
 
     var body: some View {
         Form {
@@ -310,16 +395,41 @@ struct AppDefaultsView: View {
                         .multilineTextAlignment(.trailing)
                         .accessibilityIdentifier("defaults-profile-name")
                 }
-                Stepper("Age: \(ageYearsInt) yrs (Tanaka HRmax \(Int((208.0 - 0.7 * Double(ageYearsInt)).rounded())))",
-                        value: $ageYearsInt, in: 16...90)
+                DatePicker("Date of Birth", selection: $birthDateValue, in: ...Date(), displayedComponents: .date)
+                    .accessibilityIdentifier("defaults-birth-date-picker")
+                HStack {
+                    Text("Computed Age & Tanaka Max HR")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    Text("\(computedAgeYears) yrs · \(Int((208.0 - 0.7 * Double(computedAgeYears)).rounded())) bpm")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Theme.green)
+                }
                 Picker("Sex", selection: $profileSex) {
                     Text("Male").tag(LabSex.male)
                     Text("Female").tag(LabSex.female)
                 }
-                HStack {
-                    Text("Weight (kg)")
-                    Spacer()
-                    TextField("75.0", text: $weightKgText).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Weight (Auto-Synced from Body)")
+                        Spacer()
+                        Text(syncedWeightSummary)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(Theme.green)
+                            .accessibilityIdentifier("defaults-auto-weight-label")
+                    }
+                    HStack {
+                        Text("Log today's weigh-in (optional kg)")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(Theme.muted)
+                        Spacer()
+                        TextField("Update kg", text: $quickWeightOverrideText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .font(.system(size: 13))
+                            .frame(width: 90)
+                    }
                 }
                 Stepper("Height: \(Int(snap.heightCm.rounded())) cm", value: $snap.heightCm, in: 120...230, step: 1)
                 VStack(alignment: .leading, spacing: 3) {
@@ -344,6 +454,13 @@ struct AppDefaultsView: View {
             }
 
             Section("Heart Rate Zones (Tanaka / 1-Mile / Karvonen / Manual)") {
+                Picker("Zone Calculation", selection: $useManualHrZones) {
+                    Text("Auto (\(computedZones.source.capitalized))").tag(false)
+                    Text("Manual 5-Zone").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("defaults-hr-zone-mode-picker")
+
                 HStack {
                     Text("1-Mile Time Trial Max HR")
                     Spacer()
@@ -359,13 +476,11 @@ struct AppDefaultsView: View {
                         .foregroundColor(Theme.green)
                 }
                 .accessibilityIdentifier("defaults-open-maxhr-test")
-                Stepper("Zone 2 floor: \(snap.zone2FloorBpm) bpm", value: $snap.zone2FloorBpm, in: 90...140, step: 2)
-                Stepper("Zone 2 ceiling: \(snap.zone2CeilingBpm) bpm", value: $snap.zone2CeilingBpm, in: 120...165, step: 2)
-                TextField("Manual Zone 1–5 bounds (e.g. 112,134,154,172,185)", text: $manualZonesText)
+
                 let z = computedZones
-                Text("Active (\(z.source)): Z1 ≥\(z.boundsBpm[0]) · Z2 ≥\(z.boundsBpm[1]) · Z3 ≥\(z.boundsBpm[2]) · Z4 ≥\(z.boundsBpm[3]) · Z5 ≥\(z.boundsBpm[4]) (max \(z.maxHrBpm) bpm)")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(Theme.green)
+                ForEach(0..<5, id: \.self) { idx in
+                    hrZoneRow(idx: idx, zones: z)
+                }
             }
 
             Section("Gen5 Step Filter, Divisor & Category Breakdown") {
@@ -473,12 +588,14 @@ struct AppDefaultsView: View {
                 }
             }
 
-            Section("Warm-Up %, PR Clean-Form Rule & Deload") {
-                HStack {
-                    Text("Warm-up % sets")
-                    Spacer()
-                    TextField("50,70,85", text: $warmupText).multilineTextAlignment(.trailing)
-                }
+            Section("Warm-Up Sets (Single Source of Truth), PR & Deload") {
+                Stepper("Warm-up Set 1: \(warmupSet1Pct)% of working weight", value: $warmupSet1Pct, in: 35...90, step: 5)
+                    .accessibilityIdentifier("defaults-warmup-set1-stepper")
+                Stepper("Warm-up Set 2: \(warmupSet2Pct)% of working weight", value: $warmupSet2Pct, in: 45...95, step: 5)
+                    .accessibilityIdentifier("defaults-warmup-set2-stepper")
+                Text("Used directly across Workout exercise cards (1 warm-up = \(warmupSet1Pct)%, 2 warm-ups = \(warmupSet1Pct)% & \(warmupSet2Pct)%).")
+                    .font(.system(size: 11))
+                    .foregroundColor(Theme.muted)
                 Toggle("Require clean form for PR credit", isOn: $snap.requireCleanFormForPR)
                 Stepper("Scheduled deload block: every \(snap.deloadScheduleWeeks) wks",
                         value: $snap.deloadScheduleWeeks, in: 3...8)
@@ -487,13 +604,13 @@ struct AppDefaultsView: View {
 
             if savedBanner {
                 Section {
-                    Text("Saved Defaults & Rules ✓").foregroundColor(Theme.green)
+                    Text("Saved Profile & Defaults ✓").foregroundColor(Theme.green)
                 }
             }
         }
         .scrollContentBackground(.hidden)
         .screenBackground()
-        .navigationTitle("Defaults & Rules")
+        .navigationTitle("Profile & Defaults")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -528,17 +645,29 @@ struct AppDefaultsView: View {
             snackHm = loaded.defaultMealTimes["Snack"] ?? "17:00"
             dinnerHm = loaded.defaultMealTimes["Dinner"] ?? "20:00"
             oneMileMaxHrText = loaded.oneMileTrialMaxHr.map(String.init) ?? ""
-            manualZonesText = loaded.manualHrZoneBounds?.map(String.init).joined(separator: ",") ?? ""
-            warmupText = loaded.warmupPercents.map { "\(Int(($0 * 100.0).rounded()))" }.joined(separator: ",")
+            if let manual = loaded.manualHrZoneBounds, manual.count == 5 {
+                useManualHrZones = true
+                manualZoneFloors = manual
+            } else {
+                useManualHrZones = false
+                let autoZ = WhoopReadinessAndStrainEngine.trainingZones(ageYears: Double(computedAgeYears), oneMileMaxHr: loaded.oneMileTrialMaxHr)
+                manualZoneFloors = autoZ.boundsBpm
+            }
+            let p1 = loaded.warmupPercents.first.map { Int(($0 * 100.0).rounded()) } ?? 70
+            let p2 = loaded.warmupPercents.dropFirst().first.map { Int(($0 * 100.0).rounded()) } ?? 90
+            warmupSet1Pct = p1
+            warmupSet2Pct = max(p1 + 5, p2)
         }
         if let prefs = try? services.labSettings.load() {
             profileSex = prefs.sex
             if let bd = prefs.birthDate {
-                ageYearsInt = max(16, min(90, Int((Double(today.days(since: bd)) / 365.25).rounded())))
+                birthDateValue = BodyDates.date(from: bd)
             }
         }
         if let latestW = (try? services.logBody.recentWeights(limit: 1))?.first {
-            weightKgText = Format.number(latestW.kg, maxDecimals: 1)
+            syncedWeightSummary = "\(Format.number(latestW.kg, maxDecimals: 1)) kg (\(latestW.date.string))"
+        } else {
+            syncedWeightSummary = "Not logged (Body → Weight)"
         }
         if let wc = try? WhoopLongevityEngines.latestWaistCm(from: services.db) {
             let waistDate = (try? services.db.query("""
@@ -588,25 +717,37 @@ struct AppDefaultsView: View {
             copy.defaultMealTimes["Dinner"] = dinnerHm
             let mileTrimmed = oneMileMaxHrText.trimmingCharacters(in: .whitespaces)
             copy.oneMileTrialMaxHr = mileTrimmed.isEmpty ? nil : Int(mileTrimmed)
-            let trimmedZones = manualZonesText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedZones.isEmpty {
-                copy.manualHrZoneBounds = nil
+            if useManualHrZones {
+                copy.manualHrZoneBounds = manualZoneFloors
+                copy.zone2FloorBpm = manualZoneFloors[1]
+                copy.zone2CeilingBpm = max(manualZoneFloors[1] + 5, manualZoneFloors[2] - 1)
             } else {
-                copy.manualHrZoneBounds = trimmedZones.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                copy.manualHrZoneBounds = nil
+                let autoZ = WhoopReadinessAndStrainEngine.trainingZones(ageYears: Double(computedAgeYears), oneMileMaxHr: copy.oneMileTrialMaxHr)
+                copy.zone2FloorBpm = autoZ.boundsBpm[1]
+                copy.zone2CeilingBpm = max(autoZ.boundsBpm[1] + 5, autoZ.boundsBpm[2] - 1)
             }
-            let parsedWarmup = warmupText.split(separator: ",").compactMap { raw -> Double? in
-                guard let v = Double(raw.trimmingCharacters(in: .whitespaces)), v > 0 else { return nil }
-                return v > 1.5 ? (v / 100.0) : v
-            }
-            if !parsedWarmup.isEmpty { copy.warmupPercents = parsedWarmup }
+            let s1 = min(warmupSet1Pct, warmupSet2Pct - 5)
+            let s2 = max(s1 + 5, warmupSet2Pct)
+            copy.warmupPercents = [Double(s1) / 100.0, Double(s2) / 100.0]
 
             try services.appDefaults.save(copy)
 
-            // Sync Profile (Sex, BirthDate, Weight) & Deload toggle — Waist is read-only from Body → Measurements
+            // Sync Profile (Name, Sex, BirthDate) + optional new weigh-in & Deload toggle
+            let dobIso = BodyDates.day(from: birthDateValue)
+            try? LabProfileService(services.db).updateProfile(
+                LabProfileService.defaultProfileID,
+                name: copy.userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Hitesh" : copy.userName,
+                sex: profileSex,
+                birthDate: dobIso
+            )
             try? services.labSettings.setSex(profileSex)
-            try? services.labSettings.setBirthDate(today.adding(days: -Int((Double(ageYearsInt) * 365.25).rounded())))
-            if let wKg = Format.decimal(weightKgText), wKg > 20 {
+            try? services.labSettings.setBirthDate(dobIso)
+            let trimmedW = quickWeightOverrideText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedW.isEmpty, let wKg = Format.decimal(trimmedW), wKg > 20 {
                 _ = try? services.logBody.logWeight(kg: wKg, on: today)
+                quickWeightOverrideText = ""
+                syncedWeightSummary = "\(Format.number(wKg, maxDecimals: 1)) kg (\(today.string))"
             }
             try? services.settings.setDeloadEnabled(deloadEnabled)
 
@@ -614,6 +755,51 @@ struct AppDefaultsView: View {
             session.didChange()
         } catch {
             errorMessage = (error as? ValidationError)?.message ?? error.localizedDescription
+        }
+    }
+
+    @ViewBuilder
+    private func hrZoneRow(idx: Int, zones: WhoopTrainingZones) -> some View {
+        let lowBpm = useManualHrZones ? manualZoneFloors[idx] : zones.boundsBpm[idx]
+        let highBpm = idx < 4 ? ((useManualHrZones ? manualZoneFloors[idx + 1] : zones.boundsBpm[idx + 1]) - 1) : zones.maxHrBpm
+        if useManualHrZones {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Pill(text: "Z\(idx + 1)", tone: Self.hrZoneTones[idx])
+                    Text(Self.hrZoneTitles[idx]).font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Text("\(manualZoneFloors[idx])–\(max(manualZoneFloors[idx], highBpm)) bpm")
+                        .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(Theme.green)
+                }
+                Stepper("Zone \(idx + 1) floor: \(manualZoneFloors[idx]) bpm", value: Binding(
+                    get: { manualZoneFloors[idx] },
+                    set: { newVal in
+                        manualZoneFloors[idx] = newVal
+                        for next in (idx + 1)..<5 where manualZoneFloors[next] <= manualZoneFloors[next - 1] {
+                            manualZoneFloors[next] = manualZoneFloors[next - 1] + 5
+                        }
+                        for prev in stride(from: idx - 1, through: 0, by: -1) where manualZoneFloors[prev] >= manualZoneFloors[prev + 1] {
+                            manualZoneFloors[prev] = max(40, manualZoneFloors[prev + 1] - 5)
+                        }
+                        snap.zone2FloorBpm = manualZoneFloors[1]
+                        snap.zone2CeilingBpm = max(manualZoneFloors[1] + 5, manualZoneFloors[2] - 1)
+                    }
+                ), in: 50...220, step: 1)
+                .font(.system(size: 12))
+                .foregroundColor(Theme.muted)
+            }
+            .accessibilityIdentifier("defaults-hr-zone-row-\(idx + 1)")
+        } else {
+            HStack {
+                Pill(text: "Z\(idx + 1)", tone: Self.hrZoneTones[idx])
+                Text(Self.hrZoneTitles[idx]).font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text("\(lowBpm)–\(highBpm) bpm")
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundColor(Theme.green)
+            }
+            .accessibilityIdentifier("defaults-hr-zone-row-\(idx + 1)")
         }
     }
 }

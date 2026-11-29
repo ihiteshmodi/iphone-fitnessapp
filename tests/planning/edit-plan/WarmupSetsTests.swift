@@ -15,9 +15,9 @@ final class WarmupSetsTests: XCTestCase {
     func testWarmupStepsDependOnHowManyWarmupSetsThereAre() {
         let examples: [(count: Int, steps: [WarmupStep])] = [
             (0, []),
-            (1, [WarmupStep(percent: 75, weightKg: 45)]),
-            (2, [WarmupStep(percent: 75, weightKg: 45), WarmupStep(percent: 90, weightKg: 54)]),
-            (3, [WarmupStep(percent: 60, weightKg: 36), WarmupStep(percent: 75, weightKg: 45), WarmupStep(percent: 90, weightKg: 54)]),
+            (1, [WarmupStep(percent: 70, weightKg: 42)]),
+            (2, [WarmupStep(percent: 70, weightKg: 42), WarmupStep(percent: 90, weightKg: 54)]),
+            (3, [WarmupStep(percent: 55, weightKg: 33), WarmupStep(percent: 70, weightKg: 42), WarmupStep(percent: 90, weightKg: 54)]),
         ]
 
         for example in examples {
@@ -26,7 +26,7 @@ final class WarmupSetsTests: XCTestCase {
     }
 
     func testWarmupWeightsAreRoundedToTwoDecimals() {
-        XCTAssertEqual(WarmupPlan.steps(count: 2, workingWeight: 72.5).map(\.weightKg), [54.38, 65.25])
+        XCTAssertEqual(WarmupPlan.steps(count: 2, workingWeight: 72.5).map(\.weightKg), [50.75, 65.25])
     }
 
     func testNoWorkingWeightMeansNoWarmups() {
@@ -106,7 +106,7 @@ final class WarmupSetsTests: XCTestCase {
 
         let target = try ExerciseDetailService(db, clock: planningClock()).detail(exerciseId: planned.exerciseId, dayId: planned.dayId).target
 
-        XCTAssertEqual(target.warmups, [WarmupStep(percent: 75, weightKg: 40.5), WarmupStep(percent: 90, weightKg: 48.6)])
+        XCTAssertEqual(target.warmups, [WarmupStep(percent: 70, weightKg: 37.8), WarmupStep(percent: 90, weightKg: 48.6)])
         XCTAssertEqual(target.warmupSets, 2)
     }
 
