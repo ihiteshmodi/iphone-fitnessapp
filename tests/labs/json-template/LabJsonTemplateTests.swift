@@ -111,4 +111,83 @@ final class LabJsonTemplateTests: XCTestCase {
         XCTAssertEqual(results.first(where: { $0.markerID == "hs-crp" })?.valueOperator, .belowLimit)
         XCTAssertEqual(results.first(where: { $0.markerID == "blood-pressure" })?.secondaryValue, 74.0)
     }
+
+    func testBlankTemplateExportsAll189MarkersWithIncludedFalseNullValuesAndFirstAttemptImportIntoChosenProfile() throws {
+        let db = try Database.inMemory()
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let catalogueData = try Data(contentsOf: root.appendingPathComponent("output/labs-catalogue.json"))
+        let catalogue = try LabCatalogue(data: catalogueData)
+        XCTAssertEqual(catalogue.markers.count, 189)
+
+        let profiles = LabProfileService(db)
+        let hitesh = try profiles.activeProfile()
+        XCTAssertEqual(hitesh.name, "Hitesh")
+
+        // Add 1 draw on Hitesh's profile
+        let draws = LabDrawService(db, catalogue: catalogue)
+        let hiteshDraw = try draws.addDraw(LabDrawDraft(date: ISODate("2026-11-01")!, lab: "HiteshLab"))
+        _ = try draws.addResult(drawID: hiteshDraw, markerID: "apob", value: 68.0, unit: "mg/dL")
+
+        // Create second profile ("Wife")
+        let wife = try profiles.createProfile(name: "Wife", sex: .female, birthDate: ISODate("1995-04-12"))
+
+        let service = LabJsonTemplateService(db: db, catalogue: catalogue)
+        let templateData = try service.exportTemplateJSON(includeExistingDraws: false)
+        let templateObj = try XCTUnwrap(try JSONSerialization.jsonObject(with: templateData) as? [String: Any])
+        let templateDraws = try XCTUnwrap(templateObj["draws"] as? [[String: Any]])
+        let templateResults = try XCTUnwrap(templateDraws.first?["results"] as? [[String: Any]])
+
+        // Must include ALL 189 markers with marker_id, name, unit, description, included=false, value=NSNull!
+        XCTAssertEqual(templateResults.count, 189)
+        let apobRow = try XCTUnwrap(templateResults.first(where: { ($0["marker_id"] as? String) == "apob" }))
+        XCTAssertEqual(apobRow["included"] as? Bool, false)
+        XCTAssertTrue(apobRow["value"] is NSNull)
+        XCTAssertNotNil(apobRow["name"] as? String)
+        XCTAssertNotNil(apobRow["description"] as? String)
+        XCTAssertEqual(apobRow["unit"] as? String, "mg/dL")
+
+        // Simulate an LLM filling out the template wrapped in markdown fences with trailing commas,
+        // string numbers ("<0.3"), case-variant units ("mg/dl"), and leaving remaining markers included:false, value:null
+        let aiFilled = """
+        ```json
+        {
+          "schema_version": 1,
+          "draws": [
+            {
+              "draw_date": "2026-11-28",
+              "lab": "Orange Health",
+              "results": [
+                { "marker_id": "apob", "name": "ApoB", "unit": "mg/dl", "included": true, "value": 81.0 },
+                { "marker_id": "hs-crp", "name": "hs-CRP", "unit": "mg/L", "included": false, "value": "<0.3" },
+                { "marker_id": "ferritin", "name": "Ferritin", "unit": "ng/mL", "included": false, "value": null },
+              ]
+            }
+          ]
+        }
+        ```
+        """
+
+        let summary = try service.importFilledJSON(Data(aiFilled.utf8), intoProfileID: wife.id)
+        XCTAssertEqual(summary.drawsCreated, 1)
+        XCTAssertEqual(summary.resultsImported, 2, "apob + hs-crp imported, null ferritin skipped")
+
+        // Hitesh's profile still has only Hitesh's draw (68.0 mg/dL), untouched!
+        XCTAssertEqual(try draws.draws().count, 1)
+        XCTAssertEqual(try draws.draws().first?.draft.lab, "HiteshLab")
+
+        // Switching active profile to Wife shows Wife's draw (81.0 mg/dL & <0.3 mg/L) and Female sex/birthDate!
+        try profiles.setActiveProfile(wife.id)
+        XCTAssertEqual(try LabSettings(db).load().sex, .female)
+        XCTAssertEqual(try LabSettings(db).load().birthDate, ISODate("1995-04-12"))
+        let wifeDraws = try draws.draws()
+        XCTAssertEqual(wifeDraws.count, 1)
+        XCTAssertEqual(wifeDraws.first?.draft.lab, "Orange Health")
+        let wifeResults = try draws.results(inDraw: wifeDraws[0].id).filter { !$0.isCalculated }
+        XCTAssertEqual(wifeResults.count, 2)
+        XCTAssertEqual(wifeResults.first(where: { $0.markerID == "hs-crp" })?.valueOperator, .belowLimit)
+    }
 }

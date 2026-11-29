@@ -48,12 +48,21 @@ final class LabTablesSchemaTests: DatabaseFileTestCase {
     }
 
     func testRealOwnerDatabaseCopyMigratesCleanlyWhenPresent() throws {
-        let realURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("output/fitness.sqlite")
-        guard FileManager.default.fileExists(atPath: realURL.path) else { throw XCTSkip("output/fitness.sqlite not present") }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let latestExport = root.appendingPathComponent("output/fitness-2026-11-29.sqlite")
+        let fallback = root.appendingPathComponent("output/fitness.sqlite")
+        let realURL = FileManager.default.fileExists(atPath: latestExport.path) ? latestExport : fallback
+        guard FileManager.default.fileExists(atPath: realURL.path) else { throw XCTSkip("owner fitness sqlite not present") }
         try FileManager.default.copyItem(at: realURL, to: location.databaseURL)
 
         let db = try XCTUnwrap(try service.openLiveDatabase())
         XCTAssertEqual(db.userVersion, Schema.currentVersion)
+
+        // Default profile "Hitesh" owns all migrated draws
+        let profiles = LabProfileService(db)
+        let allProfiles = try profiles.profiles()
+        XCTAssertEqual(allProfiles.first?.name, "Hitesh")
+        XCTAssertGreaterThanOrEqual(try db.query("SELECT COUNT(*) AS n FROM lab_draws WHERE profile_id = 'hitesh'").first?.int("n") ?? 0, 10)
     }
 }

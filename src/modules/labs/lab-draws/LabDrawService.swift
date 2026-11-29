@@ -101,21 +101,28 @@ public struct LabResult: Equatable, Identifiable {
 public final class LabDrawService {
     private let db: Database
     private let catalogue: LabCatalogue
+    private let explicitProfileID: String?
 
-    public init(_ db: Database, catalogue: LabCatalogue) {
+    public init(_ db: Database, catalogue: LabCatalogue, profileID: String? = nil) {
         self.db = db
         self.catalogue = catalogue
+        self.explicitProfileID = profileID
+    }
+
+    private var resolvedProfileID: String {
+        explicitProfileID ?? LabProfileService(db).activeProfileID()
     }
 
     @discardableResult
     public func addDraw(_ draft: LabDrawDraft) throws -> Int {
+        try? LabProfileService(db).ensureDefaultProfile()
         try db.execute("""
             INSERT INTO lab_draws (
-                draw_date, draw_time, lab, fasted_hours, trained_72h, alcohol_5d, biotin_stopped, iron_stopped, ill_recently,
+                profile_id, draw_date, draw_time, lab, fasted_hours, trained_72h, alcohol_5d, biotin_stopped, iron_stopped, ill_recently,
                 cycle_day, cycle_phase, poor_sleep, acute_stress, recent_vaccine_or_surgery, meds_noted, note
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, [.text(draft.date.string), .optional(draft.time), .optional(draft.lab), .optional(draft.fastedHours),
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [.text(resolvedProfileID), .text(draft.date.string), .optional(draft.time), .optional(draft.lab), .optional(draft.fastedHours),
                   Self.flag(draft.trainedHard72h), Self.flag(draft.alcohol5d), Self.flag(draft.biotinStopped),
                   Self.flag(draft.ironStopped), Self.flag(draft.illRecently), .optional(draft.cycleDay),
                   .optional(draft.cyclePhase), Self.flag(draft.poorSleep), Self.flag(draft.acuteStress),
@@ -124,7 +131,7 @@ public final class LabDrawService {
     }
 
     public func draws() throws -> [LabDraw] {
-        try db.query("SELECT * FROM lab_draws ORDER BY draw_date DESC, id DESC").map { row in
+        try db.query("SELECT * FROM lab_draws WHERE profile_id = ? ORDER BY draw_date DESC, id DESC", [.text(resolvedProfileID)]).map { row in
             LabDraw(id: row.int("id"), draft: LabDrawDraft(
                 date: ISODate(row.text("draw_date"))!, time: row.optionalText("draw_time"), lab: row.optionalText("lab"),
                 fastedHours: row.optionalDouble("fasted_hours"), trainedHard72h: Self.bool(row, "trained_72h"),
@@ -161,7 +168,7 @@ public final class LabDrawService {
 
     /// Unique trimmed lab names ordered by most recent draw, deduplicated case-insensitively while keeping newest casing.
     public func savedLabNames() throws -> [String] {
-        let rows = try db.query("SELECT lab FROM lab_draws WHERE lab IS NOT NULL ORDER BY draw_date DESC, id DESC")
+        let rows = try db.query("SELECT lab FROM lab_draws WHERE profile_id = ? AND lab IS NOT NULL ORDER BY draw_date DESC, id DESC", [.text(resolvedProfileID)])
         var seen: Set<String> = []
         var names: [String] = []
         for row in rows {
@@ -177,13 +184,13 @@ public final class LabDrawService {
         let oldTrim = oldName.trimmingCharacters(in: .whitespacesAndNewlines)
         let newTrim = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !oldTrim.isEmpty, !newTrim.isEmpty else { throw ValidationError("Lab name cannot be empty") }
-        try db.execute("UPDATE lab_draws SET lab = ? WHERE TRIM(lab) = ? COLLATE NOCASE", [.text(newTrim), .text(oldTrim)])
+        try db.execute("UPDATE lab_draws SET lab = ? WHERE profile_id = ? AND TRIM(lab) = ? COLLATE NOCASE", [.text(newTrim), .text(resolvedProfileID), .text(oldTrim)])
     }
 
     public func clearSavedLab(_ name: String) throws {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        try db.execute("UPDATE lab_draws SET lab = NULL WHERE TRIM(lab) = ? COLLATE NOCASE", [.text(trimmed)])
+        try db.execute("UPDATE lab_draws SET lab = NULL WHERE profile_id = ? AND TRIM(lab) = ? COLLATE NOCASE", [.text(resolvedProfileID), .text(trimmed)])
     }
 
     @discardableResult
@@ -268,7 +275,9 @@ public final class LabDrawService {
     /// Newest first. A calculated marker is worked out on every draw that has its inputs.
     public func history(of markerID: String) throws -> [LabResult] {
         let marker = catalogue.marker(markerID)
-        guard marker?.formula != nil || marker?.computed == true else { return try results(where: "r.marker_id = ?", [.text(markerID)]) }
+        guard marker?.formula != nil || marker?.computed == true else {
+            return try results(where: "d.profile_id = ? AND r.marker_id = ?", [.text(resolvedProfileID), .text(markerID)])
+        }
         return try draws().flatMap { try results(inDraw: $0.id).filter { $0.markerID == markerID } }
     }
 

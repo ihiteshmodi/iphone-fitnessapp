@@ -1,5 +1,142 @@
 import Foundation
 
+public struct LabProfile: Identifiable, Equatable {
+    public let id: String
+    public var name: String
+    public var sex: LabSex
+    public var birthDate: ISODate?
+    public var isDefault: Bool
+
+    public init(id: String, name: String, sex: LabSex = .male, birthDate: ISODate? = nil, isDefault: Bool = false) {
+        self.id = id
+        self.name = name
+        self.sex = sex
+        self.birthDate = birthDate
+        self.isDefault = isDefault
+    }
+}
+
+public final class LabProfileService {
+    public static let defaultProfileID = "hitesh"
+    private let db: Database
+
+    public init(_ db: Database) { self.db = db }
+
+    public func profiles() throws -> [LabProfile] {
+        try ensureDefaultProfile()
+        return try db.query("SELECT id, name, sex, birth_date, is_default FROM lab_profiles ORDER BY is_default DESC, name COLLATE NOCASE ASC").map { row in
+            LabProfile(
+                id: row.text("id"),
+                name: row.text("name"),
+                sex: LabSex(rawValue: row.text("sex")) ?? .male,
+                birthDate: row.optionalText("birth_date").flatMap(ISODate.init),
+                isDefault: row.int("is_default") == 1
+            )
+        }
+    }
+
+    public func activeProfileID() -> String {
+        if let id = try? db.query("SELECT value FROM settings WHERE key = 'labs_active_profile_id'").first?.text("value"),
+           let exists = try? !db.query("SELECT 1 FROM lab_profiles WHERE id = ?", [.text(id)]).isEmpty,
+           exists {
+            return id
+        }
+        return Self.defaultProfileID
+    }
+
+    public func activeProfile() throws -> LabProfile {
+        let all = try profiles()
+        let activeID = activeProfileID()
+        return all.first(where: { $0.id == activeID }) ?? all.first ?? LabProfile(id: Self.defaultProfileID, name: "Hitesh", isDefault: true)
+    }
+
+    public func setActiveProfile(_ profileID: String) throws {
+        try ensureDefaultProfile()
+        guard try !db.query("SELECT 1 FROM lab_profiles WHERE id = ?", [.text(profileID)]).isEmpty else {
+            throw ValidationError("Profile not found")
+        }
+        try db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('labs_active_profile_id', ?)", [.text(profileID)])
+    }
+
+    @discardableResult
+    public func createProfile(name: String, sex: LabSex, birthDate: ISODate? = nil) throws -> LabProfile {
+        try ensureDefaultProfile()
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty else { throw ValidationError("Give the profile a name") }
+        let normalizedSex: LabSex = sex == .female ? .female : .male
+        let slugBase = cleanName.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: "-")
+        let baseID = slugBase.isEmpty ? "profile" : slugBase
+        var candidateID = baseID
+        var suffix = 2
+        while try !db.query("SELECT 1 FROM lab_profiles WHERE id = ?", [.text(candidateID)]).isEmpty {
+            candidateID = "\(baseID)-\(suffix)"
+            suffix += 1
+        }
+        try db.execute("""
+            INSERT INTO lab_profiles (id, name, sex, birth_date, is_default)
+            VALUES (?, ?, ?, ?, 0)
+            """, [.text(candidateID), .text(cleanName), .text(normalizedSex.rawValue), .optional(birthDate?.string)])
+        return LabProfile(id: candidateID, name: cleanName, sex: normalizedSex, birthDate: birthDate, isDefault: false)
+    }
+
+    public func updateProfile(_ profileID: String, name: String, sex: LabSex, birthDate: ISODate?) throws {
+        try ensureDefaultProfile()
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty else { throw ValidationError("Give the profile a name") }
+        let normalizedSex: LabSex = sex == .female ? .female : .male
+        try db.execute("""
+            UPDATE lab_profiles SET name = ?, sex = ?, birth_date = ? WHERE id = ?
+            """, [.text(cleanName), .text(normalizedSex.rawValue), .optional(birthDate?.string), .text(profileID)])
+        if profileID == Self.defaultProfileID {
+            try db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('labs_sex', ?)", [.text(normalizedSex.rawValue)])
+            if let birthDate {
+                try db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('labs_birth_date', ?)", [.text(birthDate.string)])
+            } else {
+                try db.execute("DELETE FROM settings WHERE key = 'labs_birth_date'")
+            }
+        }
+    }
+
+    public func deleteProfile(_ profileID: String) throws {
+        guard profileID != Self.defaultProfileID else {
+            throw ValidationError("The default Hitesh profile cannot be deleted")
+        }
+        try db.execute("DELETE FROM lab_draws WHERE profile_id = ?", [.text(profileID)])
+        try db.execute("DELETE FROM lab_genotypes WHERE profile_id = ?", [.text(profileID)])
+        try db.execute("DELETE FROM lab_custom_genes WHERE profile_id = ?", [.text(profileID)])
+        try db.execute("DELETE FROM lab_marker_overrides WHERE profile_id = ?", [.text(profileID)])
+        try db.execute("DELETE FROM lab_profiles WHERE id = ?", [.text(profileID)])
+        if activeProfileID() == profileID {
+            try db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('labs_active_profile_id', ?)", [.text(Self.defaultProfileID)])
+        }
+    }
+
+    func ensureDefaultProfile() throws {
+        try db.execute("""
+            CREATE TABLE IF NOT EXISTS lab_profiles (
+                id         TEXT PRIMARY KEY,
+                name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                sex        TEXT NOT NULL DEFAULT 'male' CHECK (sex IN ('male', 'female')),
+                birth_date TEXT CHECK (birth_date IS NULL OR birth_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+            )
+            """)
+        try db.execute("""
+            INSERT OR IGNORE INTO lab_profiles (id, name, sex, birth_date, is_default)
+            VALUES (
+                'hitesh',
+                'Hitesh',
+                COALESCE((SELECT CASE WHEN value IN ('male', 'female') THEN value ELSE 'male' END FROM settings WHERE key = 'labs_sex'), 'male'),
+                (SELECT value FROM settings WHERE key = 'labs_birth_date' AND value GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                1
+            )
+            """)
+    }
+}
+
 public enum LabReproductiveStatus: String, Codable, CaseIterable, Equatable {
     case premenopausal
     case postmenopausal
@@ -105,15 +242,28 @@ public final class LabSettings {
         for row in try db.query("SELECT key, value FROM settings WHERE key IN (\(keys))") {
             values[row.text("key")] = row.text("value")
         }
-        let sex = values["labs_sex"].flatMap(LabSex.init(rawValue:)) ?? .male
+        let activeProfile = try? LabProfileService(db).activeProfile()
+        let isCustomProfile = activeProfile != nil && activeProfile?.id != LabProfileService.defaultProfileID
+        let sex: LabSex
+        let isSexConfirmed: Bool
+        let birthDate: ISODate?
+        if let p = activeProfile, isCustomProfile {
+            sex = p.sex
+            isSexConfirmed = true
+            birthDate = p.birthDate
+        } else {
+            sex = values["labs_sex"].flatMap(LabSex.init(rawValue:)) ?? activeProfile?.sex ?? .male
+            isSexConfirmed = values["labs_sex"] != nil
+            birthDate = values["labs_birth_date"].flatMap(ISODate.init) ?? activeProfile?.birthDate
+        }
         let repro = sex == .female ? values["labs_reproductive_status"].flatMap(LabReproductiveStatus.init(rawValue:)) : nil
         let meds = Set((values["labs_active_medications"] ?? "")
             .split(separator: ",")
             .compactMap { LabMedicationClass(rawValue: String($0)) })
         return LabPreferences(sex: sex,
-                              isSexConfirmed: values["labs_sex"] != nil,
+                              isSexConfirmed: isSexConfirmed,
                               isContextConfirmed: values["labs_context_confirmed"] == "1",
-                              birthDate: values["labs_birth_date"].flatMap(ISODate.init),
+                              birthDate: birthDate,
                               showDrugNotes: values["labs_show_drug_notes"] == "1",
                               reproductiveStatus: repro,
                               isEnduranceAthlete: values["labs_endurance_athlete"] == "1",
@@ -129,10 +279,22 @@ public final class LabSettings {
     }
 
     public func setSex(_ sex: LabSex) throws {
-        try save("labs_sex", sex.rawValue)
-        if sex != .female { try db.execute("DELETE FROM settings WHERE key = 'labs_reproductive_status'") }
+        let activeID = LabProfileService(db).activeProfileID()
+        if activeID != LabProfileService.defaultProfileID {
+            try db.execute("UPDATE lab_profiles SET sex = ? WHERE id = ?", [.text(sex.rawValue), .text(activeID)])
+        } else {
+            try save("labs_sex", sex.rawValue)
+            try? db.execute("UPDATE lab_profiles SET sex = ? WHERE id = 'hitesh'", [.text(sex.rawValue)])
+            if sex != .female { try db.execute("DELETE FROM settings WHERE key = 'labs_reproductive_status'") }
+        }
     }
     public func setBirthDate(_ day: ISODate?) throws {
+        let activeID = LabProfileService(db).activeProfileID()
+        if activeID != LabProfileService.defaultProfileID {
+            try db.execute("UPDATE lab_profiles SET birth_date = ? WHERE id = ?", [.optional(day?.string), .text(activeID)])
+            return
+        }
+        try? db.execute("UPDATE lab_profiles SET birth_date = ? WHERE id = 'hitesh'", [.optional(day?.string)])
         guard let day else { return try db.execute("DELETE FROM settings WHERE key = 'labs_birth_date'") }
         try save("labs_birth_date", day.string)
     }

@@ -83,24 +83,34 @@ public struct LabMarkerOverride: Codable, Equatable, Sendable {
 
 public final class LabMarkerOverrideService {
     private let db: Database
+    private let explicitProfileID: String?
 
-    public init(_ db: Database) { self.db = db }
+    public init(_ db: Database, profileID: String? = nil) {
+        self.db = db
+        self.explicitProfileID = profileID
+    }
+
+    private var resolvedProfileID: String {
+        explicitProfileID ?? LabProfileService(db).activeProfileID()
+    }
 
     public func overrides() throws -> [LabMarkerOverride] {
-        try db.query("SELECT marker_id, optimal_low, optimal_high, unit, note FROM lab_marker_overrides ORDER BY marker_id").map { row in
+        try db.query("SELECT marker_id, optimal_low, optimal_high, unit, note FROM lab_marker_overrides WHERE profile_id = ? ORDER BY marker_id", [.text(resolvedProfileID)]).map { row in
             LabMarkerOverride(markerID: row.text("marker_id"), optimalLow: row.optionalDouble("optimal_low"),
                               optimalHigh: row.optionalDouble("optimal_high"), unit: row.text("unit"), note: row.optionalText("note"))
         }
     }
 
     public func override(for markerID: String) throws -> LabMarkerOverride? {
-        try db.query("SELECT marker_id, optimal_low, optimal_high, unit, note FROM lab_marker_overrides WHERE marker_id = ?", [.text(markerID)]).first.map { row in
+        try db.query("SELECT marker_id, optimal_low, optimal_high, unit, note FROM lab_marker_overrides WHERE profile_id = ? AND marker_id = ?", [.text(resolvedProfileID), .text(markerID)]).first.map { row in
             LabMarkerOverride(markerID: row.text("marker_id"), optimalLow: row.optionalDouble("optimal_low"),
                               optimalHigh: row.optionalDouble("optimal_high"), unit: row.text("unit"), note: row.optionalText("note"))
         }
     }
 
     public func setOverride(_ override: LabMarkerOverride) throws {
+        try? LabProfileService(db).ensureDefaultProfile()
+        let pid = resolvedProfileID
         guard override.optimalLow != nil || override.optimalHigh != nil else {
             throw ValidationError("Specify at least one optimal bound")
         }
@@ -108,19 +118,19 @@ public final class LabMarkerOverrideService {
             throw ValidationError("Optimal low cannot exceed optimal high")
         }
         try db.execute("""
-            INSERT INTO lab_marker_overrides (marker_id, optimal_low, optimal_high, unit, note)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(marker_id) DO UPDATE SET
+            INSERT INTO lab_marker_overrides (profile_id, marker_id, optimal_low, optimal_high, unit, note)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(profile_id, marker_id) DO UPDATE SET
                 optimal_low = excluded.optimal_low,
                 optimal_high = excluded.optimal_high,
                 unit = excluded.unit,
                 note = excluded.note
-            """, [.text(override.markerID), .optional(override.optimalLow), .optional(override.optimalHigh),
+            """, [.text(pid), .text(override.markerID), .optional(override.optimalLow), .optional(override.optimalHigh),
                   .text(override.unit), .optional(override.note)])
     }
 
     public func deleteOverride(for markerID: String) throws {
-        try db.execute("DELETE FROM lab_marker_overrides WHERE marker_id = ?", [.text(markerID)])
+        try db.execute("DELETE FROM lab_marker_overrides WHERE profile_id = ? AND marker_id = ?", [.text(resolvedProfileID), .text(markerID)])
     }
 }
 

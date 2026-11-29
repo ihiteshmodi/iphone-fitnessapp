@@ -319,10 +319,21 @@ CREATE TABLE diet_extras (
 );
 CREATE INDEX diet_extras_by_day ON diet_extras(day);
 
+CREATE TABLE IF NOT EXISTS lab_profiles (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    sex        TEXT NOT NULL DEFAULT 'male' CHECK (sex IN ('male', 'female')),
+    birth_date TEXT CHECK (birth_date IS NULL OR birth_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+);
+INSERT OR IGNORE INTO lab_profiles (id, name, sex, birth_date, is_default)
+VALUES ('hitesh', 'Hitesh', 'male', NULL, 1);
+
 -- Blood draws: date and the state the draw was taken in (the bloodwork volume's draw protocol). Flags are
 -- 1 yes / 0 no / NULL not answered. Results are typed as printed, in a unit the labs catalogue lists for the marker.
 CREATE TABLE IF NOT EXISTS lab_draws (
     id                        INTEGER PRIMARY KEY,
+    profile_id                TEXT NOT NULL DEFAULT 'hitesh' REFERENCES lab_profiles(id) ON DELETE CASCADE,
     draw_date                 TEXT NOT NULL CHECK (draw_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     draw_time                 TEXT,
     lab                       TEXT,
@@ -358,32 +369,38 @@ CREATE TABLE IF NOT EXISTS lab_results (
 );
 CREATE INDEX IF NOT EXISTS lab_results_by_marker ON lab_results(marker_id);
 
--- One genotype per gene, picked from that gene's table in the genetics volume (plus optional custom_genotype, lab, and note).
+-- One genotype per gene per profile, picked from that gene's table in the genetics volume (plus optional custom_genotype, lab, and note).
 CREATE TABLE IF NOT EXISTS lab_genotypes (
-    gene_id         TEXT PRIMARY KEY,
+    profile_id      TEXT NOT NULL DEFAULT 'hitesh' REFERENCES lab_profiles(id) ON DELETE CASCADE,
+    gene_id         TEXT NOT NULL,
     genotype        TEXT NOT NULL,
     custom_genotype TEXT,
     entered_on      TEXT NOT NULL CHECK (entered_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     lab             TEXT,
-    note            TEXT
+    note            TEXT,
+    PRIMARY KEY (profile_id, gene_id)
 );
 
 CREATE TABLE IF NOT EXISTS lab_custom_genes (
-    id         TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL DEFAULT 'hitesh' REFERENCES lab_profiles(id) ON DELETE CASCADE,
+    id         TEXT NOT NULL,
     name       TEXT NOT NULL,
     variant    TEXT,
     genotype   TEXT NOT NULL,
     entered_on TEXT NOT NULL CHECK (entered_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     lab        TEXT,
-    note       TEXT
+    note       TEXT,
+    PRIMARY KEY (profile_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS lab_marker_overrides (
-    marker_id    TEXT PRIMARY KEY,
+    profile_id   TEXT NOT NULL DEFAULT 'hitesh' REFERENCES lab_profiles(id) ON DELETE CASCADE,
+    marker_id    TEXT NOT NULL,
     optimal_low  REAL,
     optimal_high REAL,
     unit         TEXT NOT NULL,
-    note         TEXT
+    note         TEXT,
+    PRIMARY KEY (profile_id, marker_id)
 );
 
 -- Optional per-muscle weekly hard-set target overrides (default is 10-20 sets per MuscleRegion).
@@ -464,6 +481,7 @@ INSERT INTO settings (key, value) VALUES
     ('protein_min_g', '180'),
     ('diet_fat_percent', '20'),
     ('fat_max_percent', '35'),
-    ('fat_floor_g_per_kg', '0.8');
+    ('fat_floor_g_per_kg', '0.8'),
+    ('labs_active_profile_id', 'hitesh');
 
-PRAGMA user_version = 24;
+PRAGMA user_version = 25;

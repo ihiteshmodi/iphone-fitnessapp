@@ -8,10 +8,16 @@ final class RealOwnerDatabaseMigrationTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-        let ownerDB = root.appendingPathComponent("output/fitness.sqlite")
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: ownerDB.path), "output/fitness.sqlite not present")
+        let latestExport = root.appendingPathComponent("output/fitness-2026-11-29.sqlite")
+        let fallback = root.appendingPathComponent("output/fitness.sqlite")
+        let ownerDB = FileManager.default.fileExists(atPath: latestExport.path) ? latestExport : fallback
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: ownerDB.path), "owner fitness sqlite not present")
 
-        let location = AppDatabaseLocation(directory: root.appendingPathComponent("output"))
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("owner-migration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let location = AppDatabaseLocation(directory: tempDir)
+        try FileManager.default.copyItem(at: ownerDB, to: location.databaseURL)
         let db = try XCTUnwrap(try DatabaseFileService(location: location).openLiveDatabase())
         XCTAssertEqual(db.userVersion, Schema.currentVersion)
 

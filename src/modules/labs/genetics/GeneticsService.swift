@@ -44,10 +44,16 @@ public struct CustomGeneEntry: Identifiable, Equatable, Sendable {
 public final class GeneticsService {
     private let db: Database
     private let catalogue: LabCatalogue
+    private let explicitProfileID: String?
 
-    public init(_ db: Database, catalogue: LabCatalogue) {
+    public init(_ db: Database, catalogue: LabCatalogue, profileID: String? = nil) {
         self.db = db
         self.catalogue = catalogue
+        self.explicitProfileID = profileID
+    }
+
+    private var resolvedProfileID: String {
+        explicitProfileID ?? LabProfileService(db).activeProfileID()
     }
 
     public func set(_ geneID: String, genotype: String, on day: ISODate,
@@ -57,6 +63,8 @@ public final class GeneticsService {
 
     public func updateEntry(geneID: String, genotype: String, customGenotype: String? = nil,
                             enteredOn: ISODate, lab: String? = nil, note: String? = nil) throws {
+        try? LabProfileService(db).ensureDefaultProfile()
+        let pid = resolvedProfileID
         guard let gene = catalogue.gene(geneID) else { throw ValidationError("\(geneID) is not in the genetics catalogue") }
         let cleanCustom = Self.clean(customGenotype)
         let matched: LabGenotype
@@ -68,35 +76,34 @@ public final class GeneticsService {
             throw ValidationError("\(genotype) is not in the vault's \(gene.name) table")
         }
         if gene.id != geneID {
-            try db.execute("DELETE FROM lab_genotypes WHERE gene_id = ?", [.text(geneID)])
+            try db.execute("DELETE FROM lab_genotypes WHERE profile_id = ? AND gene_id = ?", [.text(pid), .text(geneID)])
         }
         try db.execute("""
-            INSERT INTO lab_genotypes (gene_id, genotype, custom_genotype, entered_on, lab, note)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(gene_id) DO UPDATE SET
+            INSERT INTO lab_genotypes (profile_id, gene_id, genotype, custom_genotype, entered_on, lab, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(profile_id, gene_id) DO UPDATE SET
                 genotype = excluded.genotype,
                 custom_genotype = COALESCE(excluded.custom_genotype, lab_genotypes.custom_genotype),
                 entered_on = excluded.entered_on,
                 lab = COALESCE(excluded.lab, lab_genotypes.lab),
                 note = COALESCE(excluded.note, lab_genotypes.note)
-            """, [.text(gene.id), .text(matched.genotype), .optional(cleanCustom),
+            """, [.text(pid), .text(gene.id), .text(matched.genotype), .optional(cleanCustom),
                   .text(enteredOn.string), .optional(Self.clean(lab)), .optional(Self.clean(note))])
         if customGenotype != nil || lab != nil || note != nil {
-            // Explicit field replacement when updateEntry is called with optional overrides (including clearing).
             try db.execute("""
-                UPDATE lab_genotypes SET custom_genotype = ?, lab = ?, note = ? WHERE gene_id = ?
-                """, [.optional(cleanCustom), .optional(Self.clean(lab)), .optional(Self.clean(note)), .text(gene.id)])
+                UPDATE lab_genotypes SET custom_genotype = ?, lab = ?, note = ? WHERE profile_id = ? AND gene_id = ?
+                """, [.optional(cleanCustom), .optional(Self.clean(lab)), .optional(Self.clean(note)), .text(pid), .text(gene.id)])
         }
     }
 
     public func clear(_ geneID: String) throws {
         let canonical = catalogue.gene(geneID)?.id ?? geneID
-        try db.execute("DELETE FROM lab_genotypes WHERE gene_id IN (?, ?)", [.text(geneID), .text(canonical)])
+        try db.execute("DELETE FROM lab_genotypes WHERE profile_id = ? AND gene_id IN (?, ?)", [.text(resolvedProfileID), .text(geneID), .text(canonical)])
     }
 
     public func entries() throws -> [GenotypeEntry] {
         var seenGenes: Set<String> = []
-        return try db.query("SELECT gene_id, genotype, custom_genotype, entered_on, lab, note FROM lab_genotypes ORDER BY gene_id").compactMap { row in
+        return try db.query("SELECT gene_id, genotype, custom_genotype, entered_on, lab, note FROM lab_genotypes WHERE profile_id = ? ORDER BY gene_id", [.text(resolvedProfileID)]).compactMap { row in
             guard let gene = catalogue.gene(row.text("gene_id")),
                   let day = ISODate(row.text("entered_on")),
                   seenGenes.insert(gene.id).inserted else { return nil }
@@ -110,7 +117,7 @@ public final class GeneticsService {
     }
 
     public func customGenes() throws -> [CustomGeneEntry] {
-        try db.query("SELECT id, name, variant, genotype, entered_on, lab, note FROM lab_custom_genes ORDER BY name COLLATE NOCASE").compactMap { row in
+        try db.query("SELECT id, name, variant, genotype, entered_on, lab, note FROM lab_custom_genes WHERE profile_id = ? ORDER BY name COLLATE NOCASE", [.text(resolvedProfileID)]).compactMap { row in
             guard let day = ISODate(row.text("entered_on")) else { return nil }
             return CustomGeneEntry(
                 id: row.text("id"),
@@ -125,6 +132,8 @@ public final class GeneticsService {
     }
 
     public func upsertCustomGene(_ entry: CustomGeneEntry) throws {
+        try? LabProfileService(db).ensureDefaultProfile()
+        let pid = resolvedProfileID
         let id = entry.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let genotype = entry.genotype.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -132,21 +141,21 @@ public final class GeneticsService {
             throw ValidationError("Custom gene requires id, name, and genotype")
         }
         try db.execute("""
-            INSERT INTO lab_custom_genes (id, name, variant, genotype, entered_on, lab, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
+            INSERT INTO lab_custom_genes (profile_id, id, name, variant, genotype, entered_on, lab, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(profile_id, id) DO UPDATE SET
                 name = excluded.name,
                 variant = excluded.variant,
                 genotype = excluded.genotype,
                 entered_on = excluded.entered_on,
                 lab = excluded.lab,
                 note = excluded.note
-            """, [.text(id), .text(name), .optional(Self.clean(entry.variant)), .text(genotype),
+            """, [.text(pid), .text(id), .text(name), .optional(Self.clean(entry.variant)), .text(genotype),
                   .text(entry.enteredOn.string), .optional(Self.clean(entry.lab)), .optional(Self.clean(entry.note))])
     }
 
     public func deleteCustomGene(_ id: String) throws {
-        try db.execute("DELETE FROM lab_custom_genes WHERE id = ? COLLATE NOCASE", [.text(id)])
+        try db.execute("DELETE FROM lab_custom_genes WHERE profile_id = ? AND id = ? COLLATE NOCASE", [.text(resolvedProfileID), .text(id)])
     }
 
     private static func clean(_ text: String?) -> String? {

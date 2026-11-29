@@ -259,12 +259,13 @@ final class SchemaMigrationTests: DatabaseFileTestCase {
         try FileManager.default.copyItem(at: url, to: location.databaseURL)
 
         let db = try XCTUnwrap(try service.openLiveDatabase())
-        XCTAssertEqual(db.userVersion, 24)
+        XCTAssertEqual(db.userVersion, Schema.currentVersion)
         XCTAssertTrue(try columns(of: "set_logs", in: db).contains("logged_at_ts"))
         XCTAssertTrue(try columns(of: "checkins", in: db).contains("caffeine_before_noon"))
         XCTAssertTrue(try columns(of: "diet_day_ticks", in: db).contains("ate_at"))
         XCTAssertTrue(try columns(of: "lab_genotypes", in: db).contains("custom_genotype"))
-        XCTAssertEqual(try columns(of: "lab_marker_overrides", in: db), ["marker_id", "optimal_low", "optimal_high", "unit", "note"])
+        XCTAssertTrue(try columns(of: "lab_genotypes", in: db).contains("profile_id"))
+        XCTAssertEqual(try columns(of: "lab_marker_overrides", in: db), ["profile_id", "marker_id", "optimal_low", "optimal_high", "unit", "note"])
     }
 }
 

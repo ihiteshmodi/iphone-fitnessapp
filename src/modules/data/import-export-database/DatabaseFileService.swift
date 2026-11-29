@@ -588,6 +588,86 @@ public struct DatabaseFileService {
                     smart_window_minutes INTEGER NOT NULL DEFAULT 0 CHECK (smart_window_minutes BETWEEN 0 AND 60)
                 );
                 """)
+            // Version 25: multi-profile Bloodwork & Genetics ('hitesh' default profile owning all pre-existing draws, genotypes, custom genes & overrides).
+            try db.runScript("""
+                CREATE TABLE IF NOT EXISTS lab_profiles (
+                    id         TEXT PRIMARY KEY,
+                    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    sex        TEXT NOT NULL DEFAULT 'male' CHECK (sex IN ('male', 'female')),
+                    birth_date TEXT CHECK (birth_date IS NULL OR birth_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+                );
+                INSERT OR IGNORE INTO lab_profiles (id, name, sex, birth_date, is_default)
+                VALUES (
+                    'hitesh',
+                    'Hitesh',
+                    COALESCE((SELECT CASE WHEN value IN ('male', 'female') THEN value ELSE 'male' END FROM settings WHERE key = 'labs_sex'), 'male'),
+                    (SELECT value FROM settings WHERE key = 'labs_birth_date' AND value GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                    1
+                );
+                INSERT OR IGNORE INTO settings (key, value) VALUES ('labs_active_profile_id', 'hitesh');
+                """)
+            let drawColsV25 = Set(try db.query("PRAGMA table_info(lab_draws)").map { $0.text("name") })
+            if !drawColsV25.contains("profile_id") {
+                try db.execute("ALTER TABLE lab_draws ADD COLUMN profile_id TEXT NOT NULL DEFAULT 'hitesh'")
+            }
+            let genotypeColsV25 = Set(try db.query("PRAGMA table_info(lab_genotypes)").map { $0.text("name") })
+            if !genotypeColsV25.contains("profile_id") {
+                try db.runScript("""
+                    CREATE TABLE lab_genotypes_v25 (
+                        profile_id      TEXT NOT NULL DEFAULT 'hitesh' REFERENCES lab_profiles(id) ON DELETE CASCADE,
+                        gene_id         TEXT NOT NULL,
+                        genotype        TEXT NOT NULL,
+                        custom_genotype TEXT,
+                        entered_on      TEXT NOT NULL CHECK (entered_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                        lab             TEXT,
+                        note            TEXT,
+                        PRIMARY KEY (profile_id, gene_id)
+                    );
+                    INSERT INTO lab_genotypes_v25 (profile_id, gene_id, genotype, custom_genotype, entered_on, lab, note)
+                    SELECT 'hitesh', gene_id, genotype, custom_genotype, entered_on, lab, note FROM lab_genotypes;
+                    DROP TABLE lab_genotypes;
+                    ALTER TABLE lab_genotypes_v25 RENAME TO lab_genotypes;
+                    """)
+            }
+            let customGeneColsV25 = Set(try db.query("PRAGMA table_info(lab_custom_genes)").map { $0.text("name") })
+            if !customGeneColsV25.contains("profile_id") {
+                try db.runScript("""
+                    CREATE TABLE lab_custom_genes_v25 (
+                        profile_id TEXT NOT NULL DEFAULT 'hitesh' REFERENCES lab_profiles(id) ON DELETE CASCADE,
+                        id         TEXT NOT NULL,
+                        name       TEXT NOT NULL,
+                        variant    TEXT,
+                        genotype   TEXT NOT NULL,
+                        entered_on TEXT NOT NULL CHECK (entered_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                        lab        TEXT,
+                        note       TEXT,
+                        PRIMARY KEY (profile_id, id)
+                    );
+                    INSERT INTO lab_custom_genes_v25 (profile_id, id, name, variant, genotype, entered_on, lab, note)
+                    SELECT 'hitesh', id, name, variant, genotype, entered_on, lab, note FROM lab_custom_genes;
+                    DROP TABLE lab_custom_genes;
+                    ALTER TABLE lab_custom_genes_v25 RENAME TO lab_custom_genes;
+                    """)
+            }
+            let overrideColsV25 = Set(try db.query("PRAGMA table_info(lab_marker_overrides)").map { $0.text("name") })
+            if !overrideColsV25.contains("profile_id") {
+                try db.runScript("""
+                    CREATE TABLE lab_marker_overrides_v25 (
+                        profile_id   TEXT NOT NULL DEFAULT 'hitesh' REFERENCES lab_profiles(id) ON DELETE CASCADE,
+                        marker_id    TEXT NOT NULL,
+                        optimal_low  REAL,
+                        optimal_high REAL,
+                        unit         TEXT NOT NULL,
+                        note         TEXT,
+                        PRIMARY KEY (profile_id, marker_id)
+                    );
+                    INSERT INTO lab_marker_overrides_v25 (profile_id, marker_id, optimal_low, optimal_high, unit, note)
+                    SELECT 'hitesh', marker_id, optimal_low, optimal_high, unit, note FROM lab_marker_overrides;
+                    DROP TABLE lab_marker_overrides;
+                    ALTER TABLE lab_marker_overrides_v25 RENAME TO lab_marker_overrides;
+                    """)
+            }
             try db.execute("PRAGMA user_version = \(Schema.currentVersion)")
         }
     }

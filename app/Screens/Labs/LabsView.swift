@@ -17,24 +17,39 @@ final class LabsModel: ObservableObject {
     @Published private(set) var genotypes: [GenotypeEntry] = []
     @Published private(set) var coreSummary: CoreBloodworkSummary?
     @Published private(set) var preferences: LabPreferences?
+    @Published private(set) var profiles: [LabProfile] = []
+    @Published private(set) var activeProfile: LabProfile = LabProfile(id: LabProfileService.defaultProfileID, name: "Hitesh", isDefault: true)
     @Published var errorMessage: String?
 
     let services: Services
     let catalogue: LabCatalogue
     let draw: LabDrawService
+    let profileService: LabProfileService
 
     init(services: Services, catalogue: LabCatalogue) {
         self.services = services
         self.catalogue = catalogue
         draw = LabDrawService(services.db, catalogue: catalogue)
+        profileService = LabProfileService(services.db)
     }
 
     var today: ISODate { services.clock.today() }
     var sex: LabSex { preferences?.sex ?? .male }
     var showDrugNotes: Bool { preferences?.showDrugNotes ?? false }
 
+    func selectProfile(_ id: String) {
+        do {
+            try profileService.setActiveProfile(id)
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func load() {
         do {
+            profiles = (try? profileService.profiles()) ?? []
+            activeProfile = (try? profileService.activeProfile()) ?? activeProfile
             let prefs = try services.labSettings.load()
             preferences = prefs
             genotypes = (try? services.genetics?.entries()) ?? []
@@ -119,6 +134,7 @@ struct LabsView: View {
     @State private var editingContext = false
     @State private var showingGuide = false
     @State private var showingJsonInserter = false
+    @State private var managingProfiles = false
     @State private var exportURL: URL?
 
     init(services: Services, catalogue: LabCatalogue) {
@@ -128,6 +144,7 @@ struct LabsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                profileBar
                 if model.preferences?.isSexConfirmed == false { sexConfirmationCard }
                 ForEach(model.doctorItems) { doctorBanner($0) }
                 HowBloodworkWorksCard()
@@ -185,7 +202,69 @@ struct LabsView: View {
         .sheet(isPresented: $showingJsonInserter, onDismiss: model.load) {
             LabJsonInserterSheet(db: model.services.db, catalogue: model.catalogue, today: model.today)
         }
+        .sheet(isPresented: $managingProfiles, onDismiss: model.load) {
+            LabProfilesSheet(db: model.services.db)
+        }
         .errorAlert($model.errorMessage)
+    }
+
+    private var profileBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "person.2.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Theme.green)
+            Menu {
+                ForEach(model.profiles) { profile in
+                    Button {
+                        model.selectProfile(profile.id)
+                    } label: {
+                        HStack {
+                            Text("\(profile.name) (\(profile.sex == .female ? "Female" : "Male"))")
+                            if profile.id == model.activeProfile.id {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    managingProfiles = true
+                } label: {
+                    Label("Manage / Add Profiles…", systemImage: "person.badge.plus")
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(model.activeProfile.name)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Theme.text)
+                    Text("· \(model.activeProfile.sex == .female ? "Female" : "Male")")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(Theme.muted)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(Theme.green)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Theme.card2)
+                .clipShape(Capsule())
+            }
+            .accessibilityIdentifier("labs-profile-picker")
+
+            Spacer()
+
+            Button("+ Profile") {
+                managingProfiles = true
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundColor(Theme.green)
+            .accessibilityIdentifier("labs-manage-profiles-button")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.card)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private var sexConfirmationCard: some View {
@@ -823,6 +902,8 @@ struct LabsSettingsSheet: View {
     @State private var renamingLabNew = ""
     @State private var sharedFile: SharedLabJsonFile?
     @State private var importingJson = false
+    @State private var pendingImportData: Data?
+    @State private var availableProfiles: [LabProfile] = []
     @State private var importBanner: String?
     @State private var errorMessage: String?
 
@@ -926,6 +1007,21 @@ struct LabsSettingsSheet: View {
             .fileImporter(isPresented: $importingJson, allowedContentTypes: [.json]) { result in
                 handleJsonImport(result)
             }
+            .confirmationDialog(
+                "Which profile should receive this Lab / DNA JSON?",
+                isPresented: Binding(get: { pendingImportData != nil }, set: { if !$0 { pendingImportData = nil } }),
+                titleVisibility: .visible
+            ) {
+                ForEach(availableProfiles) { profile in
+                    Button("Import into \(profile.name)") {
+                        if let data = pendingImportData {
+                            completeJsonImport(data, into: profile)
+                        }
+                        pendingImportData = nil
+                    }
+                }
+                Button("Cancel", role: .cancel) { pendingImportData = nil }
+            }
             .alert("Rename saved lab", isPresented: Binding(get: { renamingLabOld != nil }, set: { if !$0 { renamingLabOld = nil } })) {
                 TextField("Lab name", text: $renamingLabNew)
                 Button("Cancel", role: .cancel) { renamingLabOld = nil }
@@ -958,6 +1054,7 @@ struct LabsSettingsSheet: View {
         reverseGeneticsEnabled = prefs.reverseGeneticsEnabled
         if let db, let catalogue {
             savedLabs = (try? LabDrawService(db, catalogue: catalogue).savedLabNames()) ?? []
+            availableProfiles = (try? LabProfileService(db).profiles()) ?? []
         }
     }
 
@@ -976,14 +1073,25 @@ struct LabsSettingsSheet: View {
     }
 
     private func handleJsonImport(_ result: Result<URL, Error>) {
-        guard let db, let catalogue else { return }
+        guard let db else { return }
         do {
             let url = try result.get()
             let accessed = url.startAccessingSecurityScopedResource()
             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
             let data = try Data(contentsOf: url)
-            let summary = try LabJsonTemplateService(db: db, catalogue: catalogue).importFilledJSON(data)
-            importBanner = "Imported \(summary.drawsCreated) new / \(summary.drawsUpdated) updated draws (\(summary.resultsImported) results, \(summary.genotypesImported) genotypes)."
+            availableProfiles = (try? LabProfileService(db).profiles()) ?? []
+            pendingImportData = data
+        } catch {
+            errorMessage = (error as? ValidationError)?.message ?? error.localizedDescription
+        }
+    }
+
+    private func completeJsonImport(_ data: Data, into profile: LabProfile) {
+        guard let db, let catalogue else { return }
+        do {
+            let summary = try LabJsonTemplateService(db: db, catalogue: catalogue)
+                .importFilledJSON(data, intoProfileID: profile.id)
+            importBanner = "Imported into \(profile.name): \(summary.drawsCreated) new / \(summary.drawsUpdated) updated draws (\(summary.resultsImported) results, \(summary.genotypesImported) genotypes)."
             savedLabs = (try? LabDrawService(db, catalogue: catalogue).savedLabNames()) ?? []
         } catch {
             errorMessage = (error as? ValidationError)?.message ?? error.localizedDescription
