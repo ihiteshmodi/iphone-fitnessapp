@@ -1314,7 +1314,7 @@ private struct UnifiedOvernightSignalsCard: View {
             return height * CGFloat(1.0 - min(1.0, max(0.0, norm)))
         }
 
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 7)
                 .fill(Theme.card2.opacity(0.45))
                 .frame(width: width, height: height)
