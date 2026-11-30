@@ -286,4 +286,71 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
         XCTAssertEqual(all[0].workSec, 30)
         XCTAssertEqual(all[0].rounds, 8)
     }
+
+    func testLiveWorkoutHeroPresentationAnd15sOrZoneShiftLockScreenNotification() throws {
+        let zones = WhoopTrainingZones(source: "manual", boundsBpm: [100, 120, 140, 160, 175], maxHrBpm: 190)
+
+        // Check dynamic color roles across all 6 zones (Z0..Z5)
+        XCTAssertEqual(LiveWorkoutHeroPresentation.zoneThemeRole(forZone: 0), .neutralGrey)
+        XCTAssertEqual(LiveWorkoutHeroPresentation.zoneThemeRole(forZone: 1), .blue)
+        XCTAssertEqual(LiveWorkoutHeroPresentation.zoneThemeRole(forZone: 2), .emeraldGreen)
+        XCTAssertEqual(LiveWorkoutHeroPresentation.zoneThemeRole(forZone: 3), .amber)
+        XCTAssertEqual(LiveWorkoutHeroPresentation.zoneThemeRole(forZone: 4), .orange)
+        XCTAssertEqual(LiveWorkoutHeroPresentation.zoneThemeRole(forZone: 5), .crimson)
+
+        let heroZ2 = LiveWorkoutHeroPresentation.build(
+            bpm: 128,
+            zones: zones,
+            elapsedSec: 1930, // 32:10
+            weeklyZone2DoneMin: 12,
+            weeklyZone2TargetMin: 150,
+            weeklyZone45DoneMin: 8,
+            weeklyZone45TargetMin: 50,
+            sessionZone2Sec: 720, // +12m in this live session -> 24m total
+            sessionZone45Sec: 120,
+            activeMode: .generalHealth
+        )
+        XCTAssertEqual(heroZ2.bpmText, "128")
+        XCTAssertEqual(heroZ2.zoneBannerText, "ZONE 2 · AEROBIC")
+        XCTAssertEqual(heroZ2.themeRole, .emeraldGreen)
+        XCTAssertEqual(heroZ2.elapsedText, "32:10")
+        XCTAssertEqual(heroZ2.targetProgressText, "Zone 2: 24 / 150 min · 126 min left")
+        XCTAssertEqual(heroZ2.lockScreenTitle, "🟢 128 BPM — ZONE 2 (AEROBIC)")
+        XCTAssertEqual(heroZ2.lockScreenSubtitle, "Target: 24/150m · Elapsed 32:10")
+
+        // Throttler: immediate on first sample, suppressed <15s in same zone, immediate on zone transition, refreshed at +15s
+        var throttler = LiveWorkoutLockScreenThrottler(refreshIntervalSec: 15)
+        let first = throttler.evaluate(tsSec: 1_000, zoneIndex: 2)
+        XCTAssertTrue(first.shouldPublish)
+        XCTAssertFalse(first.playAlertSound)
+
+        let sixSecSameZone = throttler.evaluate(tsSec: 1_006, zoneIndex: 2)
+        XCTAssertFalse(sixSecSameZone.shouldPublish)
+
+        let eightSecZoneShift = throttler.evaluate(tsSec: 1_008, zoneIndex: 4)
+        XCTAssertTrue(eightSecZoneShift.shouldPublish)
+        XCTAssertTrue(eightSecZoneShift.playAlertSound)
+
+        let heroZ4 = LiveWorkoutHeroPresentation.build(
+            bpm: 162,
+            zones: zones,
+            elapsedSec: 1938,
+            weeklyZone2DoneMin: 24,
+            weeklyZone2TargetMin: 150,
+            weeklyZone45DoneMin: 10,
+            weeklyZone45TargetMin: 50,
+            sessionZone2Sec: 720,
+            sessionZone45Sec: 128,
+            activeMode: .generalHealth
+        )
+        XCTAssertEqual(heroZ4.lockScreenTitle, "🟠 162 BPM — ZONE 4 (THRESHOLD)")
+        XCTAssertEqual(heroZ4.themeRole, .orange)
+
+        let fourteenSecAfterShift = throttler.evaluate(tsSec: 1_022, zoneIndex: 4)
+        XCTAssertFalse(fourteenSecAfterShift.shouldPublish)
+
+        let fifteenSecAfterShift = throttler.evaluate(tsSec: 1_023, zoneIndex: 4)
+        XCTAssertTrue(fifteenSecAfterShift.shouldPublish)
+        XCTAssertFalse(fifteenSecAfterShift.playAlertSound)
+    }
 }

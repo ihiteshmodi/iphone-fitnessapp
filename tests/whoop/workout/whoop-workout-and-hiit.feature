@@ -26,3 +26,10 @@ Feature: Live Workout Session, Set Timestamps, Dual-Mode HIIT Haptics, and AutoW
     When saved via AppDefaultsStore.saveLastUsedHiitSettings and reloaded, and an existing preset is edited via upsertHiitPreset
     Then lastUsedHiitSettings restores 10s/10s × 6 and 164/122 bpm, and the edited preset updates in place without deleting or duplicating rows
 
+  Scenario: Active workout Hero Card tints by HR Zone 0–5 and throttles Lock-Screen notification to Zone transitions and every 15 seconds
+    Given an active workout session with HR zones [100, 120, 140, 160, 175] and weekly Zone 2 progress of 24 / 150 min
+    When live HR reads 128 bpm at elapsed 32:10 (t=1000), holds 129 bpm at t=1006, shifts to 162 bpm (Zone 4) at t=1008, and holds 164 bpm until t=1023
+    Then at t=1000 the Hero Card shows emerald green Zone 2 ("ZONE 2 · AEROBIC"), "128" BPM, and Lock-Screen title "🟢 128 BPM — ZONE 2 (AEROBIC)" with subtitle "Target: 24/150m · Elapsed 32:10"
+    And the Lock-Screen notification is suppressed at t=1006, fires immediately on the Zone 4 transition at t=1008 ("🟠 162 BPM — ZONE 4 (THRESHOLD)"), and refreshes again 15 seconds later at t=1023
+
+

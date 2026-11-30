@@ -19,6 +19,25 @@ final class LiveWorkoutNotificationDispatcher: NSObject, UNUserNotificationCente
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
+    func updateLiveWorkoutCard(hero: LiveWorkoutHeroPresentation, playAlertSound: Bool = false) {
+        let content = UNMutableNotificationContent()
+        content.title = hero.lockScreenTitle
+        content.body = hero.lockScreenSubtitle
+        if playAlertSound {
+            content.sound = .default
+        }
+        if #available(iOS 15.0, *) {
+            content.interruptionLevel = .timeSensitive
+            content.relevanceScore = 1.0
+        }
+        let request = UNNotificationRequest(
+            identifier: Self.liveCardIdentifier,
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+    }
+
     func updateLiveWorkoutCard(bpm: Int?, zoneIndex: Int, elapsedSec: Int, sport: String, playAlertSound: Bool = false) {
         let content = UNMutableNotificationContent()
         let elapsedText = String(format: "%02d:%02d", max(0, elapsedSec) / 60, max(0, elapsedSec) % 60)

@@ -45,6 +45,178 @@ public struct WorkoutZoneNotificationEvent: Equatable, Sendable {
     public let body: String
 }
 
+public enum LiveWorkoutZoneThemeRole: String, Equatable, Sendable {
+    case neutralGrey
+    case blue
+    case emeraldGreen
+    case amber
+    case orange
+    case crimson
+}
+
+public struct LiveWorkoutLockScreenDecision: Equatable, Sendable {
+    public let shouldPublish: Bool
+    public let playAlertSound: Bool
+}
+
+/// Throttles Lock-Screen `UNUserNotificationCenter` updates strictly to Zone transitions + periodic 15-second refreshes.
+public struct LiveWorkoutLockScreenThrottler: Equatable, Sendable {
+    public let refreshIntervalSec: Int64
+    public private(set) var lastPublishedSec: Int64?
+    public private(set) var lastZoneIndex: Int?
+
+    public init(refreshIntervalSec: Int64 = 15) {
+        self.refreshIntervalSec = max(5, refreshIntervalSec)
+    }
+
+    public mutating func reset() {
+        lastPublishedSec = nil
+        lastZoneIndex = nil
+    }
+
+    public mutating func evaluate(tsSec: Int64, zoneIndex: Int) -> LiveWorkoutLockScreenDecision {
+        guard let prevSec = lastPublishedSec, let prevZone = lastZoneIndex else {
+            lastPublishedSec = tsSec
+            lastZoneIndex = zoneIndex
+            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: false)
+        }
+        if zoneIndex != prevZone {
+            lastPublishedSec = tsSec
+            lastZoneIndex = zoneIndex
+            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: true)
+        }
+        if (tsSec - prevSec) >= refreshIntervalSec {
+            lastPublishedSec = tsSec
+            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: false)
+        }
+        return LiveWorkoutLockScreenDecision(shouldPublish: false, playAlertSound: false)
+    }
+}
+
+public struct LiveWorkoutHeroPresentation: Equatable, Sendable {
+    public let bpm: Int?
+    public let bpmText: String
+    public let zoneIndex: Int
+    public let zoneName: String
+    public let zoneEmoji: String
+    public let zoneBannerText: String
+    public let zoneBpmRangeText: String
+    public let themeRole: LiveWorkoutZoneThemeRole
+    public let elapsedText: String
+    public let sessionZoneSummaryText: String
+    public let targetProgressText: String
+    public let targetProgressFraction: Double
+    public let lockScreenTitle: String
+    public let lockScreenSubtitle: String
+
+    public static func zoneThemeRole(forZone zone: Int) -> LiveWorkoutZoneThemeRole {
+        switch zone {
+        case 1: return .blue
+        case 2: return .emeraldGreen
+        case 3: return .amber
+        case 4: return .orange
+        case 5...: return .crimson
+        default: return .neutralGrey
+        }
+    }
+
+    public static func zoneDescriptor(forZone zone: Int) -> (emoji: String, upperName: String) {
+        switch zone {
+        case 1: return ("🔵", "WARM-UP")
+        case 2: return ("🟢", "AEROBIC")
+        case 3: return ("🟡", "TEMPO")
+        case 4: return ("🟠", "THRESHOLD")
+        case 5...: return ("🔴", "VO2 MAX")
+        default: return ("⚪️", "EASY")
+        }
+    }
+
+    public static func formatElapsed(_ sec: Int) -> String {
+        let clamped = max(0, sec)
+        let h = clamped / 3600
+        let m = (clamped % 3600) / 60
+        let s = clamped % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, s)
+        }
+        return String(format: "%02d:%02d", m, s)
+    }
+
+    public static func zoneBpmRange(forZone zone: Int, zones: WhoopTrainingZones) -> String {
+        guard zones.boundsBpm.count == 5 else { return "" }
+        switch zone {
+        case 0: return "<\(zones.boundsBpm[0]) BPM"
+        case 1: return "\(zones.boundsBpm[0])–\(zones.boundsBpm[1] - 1) BPM"
+        case 2: return "\(zones.boundsBpm[1])–\(zones.boundsBpm[2] - 1) BPM"
+        case 3: return "\(zones.boundsBpm[2])–\(zones.boundsBpm[3] - 1) BPM"
+        case 4: return "\(zones.boundsBpm[3])–\(zones.boundsBpm[4] - 1) BPM"
+        default: return "≥\(zones.boundsBpm[4]) BPM"
+        }
+    }
+
+    public static func build(
+        bpm: Int?,
+        zones: WhoopTrainingZones,
+        elapsedSec: Int,
+        weeklyZone2DoneMin: Int,
+        weeklyZone2TargetMin: Int = 150,
+        weeklyZone45DoneMin: Int,
+        weeklyZone45TargetMin: Int = 50,
+        sessionZone2Sec: Int = 0,
+        sessionZone45Sec: Int = 0,
+        activeMode: WhoopCoachingMode = .generalHealth
+    ) -> LiveWorkoutHeroPresentation {
+        let validBpm = (bpm ?? 0) > 0 ? bpm : nil
+        let zIdx = validBpm.map { WorkoutSessionService.zoneIndex(forBpm: $0, zones: zones) } ?? 0
+        let desc = zoneDescriptor(forZone: zIdx)
+        let role = zoneThemeRole(forZone: zIdx)
+        let elapsedText = formatElapsed(elapsedSec)
+
+        let focusHighIntensity = (activeMode == .maximizingVo2Max)
+        let doneMin = focusHighIntensity ? (weeklyZone45DoneMin + sessionZone45Sec / 60) : (weeklyZone2CompletedPlusSession(weekly: weeklyZone2DoneMin, sessionSec: sessionZone2Sec))
+        let targetMin = max(1, focusHighIntensity ? weeklyZone45TargetMin : weeklyZone2TargetMin)
+        let leftMin = max(0, targetMin - doneMin)
+        let targetLabelPrefix = focusHighIntensity ? "Zone 4–5" : "Zone 2"
+        let targetProgressText = "\(targetLabelPrefix): \(doneMin) / \(targetMin) min · \(leftMin) min left"
+        let targetFrac = min(1.0, max(0.03, Double(doneMin) / Double(targetMin)))
+
+        let sZ2Min = sessionZone2Sec / 60
+        let sZ45Min = sessionZone45Sec / 60
+        let sessionSummary = "This session: Z2 \(sZ2Min)m · Z4–5 \(sZ45Min)m"
+
+        let lockTitle: String
+        let lockSub: String
+        if let validBpm {
+            lockTitle = "\(desc.emoji) \(validBpm) BPM — ZONE \(zIdx) (\(desc.upperName))"
+            lockSub = "Target: \(doneMin)/\(targetMin)m · Elapsed \(elapsedText)"
+        } else {
+            lockTitle = "⚪️ LIVE WORKOUT — ZONE 0 (WAITING HR)"
+            lockSub = "Target: \(doneMin)/\(targetMin)m · Elapsed \(elapsedText)"
+        }
+
+        return LiveWorkoutHeroPresentation(
+            bpm: validBpm,
+            bpmText: validBpm.map(String.init) ?? "—",
+            zoneIndex: zIdx,
+            zoneName: desc.upperName,
+            zoneEmoji: desc.emoji,
+            zoneBannerText: "ZONE \(zIdx) · \(desc.upperName)",
+            zoneBpmRangeText: zoneBpmRange(forZone: zIdx, zones: zones),
+            themeRole: role,
+            elapsedText: elapsedText,
+            sessionZoneSummaryText: sessionSummary,
+            targetProgressText: targetProgressText,
+            targetProgressFraction: targetFrac,
+            lockScreenTitle: lockTitle,
+            lockScreenSubtitle: lockSub
+        )
+    }
+
+    private static func weeklyZone2CompletedPlusSession(weekly: Int, sessionSec: Int) -> Int {
+        weekly + (sessionSec / 60)
+    }
+}
+
 /// LiveContainer-safe local notification throttle (no ActivityKit / Live Activities entitlement required).
 public struct WorkoutZoneNotificationThrottle: Equatable, Sendable {
     public let minIntervalSec: Int64

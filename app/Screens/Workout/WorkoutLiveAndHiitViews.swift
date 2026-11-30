@@ -60,13 +60,14 @@ struct WorkoutWhoopLiveBar: View {
     @State private var completedToday: [WorkoutSessionRecord] = []
     @State private var weeklyZ2CompletedMin: Int = 0
     @State private var weeklyZ45CompletedMin: Int = 0
+    @State private var activeCoachingMode: WhoopCoachingMode = .generalHealth
     @State private var weeklyZoneHeaderTitle: String = "Mon–Sun HR Zone Targets"
     @State private var weeklyZoneWindowLabel: String = "This week"
     @State private var liveZ2Sec: Int = 0
     @State private var liveZ45Sec: Int = 0
     @State private var recentHrSpark: [Double] = []
     @State private var zones = WhoopTrainingZones(source: "tanaka", boundsBpm: [100, 120, 140, 160, 175], maxHrBpm: 190)
-    @State private var zoneThrottle = WorkoutZoneNotificationThrottle(minIntervalSec: 30)
+    @State private var lockScreenThrottler = LiveWorkoutLockScreenThrottler(refreshIntervalSec: 15)
     @State private var pendingProposals: [WhoopActivityProposal] = []
     @State private var showingHiit = false
     @State private var hiitEngine: DualModeHiitEngine?
@@ -100,35 +101,24 @@ struct WorkoutWhoopLiveBar: View {
             if let active = activeSession {
                 elapsedTick += 1
                 let bpm = whoop.liveHrBpm
-                var playSound = false
                 if let bpm, bpm > 0 {
                     recentHrSpark.append(Double(bpm))
-                    if recentHrSpark.count > 20 { recentHrSpark.removeFirst() }
+                    if recentHrSpark.count > 24 { recentHrSpark.removeFirst() }
                     let z = WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones)
                     if z == 2 { liveZ2Sec += 1 }
                     if z >= 4 { liveZ45Sec += 1 }
-                    if zoneThrottle.onBpmSample(tsSec: nowSec, bpm: bpm, zones: zones) != nil {
-                        playSound = true
-                    }
+                }
+                let hero = currentHeroPresentation(active: active, bpm: bpm, nowSec: nowSec)
+                let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex)
+                if decision.shouldPublish {
                     LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
-                        bpm: bpm,
-                        zoneIndex: z,
-                        elapsedSec: max(0, Int(nowSec - active.startTs)),
-                        sport: active.sport,
-                        playAlertSound: playSound
-                    )
-                } else {
-                    LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
-                        bpm: nil,
-                        zoneIndex: 0,
-                        elapsedSec: max(0, Int(nowSec - active.startTs)),
-                        sport: active.sport,
-                        playAlertSound: false
+                        hero: hero,
+                        playAlertSound: decision.playAlertSound
                     )
                 }
             } else if let bpm = whoop.liveHrBpm, bpm > 0 {
                 recentHrSpark.append(Double(bpm))
-                if recentHrSpark.count > 20 { recentHrSpark.removeFirst() }
+                if recentHrSpark.count > 24 { recentHrSpark.removeFirst() }
             }
         }
         .sheet(isPresented: $showingHiit) {
@@ -148,32 +138,113 @@ struct WorkoutWhoopLiveBar: View {
         }
     }
 
+    private func zoneAccentColor(_ role: LiveWorkoutZoneThemeRole) -> Color {
+        switch role {
+        case .neutralGrey: return Theme.muted
+        case .blue: return Color(hex: 0x4DA3FF)
+        case .emeraldGreen: return Theme.green
+        case .amber: return Theme.amber
+        case .orange: return Color(hex: 0xFF8A3D)
+        case .crimson: return Theme.red
+        }
+    }
+
+    private func currentHeroPresentation(active: WorkoutSessionRecord, bpm: Int?, nowSec: Int64) -> LiveWorkoutHeroPresentation {
+        LiveWorkoutHeroPresentation.build(
+            bpm: bpm,
+            zones: zones,
+            elapsedSec: max(0, Int(nowSec - active.startTs)),
+            weeklyZone2DoneMin: weeklyZ2CompletedMin,
+            weeklyZone2TargetMin: 150,
+            weeklyZone45DoneMin: weeklyZ45CompletedMin,
+            weeklyZone45TargetMin: 50,
+            sessionZone2Sec: liveZ2Sec,
+            sessionZone45Sec: liveZ45Sec,
+            activeMode: activeCoachingMode
+        )
+    }
+
     @ViewBuilder
     private var liveStrip: some View {
         if let active = activeSession {
-            let nowSec = Int64(Date().timeIntervalSince1970)
-            let elapsed = max(0, Int(nowSec - active.startTs)) + (elapsedTick * 0)
-            let bpm = whoop.liveHrBpm ?? Int(recentHrSpark.last ?? 0)
-            let zIdx = bpm > 0 ? WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones) : 0
-            let zProg = bpm > 0 ? min(1.0, max(0.1, Double(bpm) / Double(max(150, zones.maxHrBpm)))) : 0.15
+            let nowSec = Int64(Date().timeIntervalSince1970) + Int64(elapsedTick * 0)
+            let resolvedBpm = whoop.liveHrBpm ?? (recentHrSpark.last.map { Int($0.rounded()) })
+            let hero = currentHeroPresentation(active: active, bpm: resolvedBpm, nowSec: nowSec)
+            let accent = zoneAccentColor(hero.themeRole)
 
-            HStack(spacing: 12) {
-                RingView(
-                    progress: zProg,
-                    size: 54,
-                    lineWidth: 5,
-                    label: bpm > 0 ? "\(bpm)" : "ON",
-                    subLabel: bpm > 0 ? "Z\(zIdx)" : "0x03",
-                    color: zIdx >= 4 ? Theme.gold : Theme.green
-                )
-
-                VStack(alignment: .leading, spacing: 4) {
-                    SectionLabel("Live 0x03 · \(formatElapsed(elapsed))\(hiitSummaryBadge.map { " · \($0)" } ?? "")")
-                    SparklineView(values: recentHrSpark.count >= 2 ? recentHrSpark : [118, 124, 130, 128], width: 115, height: 18)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("● \(hero.zoneBannerText)")
+                        .font(.system(size: 12.5, weight: .heavy))
+                        .tracking(0.5)
+                        .foregroundColor(accent)
+                        .accessibilityIdentifier("workout-hero-zone-banner")
+                    if !hero.zoneBpmRangeText.isEmpty {
+                        Text(hero.zoneBpmRangeText)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Theme.muted)
+                    }
+                    Spacer(minLength: 4)
+                    Text("⏱ \(hero.elapsedText)")
+                        .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(Theme.text)
+                        .accessibilityIdentifier("workout-hero-elapsed")
                 }
-                Spacer(minLength: 4)
 
-                VStack(spacing: 5) {
+                HStack(alignment: .lastTextBaseline, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(hero.bpmText)
+                            .font(.system(size: 42, weight: .black, design: .rounded))
+                            .foregroundColor(Theme.text)
+                            .minimumScaleFactor(0.75)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("workout-hero-bpm")
+                        Text("BPM")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(accent)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    VStack(alignment: .trailing, spacing: 4) {
+                        if let badge = hiitSummaryBadge {
+                            Pill(text: badge, tone: .amber)
+                        }
+                        SparklineView(
+                            values: recentHrSpark.count >= 2 ? recentHrSpark : [118, 124, 130, 128],
+                            width: 128,
+                            height: 26
+                        )
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(hero.targetProgressText)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Theme.text)
+                            .accessibilityIdentifier("workout-hero-target-progress")
+                        Spacer(minLength: 4)
+                        Text(hero.sessionZoneSummaryText)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(Theme.muted)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.line.opacity(0.9))
+                            Capsule()
+                                .fill(accent)
+                                .frame(width: max(8, geo.size.width * CGFloat(hero.targetProgressFraction)))
+                        }
+                    }
+                    .frame(height: 8)
+                }
+
+                HStack(spacing: 8) {
+                    Text(active.sport)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Theme.muted)
+                    Spacer(minLength: 4)
                     Button("HIIT") { showingHiit = true }
                         .buttonStyle(CompactButtonStyle(ghost: true))
                         .accessibilityIdentifier("workout-open-hiit-button")
@@ -182,7 +253,17 @@ struct WorkoutWhoopLiveBar: View {
                         .accessibilityIdentifier("workout-finish-session-button")
                 }
             }
-            .card(padding: 12, highlighted: true)
+            .padding(15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(
+                    colors: [accent.opacity(0.24), Theme.card],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(accent.opacity(0.65), lineWidth: 1.5))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("workout-live-session-bar")
         } else {
@@ -325,15 +406,14 @@ struct WorkoutWhoopLiveBar: View {
         whoop.onLiveHeartRateSample = { bpm, tsSec in
             tickHiitEngineIfActive(nowSec: tsSec, latestBpm: bpm)
             guard let active = activeSession else { return }
-            let z = WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones)
-            let changed = zoneThrottle.onBpmSample(tsSec: tsSec, bpm: bpm, zones: zones) != nil
-            LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
-                bpm: bpm,
-                zoneIndex: z,
-                elapsedSec: max(0, Int(tsSec - active.startTs)),
-                sport: active.sport,
-                playAlertSound: changed
-            )
+            let hero = currentHeroPresentation(active: active, bpm: bpm, nowSec: tsSec)
+            let decision = lockScreenThrottler.evaluate(tsSec: tsSec, zoneIndex: hero.zoneIndex)
+            if decision.shouldPublish {
+                LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
+                    hero: hero,
+                    playAlertSound: decision.playAlertSound
+                )
+            }
         }
     }
 
@@ -390,6 +470,7 @@ struct WorkoutWhoopLiveBar: View {
             pendingProposals = snap.pendingWorkoutProposals
             weeklyZ2CompletedMin = snap.coaching.weeklyZone2Minutes
             weeklyZ45CompletedMin = snap.coaching.weeklyZone4And5Minutes
+            activeCoachingMode = snap.coaching.evaluation.activeMode
             weeklyZoneHeaderTitle = snap.coaching.weeklyZoneHeaderTitle
             weeklyZoneWindowLabel = snap.coaching.weeklyZoneWindowLabel
         }
@@ -404,6 +485,7 @@ struct WorkoutWhoopLiveBar: View {
             pendingProposals = snap.pendingWorkoutProposals
             weeklyZ2CompletedMin = snap.coaching.weeklyZone2Minutes
             weeklyZ45CompletedMin = snap.coaching.weeklyZone4And5Minutes
+            activeCoachingMode = snap.coaching.evaluation.activeMode
             weeklyZoneHeaderTitle = snap.coaching.weeklyZoneHeaderTitle
             weeklyZoneWindowLabel = snap.coaching.weeklyZoneWindowLabel
         }
@@ -413,6 +495,7 @@ struct WorkoutWhoopLiveBar: View {
         let nowSec = Int64(Date().timeIntervalSince1970)
         liveZ2Sec = 0
         liveZ45Sec = 0
+        lockScreenThrottler.reset()
         LiveWorkoutNotificationDispatcher.shared.requestAuthorizationIfNeeded()
         attachBackgroundLiveHrHook()
         if let res = try? services.workoutSessions.startSession(
@@ -421,11 +504,13 @@ struct WorkoutWhoopLiveBar: View {
             _ = whoop.sendRawCommandFrame(res.toggleHrFrame)
             whoop.toggleLiveHeartRate(true)
             activeSession = res.session
-            let curBpm = whoop.liveHrBpm
-            let z = curBpm.map { WorkoutSessionService.zoneIndex(forBpm: $0, zones: zones) } ?? 0
-            LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
-                bpm: curBpm, zoneIndex: z, elapsedSec: 0, sport: res.session.sport, playAlertSound: false
-            )
+            let hero = currentHeroPresentation(active: res.session, bpm: whoop.liveHrBpm, nowSec: nowSec)
+            let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex)
+            if decision.shouldPublish {
+                LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
+                    hero: hero, playAlertSound: false
+                )
+            }
         }
     }
 
