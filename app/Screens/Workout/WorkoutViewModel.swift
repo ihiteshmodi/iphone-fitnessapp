@@ -7,7 +7,7 @@ final class WorkoutViewModel: ObservableObject {
     @Published private(set) var days: [PlanDay] = []
     @Published private(set) var selectedDayId: Int?
     @Published private(set) var workout: Workout?
-    @Published private(set) var calisthenicsCards: [CalisthenicsWorkoutCard] = []
+    @Published private(set) var unifiedItems: [WorkoutUnifiedDayItem] = []
     @Published private(set) var exerciseHrById: [Int: ExerciseHeartRateSummary] = [:]
     @Published var errorMessage: String?
     /// Kept only while the app is open: a fresh launch always starts on All.
@@ -25,11 +25,17 @@ final class WorkoutViewModel: ObservableObject {
             days = try services.workout.days()
             let resolved = days.first(where: { $0.id == preferredDayId }) ?? days.first
             selectedDayId = resolved?.id
-            workout = try resolved.map { try services.workout.workout(dayId: $0.id) }
-            if let resolved {
-                calisthenicsCards = (try? services.calisthenics.activeSlotCards(for: resolved, allDays: days, on: today)) ?? []
+            let builtWorkout = try resolved.map { try services.workout.workout(dayId: $0.id) }
+            workout = builtWorkout
+            if let resolved, let builtWorkout {
+                unifiedItems = (try? services.calisthenics.unifiedDayItems(
+                    day: resolved,
+                    allDays: days,
+                    exercises: builtWorkout.exercises,
+                    on: today
+                )) ?? builtWorkout.exercises.map { .weightlifting($0) }
             } else {
-                calisthenicsCards = []
+                unifiedItems = []
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -94,12 +100,12 @@ final class WorkoutViewModel: ObservableObject {
 
     var exercises: [WorkoutExercise] { workout?.exercises ?? [] }
     var visibleExercises: [WorkoutExercise] { workout?.exercises(filter) ?? [] }
-    var visibleCalisthenicsCards: [CalisthenicsWorkoutCard] {
-        filter == .remaining ? calisthenicsCards.filter { !$0.isDoneToday } : calisthenicsCards
+    var visibleUnifiedItems: [WorkoutUnifiedDayItem] {
+        filter == .remaining ? unifiedItems.filter { !$0.isDone } : unifiedItems
     }
-    var totalWorkoutItemsCount: Int { exercises.count + calisthenicsCards.count }
+    var totalWorkoutItemsCount: Int { unifiedItems.count }
     var remainingCount: Int {
-        (workout?.remainingCount ?? 0) + calisthenicsCards.filter { !$0.isDoneToday }.count
+        unifiedItems.filter { !$0.isDone }.count
     }
     var isAllDone: Bool {
         totalWorkoutItemsCount > 0 && remainingCount == 0

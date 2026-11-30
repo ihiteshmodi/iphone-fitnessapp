@@ -1,12 +1,17 @@
 import FitnessCore
 import Foundation
 
-/// A planned exercise as the editor shows it: stored sets and rep range, never the deload-scaled targets.
+/// A planned workout item in Edit Plan: either a stored weightlifting plan_entry or an interleaved calisthenics skill node, freely reorderable in one list.
 struct PlanEntry: Identifiable, Equatable {
+    let itemKey: String
     let id: Int
     let dayId: Int
     let name: String
     var scheme: PlanRepScheme
+    var calisthenicsNodeId: String? = nil
+    var calisthenicsSubtitle: String? = nil
+
+    var isCalisthenics: Bool { calisthenicsNodeId != nil }
 }
 
 /// Loads the plan and applies edits. Views only call these methods.
@@ -43,7 +48,7 @@ final class PlanViewModel: ObservableObject {
             expanded.formIntersection(Set(days.map(\.id)))
             var loaded: [Int: [PlanEntry]] = [:]
             for day in days where expanded.contains(day.id) {
-                loaded[day.id] = try Self.entries(of: day, services: services)
+                loaded[day.id] = try Self.entries(of: day, allDays: days, services: services)
             }
             entries = loaded
             coverage = try services.muscleCoverage.evaluatePlan()
@@ -52,11 +57,36 @@ final class PlanViewModel: ObservableObject {
         }
     }
 
-    /// The plan screen always shows the stored values, even while deload is on.
-    private static func entries(of day: PlanDay, services: Services) throws -> [PlanEntry] {
-        try services.workout.workout(dayId: day.id).exercises.map { exercise in
-            PlanEntry(id: exercise.planEntryId, dayId: day.id, name: exercise.name,
-                      scheme: PlanRepScheme(sets: exercise.sets, warmupSets: exercise.warmupSets, minReps: exercise.plannedMinReps, maxReps: exercise.plannedMaxReps))
+    /// Unified list of weightlifting exercises and active calisthenics skills in their stored mixed order.
+    private static func entries(of day: PlanDay, allDays: [PlanDay], services: Services) throws -> [PlanEntry] {
+        let workout = try services.workout.workout(dayId: day.id)
+        let unified = try services.calisthenics.unifiedDayItems(
+            day: day,
+            allDays: allDays,
+            exercises: workout.exercises,
+            on: services.clock.today()
+        )
+        return unified.enumerated().map { idx, item in
+            switch item {
+            case .weightlifting(let exercise):
+                return PlanEntry(
+                    itemKey: item.itemKey,
+                    id: exercise.planEntryId,
+                    dayId: day.id,
+                    name: exercise.name,
+                    scheme: PlanRepScheme(sets: exercise.sets, warmupSets: exercise.warmupSets, minReps: exercise.plannedMinReps, maxReps: exercise.plannedMaxReps)
+                )
+            case .calisthenics(let card):
+                return PlanEntry(
+                    itemKey: item.itemKey,
+                    id: -(idx + 10_000),
+                    dayId: day.id,
+                    name: card.activeSubStep.name,
+                    scheme: PlanRepScheme(sets: card.activeSubStep.gateSpec.requiredSets, warmupSets: 0, minReps: card.activeSubStep.gateSpec.targetValue, maxReps: card.activeSubStep.gateSpec.targetValue),
+                    calisthenicsNodeId: card.nodeId,
+                    calisthenicsSubtitle: "\(card.nodeName) · Rx \(card.activeSubStep.prescription) · Gate \(card.activeSubStep.gate)"
+                )
+            }
         }
     }
 
@@ -133,15 +163,17 @@ final class PlanViewModel: ObservableObject {
         perform { try $0.planEditor.removeEntry(entryId: entry.id) }
     }
 
-    /// `source` and `destination` come from SwiftUI's onMove: destination is an index in the list before the move.
+    /// `source` and `destination` come from SwiftUI's onMove: supports reordering both weightlifting and calisthenics items into any mixed order.
     func moveEntries(in day: PlanDay, from source: IndexSet, to destination: Int) {
         guard var list = entries[day.id], let from = source.first, from < list.count else { return }
-        let entry = list[from]
         let finalIndex = destination > from ? destination - 1 : destination
         guard finalIndex != from else { return }
         list.move(fromOffsets: source, toOffset: destination)
         entries[day.id] = list
-        perform { try $0.planEditor.moveEntry(entryId: entry.id, toPosition: finalIndex + 1) }
+        let orderedKeys = list.map(\.itemKey)
+        perform { services in
+            try services.calisthenics.saveUnifiedDayOrder(dayId: day.id, orderedItemKeys: orderedKeys)
+        }
     }
 
     private func perform(_ work: (Services) throws -> Void) {

@@ -525,6 +525,13 @@ CREATE TABLE IF NOT EXISTS calisthenics_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_calisthenics_logs_node_date ON calisthenics_logs (node_id, performed_on);
 
+CREATE TABLE IF NOT EXISTS calisthenics_day_order (
+    day_id   INTEGER NOT NULL REFERENCES plan_days(id) ON DELETE CASCADE,
+    item_key TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (day_id, item_key)
+);
+
 -- Each setting is one independent knob. history_start_date affects every screen that looks at progress;
 -- the deload_* settings only affect the workout targets.
 INSERT INTO settings (key, value) VALUES

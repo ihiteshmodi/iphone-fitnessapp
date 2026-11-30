@@ -724,6 +724,12 @@ public struct DatabaseFileService {
                     notes            TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_calisthenics_logs_node_date ON calisthenics_logs (node_id, performed_on);
+                CREATE TABLE IF NOT EXISTS calisthenics_day_order (
+                    day_id   INTEGER NOT NULL REFERENCES plan_days(id) ON DELETE CASCADE,
+                    item_key TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    PRIMARY KEY (day_id, item_key)
+                );
                 """)
             try db.execute("PRAGMA user_version = \(Schema.currentVersion)")
         }

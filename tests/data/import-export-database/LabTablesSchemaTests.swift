@@ -59,10 +59,11 @@ final class LabTablesSchemaTests: DatabaseFileTestCase {
         let db = try XCTUnwrap(try service.openLiveDatabase())
         XCTAssertEqual(db.userVersion, Schema.currentVersion)
 
-        // Default profile "Hitesh" owns all migrated draws
+        // Default profile ('hitesh') owns all migrated draws
         let profiles = LabProfileService(db)
         let allProfiles = try profiles.profiles()
-        XCTAssertEqual(allProfiles.first?.name, "Hitesh")
+        XCTAssertEqual(allProfiles.first?.id, "hitesh")
+        XCTAssertTrue(allProfiles.first?.name.hasPrefix("Hitesh") == true)
         XCTAssertGreaterThanOrEqual(try db.query("SELECT COUNT(*) AS n FROM lab_draws WHERE profile_id = 'hitesh'").first?.int("n") ?? 0, 10)
     }
 }

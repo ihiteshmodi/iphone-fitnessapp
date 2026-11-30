@@ -26,29 +26,25 @@ struct WorkoutDayScreen: View {
                     if vm.workout != nil {
                         WorkoutHeroCard(vm: vm)
                         WorkoutWhoopLiveBar(today: vm.today)
-                        if vm.exercises.isEmpty && vm.calisthenicsCards.isEmpty {
+                        if vm.unifiedItems.isEmpty {
                             emptyState
                         } else {
                             WorkoutFilterToggle(filter: $vm.filter, total: vm.totalWorkoutItemsCount, remaining: vm.remainingCount)
                             if vm.filter == .remaining && vm.isAllDone { allDoneState }
-                            ForEach(vm.visibleExercises) { exercise in
-                                if let dayId = vm.selectedDayId {
-                                    NavigationLink(value: WorkoutExerciseRoute(exerciseId: exercise.exerciseId, dayId: dayId)) {
-                                        WorkoutExerciseCard(vm: vm, exercise: exercise)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityElement(children: .combine)
-                                    .accessibilityIdentifier("exercise-card-\(exercise.name)")
-                                }
-                            }
-                            if !vm.visibleCalisthenicsCards.isEmpty {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    SectionLabel("Calisthenics Skill Progression")
-                                        .padding(.top, 4)
-                                    ForEach(vm.visibleCalisthenicsCards) { card in
-                                        CalisthenicsSlotCardView(card: card) {
-                                            loggingCalisthenicsNodeId = card.nodeId
+                            ForEach(vm.visibleUnifiedItems) { item in
+                                switch item {
+                                case .weightlifting(let exercise):
+                                    if let dayId = vm.selectedDayId {
+                                        NavigationLink(value: WorkoutExerciseRoute(exerciseId: exercise.exerciseId, dayId: dayId)) {
+                                            WorkoutExerciseCard(vm: vm, exercise: exercise)
                                         }
+                                        .buttonStyle(.plain)
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityIdentifier("exercise-card-\(exercise.name)")
+                                    }
+                                case .calisthenics(let card):
+                                    CalisthenicsSlotCardView(card: card) {
+                                        loggingCalisthenicsNodeId = card.nodeId
                                     }
                                 }
                             }

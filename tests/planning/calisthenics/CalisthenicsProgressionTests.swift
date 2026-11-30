@@ -147,4 +147,52 @@ final class CalisthenicsProgressionTests: XCTestCase {
         XCTAssertEqual(reimported.nodesUpserted, 13)
         XCTAssertEqual(try svc.node(id: "pl_01_full_planche")?.activeStep, 2)
     }
+
+    func testUnifiedDayItemsInterleavesBridgeSkillsAfterLegsBeforeUpperBodyAndSupportsArbitraryReordering() throws {
+        let db = try Database.inMemory()
+        let svc = CalisthenicsProgressionService(db)
+        _ = try svc.importJSON(try loadSeedJSON(), preserveProgress: true)
+
+        let exRepo = ExerciseRepository(db)
+        let squat = try exRepo.add(name: "Belt Squats", muscle: "Quads", instructions: nil)
+        let legExt = try exRepo.add(name: "Leg Extension (Machine)", muscle: "Quads", instructions: nil)
+        let incline = try exRepo.add(name: "Dumbbell Incline Press", muscle: "Chest", instructions: nil)
+        let pulldown = try exRepo.add(name: "Close Grip Lat Pulldown", muscle: "Back", instructions: nil)
+
+        try db.execute("INSERT INTO plan_days (id, position, weekday, title) VALUES (1, 1, 1, 'Mon')")
+        let editor = PlanEditor(db)
+        _ = try editor.addExercise(dayId: 1, exerciseId: squat.id, sets: 3, minReps: 8, maxReps: 10)
+        _ = try editor.addExercise(dayId: 1, exerciseId: legExt.id, sets: 3, minReps: 10, maxReps: 12)
+        _ = try editor.addExercise(dayId: 1, exerciseId: incline.id, sets: 3, minReps: 8, maxReps: 10)
+        _ = try editor.addExercise(dayId: 1, exerciseId: pulldown.id, sets: 3, minReps: 8, maxReps: 10)
+
+        let today = ISODate("2026-11-30")!
+        let workoutSvc = WorkoutService(db, clock: FixedClock(today))
+        let days = try workoutSvc.days()
+        let workout = try workoutSvc.workout(dayId: 1)
+
+        // Default interleaved order: Legs (Belt Squats, Leg Extension) -> Bridge Calisthenics (pb_01, ip_02) -> Upper Body (Incline, Pulldown) -> Post Calisthenics (ip_01, pl_01)
+        let initialItems = try svc.unifiedDayItems(day: days[0], allDays: days, exercises: workout.exercises, on: today)
+        let initialKeys = initialItems.map(\.itemKey)
+        let legExtIdx = try XCTUnwrap(initialKeys.firstIndex { $0.hasPrefix("lift:") && initialItems[initialKeys.firstIndex(of: $0)!].displayTitle == "Leg Extension (Machine)" })
+        let bridgePullIdx = try XCTUnwrap(initialKeys.firstIndex(of: "cali:pb_01_submax_pullups"))
+        let bridgePikeIdx = try XCTUnwrap(initialKeys.firstIndex(of: "cali:ip_02_overhead_hspu"))
+        let inclineIdx = try XCTUnwrap(initialKeys.firstIndex { $0.hasPrefix("lift:") && initialItems[initialKeys.firstIndex(of: $0)!].displayTitle == "Dumbbell Incline Press" })
+        let postPlancheIdx = try XCTUnwrap(initialKeys.firstIndex(of: "cali:pl_01_full_planche"))
+
+        XCTAssertLessThan(legExtIdx, bridgePullIdx)
+        XCTAssertLessThan(bridgePullIdx, inclineIdx)
+        XCTAssertLessThan(bridgePikeIdx, inclineIdx)
+        XCTAssertGreaterThan(postPlancheIdx, inclineIdx)
+
+        // Now reorder Full Planche right to position 0 (very top of the workout) and verify custom mixed order persists!
+        var reordered = initialKeys
+        reordered.removeAll { $0 == "cali:pl_01_full_planche" }
+        reordered.insert("cali:pl_01_full_planche", at: 0)
+        try svc.saveUnifiedDayOrder(dayId: 1, orderedItemKeys: reordered)
+
+        let afterMove = try svc.unifiedDayItems(day: days[0], allDays: days, exercises: workout.exercises, on: today)
+        XCTAssertEqual(afterMove.first?.itemKey, "cali:pl_01_full_planche")
+        XCTAssertEqual(afterMove.map(\.itemKey), reordered)
+    }
 }

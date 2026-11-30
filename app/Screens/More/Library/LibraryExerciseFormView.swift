@@ -1,3 +1,4 @@
+import FitnessCore
 import SwiftUI
 
 /// New / edit exercise form (mockup 8). Presented as a sheet by the Library and the Add exercise sheet.

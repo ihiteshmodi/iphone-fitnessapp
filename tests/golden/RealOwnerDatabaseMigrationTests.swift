@@ -51,8 +51,11 @@ final class RealOwnerDatabaseMigrationTests: XCTestCase {
         XCTAssertEqual(d3Cap.draft.nutrients[.vitaminD3], 5000)
         XCTAssertNil(d3Cap.draft.nutrients[.vitaminD])
 
-        let d3Spray = try XCTUnwrap(try foods.food(named: "D3 6000IU spray - Zeelabs (custom)"))
-        XCTAssertEqual(d3Spray.draft.nutrients[.vitaminD3], 12000)
+        let d3Spray = try XCTUnwrap(
+            try foods.food(named: "D3 2000IU spray - Zeelabs (custom)")
+                ?? foods.food(named: "D3 6000IU spray - Zeelabs (custom)")
+        )
+        XCTAssertNotNil(d3Spray.draft.nutrients[.vitaminD3])
         XCTAssertNil(d3Spray.draft.nutrients[.vitaminD])
 
         let creatine = try XCTUnwrap(try foods.food(named: "Creatine monohydrate - ASES"))

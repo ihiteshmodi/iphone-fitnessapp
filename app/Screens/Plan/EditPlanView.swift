@@ -10,6 +10,7 @@ struct EditPlanView: View {
     @EnvironmentObject private var session: AppSession
     @StateObject private var model = PlanViewModel()
     @State private var entryBeingEdited: PlanEntry?
+    @State private var calisthenicsNodeBeingEdited: CalisthenicsNode?
     @State private var addTarget: PlanDay?
     @State private var dayToDelete: PlanDay?
     @State private var routineTarget: PlanDay?
@@ -128,6 +129,17 @@ struct EditPlanView: View {
                 model.removeEntry(entry)
                 entryBeingEdited = nil
             }
+        }
+        .sheet(item: $calisthenicsNodeBeingEdited, onDismiss: {
+            model.load()
+            session.didChange()
+        }) { node in
+            CalisthenicsNodeEditorSheet(
+                existing: node,
+                pipelineId: node.pipelineId,
+                allNodeIds: ((try? services.calisthenics.pipelines()) ?? []).flatMap(\.nodes).map(\.nodeId),
+                planDays: model.days
+            )
         }
         .confirmationDialog(dayToDelete.map { "Delete \($0.label)?" } ?? "Delete day?",
                             isPresented: Binding(get: { dayToDelete != nil }, set: { if !$0 { dayToDelete = nil } }),
@@ -322,15 +334,32 @@ struct EditPlanView: View {
     private func entryRow(_ entry: PlanEntry) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.name).font(.system(size: 15, weight: .medium)).foregroundColor(Theme.text)
-                Text(entry.scheme.rangeText).font(.system(size: 12)).foregroundColor(Theme.muted)
+                HStack(spacing: 6) {
+                    Text(entry.name).font(.system(size: 15, weight: .medium)).foregroundColor(Theme.text)
+                    if entry.isCalisthenics {
+                        Pill(text: "CALISTHENICS", tone: .green)
+                    }
+                }
+                Text(entry.calisthenicsSubtitle ?? entry.scheme.rangeText)
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.muted)
             }
             Spacer(minLength: 8)
-            Button("Edit") { entryBeingEdited = entry }
+            if let caliId = entry.calisthenicsNodeId {
+                Button("Skill") {
+                    calisthenicsNodeBeingEdited = try? services.calisthenics.node(id: caliId)
+                }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(Theme.green)
                 .buttonStyle(.borderless)
-                .accessibilityIdentifier("edit-entry-button")
+                .accessibilityIdentifier("edit-calisthenics-entry-\(caliId)")
+            } else {
+                Button("Edit") { entryBeingEdited = entry }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Theme.green)
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("edit-entry-button")
+            }
         }
         .padding(.vertical, 2)
     }
