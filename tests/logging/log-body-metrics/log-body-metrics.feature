@@ -21,3 +21,10 @@ Feature: Log body weight and body measurements
       | kind        | value | message                          |
       | body weight | 0     | Body weight must be above 0      |
       | measurement | -1    | Measurement must be above 0      |
+
+  Scenario: Body Weight 14-Day chart builds clean Start/End date labels and padded kg Y-axis ticks
+    Given weigh-ins on 2026-10-30 at 75.8 kg and 2026-11-12 at 74.6 kg
+    When the 14-day body weight chart scale is computed
+    Then the X-axis start and end labels read "30 Oct" and "12 Nov"
+    And the Y-axis produces 3 ascending "kg" tick labels spanning the weight range without clipping or flat-line collapse
+

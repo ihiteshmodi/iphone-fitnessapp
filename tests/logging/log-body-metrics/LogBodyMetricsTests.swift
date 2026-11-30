@@ -67,4 +67,31 @@ final class LogBodyMetricsTests: XCTestCase {
             XCTAssertEqual(error as? ValidationError, ValidationError("Entry not found"))
         }
     }
+
+    func testBodyWeightChartScaleBuildsMonthAwareDateLabelsAndPaddedKgTicksIncludingFlatWeights() throws {
+        try log.logWeight(kg: 75.8, on: "2026-10-30")
+        try log.logWeight(kg: 75.2, on: "2026-11-05")
+        try log.logWeight(kg: 74.6, on: "2026-11-12")
+
+        let entries = try log.recentWeights(limit: 14)
+        let scale = BodyWeightChartScale.build(entriesNewestFirst: entries)
+
+        XCTAssertEqual(scale.points.map(\.dateLabel), ["30 Oct", "5 Nov", "12 Nov"])
+        XCTAssertEqual(scale.startDateLabel, "30 Oct")
+        XCTAssertEqual(scale.endDateLabel, "12 Nov")
+        XCTAssertEqual(scale.yTicks.count, 3)
+        XCTAssertLessThan(scale.yDomain.lowerBound, 74.6)
+        XCTAssertGreaterThan(scale.yDomain.upperBound, 75.8)
+        XCTAssertTrue(scale.yTicks.allSatisfy { $0.label.hasSuffix(" kg") })
+
+        // Flat weigh-in series should never collapse into a zero-height domain
+        let flat = [
+            BodyWeightEntry(id: 2, date: date("2026-11-12"), kg: 75.0),
+            BodyWeightEntry(id: 1, date: date("2026-11-10"), kg: 75.0),
+        ]
+        let flatScale = BodyWeightChartScale.build(entriesNewestFirst: flat)
+        XCTAssertEqual(flatScale.yDomain.lowerBound, 74.5, accuracy: 0.01)
+        XCTAssertEqual(flatScale.yDomain.upperBound, 75.5, accuracy: 0.01)
+        XCTAssertEqual(flatScale.yTicks.map(\.label), ["74.5 kg", "75.0 kg", "75.5 kg"])
+    }
 }

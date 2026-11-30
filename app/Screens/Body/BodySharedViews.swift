@@ -201,18 +201,26 @@ struct BodyScrollableChart: View {
     var height: CGFloat = 150
     /// 0 keeps the chart at the card width.
     var minimumColumnWidth: CGFloat = 0
+    var yAxisUnit: String? = nil
 
     var body: some View {
         GeometryReader { proxy in
             ScrollViewReader { scroller in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    TrendChart(points: points, targetLine: targetLine, height: height, seriesColors: seriesColors)
-                        .frame(width: max(proxy.size.width, CGFloat(columns) * minimumColumnWidth))
-                        .id("chart")
+                    TrendChart(
+                        points: points,
+                        targetLine: targetLine,
+                        height: height,
+                        seriesColors: seriesColors,
+                        yAxisUnit: yAxisUnit
+                    )
+                    .frame(width: max(proxy.size.width, CGFloat(columns) * minimumColumnWidth))
+                    .id("chart")
                 }
                 .onAppear { scroller.scrollTo("chart", anchor: .trailing) }
             }
         }
-        .frame(height: height)
+        // Leave vertical space below the plot for Start/End X-axis labels and above for scrub readout so neither clips.
+        .frame(height: height + 36)
     }
 }

@@ -83,6 +83,7 @@ struct TrendChart: View {
     var targetLine: Double? = nil
     var height: CGFloat = 150
     var seriesColors: [String: Color] = [:]
+    var yAxisUnit: String? = nil
 
     @State private var selectedLabel: String?
 
@@ -159,8 +160,21 @@ struct TrendChart: View {
             }
             .chartYScale(domain: yDomain)
             .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
-                    AxisGridLine().foregroundStyle(Theme.line.opacity(0.75))
+                if let unit = yAxisUnit {
+                    AxisMarks(position: .leading, values: yTickValues) { mark in
+                        AxisGridLine().foregroundStyle(Theme.line.opacity(0.75))
+                        if let val = mark.as(Double.self) {
+                            AxisValueLabel {
+                                Text("\(String(format: "%.1f", val)) \(unit)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundColor(Theme.muted)
+                            }
+                        }
+                    }
+                } else {
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                        AxisGridLine().foregroundStyle(Theme.line.opacity(0.75))
+                    }
                 }
             }
             .chartXAxis(.hidden)
@@ -206,6 +220,12 @@ struct TrendChart: View {
         guard let low = values.min(), let high = values.max() else { return 0...1 }
         let padding = max((high - low) * 0.15, 0.5)
         return (low - padding)...(high + padding)
+    }
+
+    private var yTickValues: [Double] {
+        let dom = yDomain
+        let mid = (dom.lowerBound + dom.upperBound) / 2.0
+        return [dom.lowerBound, mid, dom.upperBound]
     }
 }
 

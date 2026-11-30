@@ -368,7 +368,8 @@ private struct BodyScreen: View {
                     .accessibilityIdentifier("log-weight-button")
             }
             if model.weights.count >= 2 {
-                BodyScrollableChart(points: model.chartPoints, columns: model.weights.count)
+                BodyScrollableChart(points: model.chartPoints, columns: model.weights.count, yAxisUnit: "kg")
+                    .accessibilityIdentifier("body-weight-14d-chart")
             } else {
                 Text("Log one more weigh-in to see the trend.").font(.system(size: 13)).foregroundColor(Theme.muted)
             }

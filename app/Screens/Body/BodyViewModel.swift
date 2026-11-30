@@ -230,10 +230,10 @@ final class BodyViewModel: ObservableObject {
     var thisWeekText: String { averages.map { Format.fixed($0.currentAverageKg) } ?? "–" }
     var lastWeekText: String { averages.map { Format.fixed($0.pastAverageKg) } ?? "–" }
 
-    /// Day of the month keeps 14 labels short and unique; the chart has no room for more.
+    /// Month-aware short dates ("30 Oct" ... "12 Nov") so Start/End X-axis labels match every other chart in the app.
     var chartPoints: [ChartPoint] {
-        weights.reversed().map { entry in
-            ChartPoint(label: String(entry.date.string.suffix(2)), value: entry.kg)
+        BodyWeightChartScale.build(entriesNewestFirst: weights).points.map { pt in
+            ChartPoint(label: pt.dateLabel, value: pt.kg, caption: "\(Format.number(pt.kg, maxDecimals: 1)) kg")
         }
     }
 
