@@ -47,6 +47,10 @@ targets:
           PRESETS="${SRCROOT}/output/meridian-presets.json"
           PRESETS_DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/meridian-presets.json"
           if [ -f "$PRESETS" ]; then cp -f "$PRESETS" "$PRESETS_DEST"; else rm -f "$PRESETS_DEST"; fi
+          # Configurable Calisthenics Skill-Tree progression seed (non-personal reference DAG, synced on first launch).
+          CALI="${SRCROOT}/output/calisthenics_pipelines.json"
+          CALI_DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/calisthenics_pipelines.json"
+          if [ -f "$CALI" ]; then cp -f "$CALI" "$CALI_DEST"; else rm -f "$CALI_DEST"; fi
           # Approved nutrient and glycemic-index values for foods (kept in the repository and synced silently on launch).
           VALUES="${SRCROOT}/output/nutrient-values.csv"
           VALUES_DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/nutrient-values.csv"

@@ -6,6 +6,7 @@ output/*
 !output/nutrient-values.csv
 !output/supplement-library.json
 !output/meridian-presets.json
+!output/calisthenics_pipelines.json
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

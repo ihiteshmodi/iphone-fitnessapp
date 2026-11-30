@@ -1,0 +1,227 @@
+{
+  "pipelines": [
+    {
+      "id": "pull_bar",
+      "name": "Vertical Pull → Pullover → Muscle-Up",
+      "nodes": [
+        {
+          "node_id": "pb_01_submax_pullups",
+          "name": "Strict Pull-Ups (Sub-Maximal Volume)",
+          "slot": "mon_wed_bridge",
+          "unlocked_by": [],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Strict Chest-to-Bar Pull-Ups (4 reps)", "prescription": "3x4 reps", "gate": "3x4 reps" },
+            { "step": 2, "name": "Strict Chest-to-Bar Pull-Ups (5 reps)", "prescription": "3x5 reps", "gate": "3x5 reps" },
+            { "step": 3, "name": "Strict Chest-to-Bar Pull-Ups (6 reps)", "prescription": "3x6 reps", "gate": "3x6 reps" },
+            { "step": 4, "name": "Strict Chest-to-Bar Pull-Ups (7 reps)", "prescription": "3x7 reps", "gate": "3x7 reps (12 max benchmark)" }
+          ],
+          "next_nodes": ["pb_02_explosive_pullups", "pb_03_pullover"]
+        },
+        {
+          "node_id": "pb_02_explosive_pullups",
+          "name": "Explosive Pull-Ups (15 Pull-Up Benchmark)",
+          "slot": "mon_wed_bridge",
+          "unlocked_by": ["pb_01_submax_pullups"],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Explosive Sternum Pull-Ups (4 reps)", "prescription": "3x4 reps", "gate": "3x4 reps" },
+            { "step": 2, "name": "Explosive Sternum Pull-Ups (6 reps)", "prescription": "3x6 reps", "gate": "3x6 reps (15 max benchmark)" }
+          ],
+          "next_nodes": ["pb_04_muscle_up"]
+        },
+        {
+          "node_id": "pb_03_pullover",
+          "name": "Main Skill 1: Pullover",
+          "slot": "wed_post",
+          "unlocked_by": ["pb_01_submax_pullups"],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Hanging L-Sit Hold", "prescription": "3x10-15s", "gate": "3x15s" },
+            { "step": 2, "name": "Strict Toes-to-Bar (Zero Swing)", "prescription": "3x5-10 reps", "gate": "3x10 reps" },
+            { "step": 3, "name": "Upside-Down Deadlift", "prescription": "3x3-5 reps", "gate": "3x5 reps" },
+            { "step": 4, "name": "Upside-Down Deadlift Pull-Ups", "prescription": "3x3-5 reps", "gate": "3x5 reps" },
+            { "step": 5, "name": "Full Pullover (Skill Mastery)", "prescription": "3x2-3 reps", "gate": "3x3 clean reps" }
+          ],
+          "next_nodes": ["pb_04_muscle_up", "cl_02_front_lever"]
+        },
+        {
+          "node_id": "pb_04_muscle_up",
+          "name": "Main Skill 2: Muscle-Up",
+          "slot": "wed_post",
+          "unlocked_by": ["pb_02_explosive_pullups", "pb_03_pullover"],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Magic Button L-Sit Pull-Backs", "prescription": "3x5-10 reps", "gate": "3x10 reps" },
+            { "step": 2, "name": "Jumping Muscle-Ups", "prescription": "3x6-12 reps", "gate": "3x12 reps" },
+            { "step": 3, "name": "Band-Assisted Muscle-Ups", "prescription": "3x5-10 reps", "gate": "3x10 reps" },
+            { "step": 4, "name": "Slow Negative Muscle-Ups", "prescription": "3x4-12 reps", "gate": "3x8-12 reps" },
+            { "step": 5, "name": "Strict Bar Muscle-Up (Skill Mastery)", "prescription": "3x1-3 reps", "gate": "3x3 strict reps" }
+          ],
+          "next_nodes": []
+        }
+      ]
+    },
+    {
+      "id": "compression_lever",
+      "name": "L-Sit Foundation → Front Lever",
+      "nodes": [
+        {
+          "node_id": "cl_01_lsit",
+          "name": "Foundation Skill: L-Sit",
+          "slot": "fri_post",
+          "unlocked_by": [],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Seated Floor Compression Lifts", "prescription": "3x8-10 pulses", "gate": "3x10 pulses" },
+            { "step": 2, "name": "Tucked L-Sit Hold (Floor/Parallettes)", "prescription": "4x8-15s", "gate": "4x15s" },
+            { "step": 3, "name": "Single-Leg Extended L-Sit", "prescription": "4x8-12s/leg", "gate": "4x12s per leg" },
+            { "step": 4, "name": "Full Straight-Leg L-Sit (30s Benchmark)", "prescription": "4x10-30s", "gate": "30s unbroken" }
+          ],
+          "next_nodes": ["cl_02_front_lever", "ip_03_handstand_press", "ip_04_straight_arm_press"]
+        },
+        {
+          "node_id": "cl_02_front_lever",
+          "name": "Main Skill 3: Front Lever",
+          "slot": "wed_post",
+          "unlocked_by": ["cl_01_lsit", "pb_02_explosive_pullups", "pb_03_pullover"],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Hanging L-Sit Hold (20s Gate)", "prescription": "3x15-20s", "gate": "3x20s" },
+            { "step": 2, "name": "Upside-Down Hold", "prescription": "3x10-15s", "gate": "3x15s" },
+            { "step": 3, "name": "Tuck Front Lever Hold", "prescription": "4x8-15s", "gate": "4x15s" },
+            { "step": 4, "name": "Front Lever Drops (Single-Leg)", "prescription": "3x3-5 reps/leg", "gate": "3x5 reps per leg" },
+            { "step": 5, "name": "Front Lever Drops (Both Legs)", "prescription": "3x3-5 reps", "gate": "3x5 reps" },
+            { "step": 6, "name": "Advanced Tuck Front Lever Hold", "prescription": "4x6-10s", "gate": "4x10s" },
+            { "step": 7, "name": "Single-Leg Front Lever Hold", "prescription": "4x6-10s/leg", "gate": "4x10s per leg" },
+            { "step": 8, "name": "Ice Cream Makers", "prescription": "3x5-10 reps", "gate": "3x10 reps" },
+            { "step": 9, "name": "Front Lever Raises (Single-Leg → Both Legs)", "prescription": "3x3-5 reps", "gate": "3x5 both-leg raises" },
+            { "step": 10, "name": "Full Front Lever Hold (Skill Mastery)", "prescription": "3x3-5s", "gate": "3x5s flat hold" }
+          ],
+          "next_nodes": []
+        }
+      ]
+    },
+    {
+      "id": "inversion_press",
+      "name": "Handstand & Pike Press → Handstand Press → Straight-Arm Press to Handstand",
+      "nodes": [
+        {
+          "node_id": "ip_01_handstand",
+          "name": "Main Skill 4: Handstand",
+          "slot": "mon_post",
+          "unlocked_by": [],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Floor Pike Hold", "prescription": "3x20-30s", "gate": "3x30s" },
+            { "step": 2, "name": "Elevated Pike Hold", "prescription": "3x20-30s", "gate": "3x30s" },
+            { "step": 3, "name": "Wall Walk to Handstand", "prescription": "3x2-5 reps", "gate": "5 consecutive unbroken reps" },
+            { "step": 4, "name": "Wall Kick-Up Hold + Cartwheel Bail", "prescription": "3x30-60s", "gate": "60s unbroken wall hold" },
+            { "step": 5, "name": "Backward Fingertip Push-Offs", "prescription": "3x5-10 reps", "gate": "10 consecutive reps" },
+            { "step": 6, "name": "Freestanding Balance & Fingertip Pulsing", "prescription": "5x10-30s", "gate": "30s freestanding hold" },
+            { "step": 7, "name": "Parallette Freestanding Handstand (Skill Mastery)", "prescription": "4x10-15s", "gate": "15s freestanding on parallettes" }
+          ],
+          "next_nodes": ["ip_03_handstand_press", "ip_04_straight_arm_press"]
+        },
+        {
+          "node_id": "ip_02_overhead_hspu",
+          "name": "Overhead Pressing Prerequisite (Wall HSPU)",
+          "slot": "mon_bridge",
+          "unlocked_by": [],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Elevated Pike Push-Ups", "prescription": "2x5-15 reps", "gate": "2x15 strict reps" },
+            { "step": 2, "name": "Wall Handstand Push-Ups (Stomach-to-Wall)", "prescription": "3x5-15 reps", "gate": "15 wall HSPUs" }
+          ],
+          "next_nodes": ["ip_03_handstand_press", "ip_04_straight_arm_press", "hf_01_human_flag"]
+        },
+        {
+          "node_id": "ip_03_handstand_press",
+          "name": "Main Skill 5: Handstand Press (Bent-Arm)",
+          "slot": "mon_post",
+          "unlocked_by": ["ip_01_handstand", "ip_02_overhead_hspu", "cl_01_lsit"],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Wall Handstand Kick-Ups (Strict Feet Together)", "prescription": "3x10-20 reps", "gate": "20 strict reps" },
+            { "step": 2, "name": "Handstand Kick-Up Tuck Negatives", "prescription": "3x8-15 reps", "gate": "15 controlled negatives" },
+            { "step": 3, "name": "Tuck Handstand Pumps", "prescription": "3x10-20 reps", "gate": "20 reps" },
+            { "step": 4, "name": "Bent-Arm Handstand Press (Skill Mastery)", "prescription": "3x3-5 reps", "gate": "3x5 clean presses" }
+          ],
+          "next_nodes": ["ip_04_straight_arm_press"]
+        },
+        {
+          "node_id": "ip_04_straight_arm_press",
+          "name": "Main Skill 6: Straight-Arm Press to Handstand",
+          "slot": "mon_post",
+          "unlocked_by": ["ip_01_handstand", "ip_02_overhead_hspu", "cl_01_lsit"],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Wall Straight-Arm Handstand Negatives", "prescription": "3x6-12 reps", "gate": "12 slow straight-arm lowers" },
+            { "step": 2, "name": "Straddle Handstand Walks (Forward & Backward)", "prescription": "3x6-12 steps", "gate": "12 total float steps" },
+            { "step": 3, "name": "Tuck Legs Handstand Press", "prescription": "3x3-5 reps", "gate": "5 strict tuck presses" },
+            { "step": 4, "name": "Legs-Together Handstand Walks", "prescription": "3x6-12 steps", "gate": "12 total float steps" },
+            { "step": 5, "name": "Assisted Tuck Handstand Hold", "prescription": "4x3-5s", "gate": "4x5s hold" },
+            { "step": 6, "name": "Jump into Tuck Handstand + Hold", "prescription": "5x4-5s", "gate": "5 reps x 5s hold" },
+            { "step": 7, "name": "Straddle Leg Lifted Float Hold", "prescription": "4x3-5s", "gate": "4x5s float hold" },
+            { "step": 8, "name": "Legs-Together Lifted Float Hold & Press (Skill Mastery)", "prescription": "3x1-3 reps", "gate": "5s float + full straight-arm press" }
+          ],
+          "next_nodes": []
+        }
+      ]
+    },
+    {
+      "id": "planche",
+      "name": "Straight-Arm Conditioning → Full Planche",
+      "nodes": [
+        {
+          "node_id": "pl_01_full_planche",
+          "name": "Main Skill 7: Full Planche",
+          "slot": "mon_post",
+          "unlocked_by": [],
+          "tendon_safety_lock": true,
+          "sub_steps": [
+            { "step": 1, "name": "Straight-Arm Dumbbell Holds (10-15 lbs)", "prescription": "3x10-15s", "gate": "3x15s" },
+            { "step": 2, "name": "Straight-Arm Lateral Tap Raises ('Scared Cat')", "prescription": "3x8-10 reps", "gate": "3x10 reps" },
+            { "step": 3, "name": "Laying Straight-Arm Waistline Flies", "prescription": "3x8-10 reps", "gate": "3x10 reps" },
+            { "step": 4, "name": "Dip-Bar Straight-Arm Protraction Presses", "prescription": "3x8-10 reps", "gate": "3x10 reps" },
+            { "step": 5, "name": "Floor Planche Lean Hold (Wrists at Waist)", "prescription": "3x8-10s", "gate": "3x10s deep lean" },
+            { "step": 6, "name": "L-Sit → Tuck L-Sit → Tuck Planche Cycles", "prescription": "3x3 cycles (3s each)", "gate": "3 consecutive cycles" },
+            { "step": 7, "name": "Tuck Planche Pumps (Dip Bars)", "prescription": "3x6-10 reps", "gate": "3x10 reps" },
+            { "step": 8, "name": "Tuck Planche Hold", "prescription": "4x6-10s", "gate": "4x10s hold" },
+            { "step": 9, "name": "L-Sit to Straddle Planche Transitions", "prescription": "3x5-10 reps", "gate": "3x10 reps" },
+            { "step": 10, "name": "Straight-Arm Ring Support Hold + Ring Taps", "prescription": "3x15s + 5 taps", "gate": "15s hold + 5 taps" },
+            { "step": 11, "name": "Tuck Planche Hold on Rings", "prescription": "4x6-10s", "gate": "4x10s on rings" },
+            { "step": 12, "name": "L-Sit to Full Planche Transitions", "prescription": "3x4-8 reps", "gate": "3x8 reps" },
+            { "step": 13, "name": "Full Planche Lean Hold on Dip Bars (45 deg)", "prescription": "3x10-15s", "gate": "3x15s" },
+            { "step": 14, "name": "Full Planche Pumps & Floor Lean Raises", "prescription": "3x6-10 reps", "gate": "3x10 reps" },
+            { "step": 15, "name": "Full Planche Hold (Skill Mastery)", "prescription": "3x3-5s", "gate": "5s rigid horizontal hold" }
+          ],
+          "next_nodes": []
+        }
+      ]
+    },
+    {
+      "id": "human_flag",
+      "name": "Lateral Core & Pole Grip → Human Flag",
+      "nodes": [
+        {
+          "node_id": "hf_01_human_flag",
+          "name": "Main Skill 8: Human Flag",
+          "slot": "fri_post",
+          "unlocked_by": [],
+          "tendon_safety_lock": false,
+          "sub_steps": [
+            { "step": 1, "name": "Floor Side Plank + Straight-Arm Side Plank", "prescription": "2x30-60s/side", "gate": "60s each per side" },
+            { "step": 2, "name": "Vertical Pole Gripping Straight-Arm Side Plank", "prescription": "2x30-60s/side", "gate": "60s per side" },
+            { "step": 3, "name": "Vertical Pole Side Plank + Top Leg Raise", "prescription": "2x30-60s/side", "gate": "60s per side" },
+            { "step": 4, "name": "Flag Bounce", "prescription": "3x8-15 reps/side", "gate": "15 reps per side" },
+            { "step": 5, "name": "Flag Bounce + Closed Legs", "prescription": "3x8-15 reps/side", "gate": "15 reps per side" },
+            { "step": 6, "name": "Slow Flag Negatives", "prescription": "3x6-12 reps/side", "gate": "12 controlled reps per side" },
+            { "step": 7, "name": "Strict Static Flag Raise & Hold (Skill Mastery)", "prescription": "3x3-5s/side", "gate": "5s static horizontal hold per side" }
+          ],
+          "next_nodes": []
+        }
+      ]
+    }
+  ]
+}

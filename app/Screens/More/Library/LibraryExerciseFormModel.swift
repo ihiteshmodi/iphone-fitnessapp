@@ -14,6 +14,7 @@ final class LibraryExerciseFormModel: ObservableObject {
 
     @Published var name = ""
     @Published var instructions = ""
+    @Published var exerciseType: ExerciseKind = .weightlifting
     @Published var selectedMuscle: String?
     @Published var isNewMuscle = false
     @Published var newMuscle = ""
@@ -29,6 +30,7 @@ final class LibraryExerciseFormModel: ObservableObject {
             name = exercise.name
             instructions = exercise.instructions ?? ""
             selectedMuscle = exercise.muscle
+            exerciseType = exercise.exerciseType
         }
     }
 
@@ -81,13 +83,16 @@ final class LibraryExerciseFormModel: ObservableObject {
         do {
             switch mode {
             case .create:
-                try services.library.add(name: name, muscle: resolvedMuscle, instructions: instructions)
+                _ = try services.library.add(name: name, muscle: resolvedMuscle, instructions: instructions, exerciseType: exerciseType)
             case .edit(let exercise):
-                try services.library.update(id: exercise.id, name: name, muscle: resolvedMuscle, instructions: instructions)
+                try services.library.update(id: exercise.id, name: name, muscle: resolvedMuscle, instructions: instructions, exerciseType: exerciseType)
             case .createAndAdd(let dayId, _):
                 try services.planEditor.createExerciseAndAdd(dayId: dayId, name: name, muscle: resolvedMuscle, instructions: instructions,
                                                              sets: scheme.sets, minReps: scheme.minReps, maxReps: scheme.maxReps,
                                                              warmupSets: scheme.warmupSets)
+                if let created = try? services.library.exercise(named: name) {
+                    try? services.library.update(id: created.id, name: created.name, muscle: created.muscle, instructions: created.instructions, exerciseType: exerciseType)
+                }
             }
             link.didChange()
             return true

@@ -17,6 +17,7 @@ struct EditPlanView: View {
     @State private var routineName = ""
     @State private var showingSavedWorkouts = false
     @State private var showingRoutines = false
+    @State private var showingCalisthenicsTree = false
     @State private var showingMuscleTargets = false
     @State private var sharedWorkoutJsonURL: URL?
     @State private var importingWorkoutJson = false
@@ -60,6 +61,7 @@ struct EditPlanView: View {
             Section {
                 libraryRow("Saved workouts", id: "plan-saved-workouts") { showingSavedWorkouts = true }
                 libraryRow("Routines", id: "plan-routines") { showingRoutines = true }
+                libraryRow("Calisthenics Skill Tree & Editor", id: "plan-calisthenics-skill-tree") { showingCalisthenicsTree = true }
                 libraryRow("Export Workouts & Routines (.json)", id: "plan-export-workouts-json") {
                     do {
                         let today = services.clock.today()
@@ -108,6 +110,7 @@ struct EditPlanView: View {
         .environment(\.editMode, .constant(.active))
         .navigationDestination(isPresented: $showingSavedWorkouts) { SavedWorkoutsView() }
         .navigationDestination(isPresented: $showingRoutines) { RoutinesView() }
+        .navigationDestination(isPresented: $showingCalisthenicsTree) { CalisthenicsSkillTreeView() }
         .screenBackground()
         .navigationTitle("Edit plan")
         .navigationBarTitleDisplayMode(.inline)

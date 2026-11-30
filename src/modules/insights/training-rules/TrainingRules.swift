@@ -79,7 +79,8 @@ struct DeloadRule: SetupRule {
     private func keyLifts(_ db: Database) throws -> [(id: Int, name: String)] {
         try db.query("""
             SELECT e.id, e.name FROM plan_days d JOIN plan_entries p ON p.day_id = d.id JOIN exercises e ON e.id = p.exercise_id
-            WHERE p.position = (SELECT MIN(position) FROM plan_entries WHERE day_id = d.id) ORDER BY d.position
+            WHERE COALESCE(e.exercise_type, 'weightlifting') = 'weightlifting'
+              AND p.position = (SELECT MIN(position) FROM plan_entries WHERE day_id = d.id) ORDER BY d.position
             """).map { ($0.int("id"), $0.text("name")) }
     }
 

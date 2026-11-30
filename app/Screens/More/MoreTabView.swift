@@ -565,6 +565,17 @@ struct MoreTabView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("library-row")
+            divider
+            NavigationLink {
+                CalisthenicsSkillTreeView()
+            } label: {
+                MoreRow(title: "Calisthenics Skill Tree & Editor", subtitle: "5 pipelines, DAG progression, tendon lock & JSON import/export") {
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("more-calisthenics-tree-row")
         }
         .card()
     }

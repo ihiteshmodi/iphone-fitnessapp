@@ -27,6 +27,7 @@ final class Services: ObservableObject {
     let savedDiets: SavedDietService
     let savedWorkouts: SavedWorkoutService
     let routines: RoutineService
+    let calisthenics: CalisthenicsProgressionService
     let insights: InsightService
     let checkIn: CheckInService
     let refeeds: RefeedService
@@ -65,6 +66,7 @@ final class Services: ObservableObject {
         savedDiets = SavedDietService(db)
         savedWorkouts = SavedWorkoutService(db)
         routines = RoutineService(db)
+        calisthenics = CalisthenicsProgressionService(db)
         let library = Bundle.main.url(forResource: "supplement-library", withExtension: "json")
             .flatMap { try? Data(contentsOf: $0) }.flatMap { try? SupplementLibrary(data: $0) }
         supplementLibrary = library

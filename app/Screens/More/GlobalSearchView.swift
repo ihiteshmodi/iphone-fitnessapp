@@ -158,6 +158,8 @@ struct GlobalSearchSheet: View {
             WhoopMetricsExplorerView(initialDay: today, initialMetricId: metricId)
         case .workoutHistory:
             WorkoutHistoryView()
+        case .calisthenicsSkillTree:
+            CalisthenicsSkillTreeView()
         case .workoutToday, .hiitTimer:
             WorkoutTabView()
         case .dietToday:

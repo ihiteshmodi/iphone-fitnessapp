@@ -23,6 +23,16 @@ struct LibraryExerciseFormView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     nameField
+                    VStack(alignment: .leading, spacing: 6) {
+                        SectionLabel("Exercise Type")
+                        Picker("Exercise Type", selection: $model.exerciseType) {
+                            Text("Weightlifting").tag(ExerciseKind.weightlifting)
+                            Text("Calisthenics").tag(ExerciseKind.calisthenics)
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("exercise-type-picker")
+                    }
+                    .card()
                     muscleField
                     instructionsField
                     Text("The muscle decides which volume chart this exercise appears in. Instructions show on the exercise screen and can be edited any time.")

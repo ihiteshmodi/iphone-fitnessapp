@@ -12,6 +12,7 @@ public enum GlobalSearchDestination: Equatable, Hashable, Sendable {
     case trendMetric(String)
     case workoutToday
     case workoutHistory
+    case calisthenicsSkillTree
     case hiitTimer
     case dietToday
     case savedDiets
@@ -116,6 +117,14 @@ public enum GlobalSearchIndex {
                 category: "Workout",
                 keywords: ["workout history", "past workouts", "sessions", "exercises", "lifting"],
                 destination: .workoutHistory
+            ),
+            GlobalSearchEntry(
+                id: "screen.workout.calisthenics",
+                title: "Calisthenics Skill Tree & Editor",
+                subtitle: "Muscle-up, pullover, front lever, handstand, planche & human flag DAG progression",
+                category: "Workout",
+                keywords: ["calisthenics", "skill tree", "planche", "front lever", "muscle-up", "pullover", "handstand", "human flag", "l-sit"],
+                destination: .calisthenicsSkillTree
             ),
             GlobalSearchEntry(
                 id: "screen.workout.hiit",

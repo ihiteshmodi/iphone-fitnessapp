@@ -141,7 +141,14 @@ final class AppSession: ObservableObject {
                     .flatMap { try? Data(contentsOf: $0) }
                 let nutrientsCSV = Bundle.main.url(forResource: "nutrient-values", withExtension: "csv")
                     .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-                try? BundledReferenceSync.sync(db: db, presetsData: presetsData, nutrientsCSV: nutrientsCSV)
+                let calisthenicsData = Bundle.main.url(forResource: "calisthenics_pipelines", withExtension: "json")
+                    .flatMap { try? Data(contentsOf: $0) }
+                try? BundledReferenceSync.sync(
+                    db: db,
+                    presetsData: presetsData,
+                    nutrientsCSV: nutrientsCSV,
+                    calisthenicsData: calisthenicsData
+                )
                 services = Services(db: db, clock: clock)
                 phase = .ready
             } else {

@@ -13,7 +13,7 @@ public enum BundledReferenceSync {
         "A to Z Multivitamin",
     ]
 
-    public static func sync(db: Database, presetsData: Data?, nutrientsCSV: String?) throws {
+    public static func sync(db: Database, presetsData: Data?, nutrientsCSV: String?, calisthenicsData: Data? = nil) throws {
         if let presetsData {
             let sig = signature(of: presetsData)
             let storedSig = try setting(db, key: presetsSigKey)
@@ -21,6 +21,12 @@ public enum BundledReferenceSync {
             if storedSig != sig || !hasPresets {
                 _ = try PresetImporter(db).load(presetsData)
                 try setSetting(db, key: presetsSigKey, value: sig)
+            }
+        }
+        if let calisthenicsData {
+            let hasPipelines = !(try db.query("SELECT 1 FROM calisthenics_pipelines LIMIT 1")).isEmpty
+            if !hasPipelines {
+                _ = try CalisthenicsProgressionService(db).importJSON(calisthenicsData, preserveProgress: true)
             }
         }
         if let nutrientsCSV {

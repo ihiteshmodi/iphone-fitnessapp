@@ -7,6 +7,11 @@ struct WorkoutDayScreen: View {
     @AppStorage("selectedDayId") private var storedDayId = 0
     @State private var showingEditor = false
     @State private var showingWhoopDiag = false
+    @State private var loggingCalisthenicsNodeId: String?
+
+    private struct SelectedCalisthenicsItem: Identifiable {
+        let id: String
+    }
 
     init(services: Services) {
         _vm = StateObject(wrappedValue: WorkoutViewModel(services: services))
@@ -21,10 +26,10 @@ struct WorkoutDayScreen: View {
                     if vm.workout != nil {
                         WorkoutHeroCard(vm: vm)
                         WorkoutWhoopLiveBar(today: vm.today)
-                        if vm.exercises.isEmpty {
+                        if vm.exercises.isEmpty && vm.calisthenicsCards.isEmpty {
                             emptyState
                         } else {
-                            WorkoutFilterToggle(filter: $vm.filter, total: vm.exercises.count, remaining: vm.remainingCount)
+                            WorkoutFilterToggle(filter: $vm.filter, total: vm.totalWorkoutItemsCount, remaining: vm.remainingCount)
                             if vm.filter == .remaining && vm.isAllDone { allDoneState }
                             ForEach(vm.visibleExercises) { exercise in
                                 if let dayId = vm.selectedDayId {
@@ -34,6 +39,17 @@ struct WorkoutDayScreen: View {
                                     .buttonStyle(.plain)
                                     .accessibilityElement(children: .combine)
                                     .accessibilityIdentifier("exercise-card-\(exercise.name)")
+                                }
+                            }
+                            if !vm.visibleCalisthenicsCards.isEmpty {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    SectionLabel("Calisthenics Skill Progression")
+                                        .padding(.top, 4)
+                                    ForEach(vm.visibleCalisthenicsCards) { card in
+                                        CalisthenicsSlotCardView(card: card) {
+                                            loggingCalisthenicsNodeId = card.nodeId
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -65,6 +81,14 @@ struct WorkoutDayScreen: View {
             .environmentObject(session.whoop)
             .preferredColorScheme(.dark)
         }
+        .sheet(item: Binding(
+            get: { loggingCalisthenicsNodeId.map(SelectedCalisthenicsItem.init) },
+            set: { loggingCalisthenicsNodeId = $0?.id }
+        ), onDismiss: {
+            vm.reload(preferredDayId: storedDayId)
+        }) { item in
+            CalisthenicsStepLogSheet(nodeId: item.id)
+        }
         .errorAlert($vm.errorMessage)
     }
 
@@ -75,7 +99,22 @@ struct WorkoutDayScreen: View {
                 Text("Workout").font(.system(size: 30, weight: .bold)).foregroundColor(Theme.text)
             }
             Spacer()
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                NavigationLink {
+                    CalisthenicsSkillTreeView()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "point.3.connected.trianglepath.dotted")
+                        Text("Skills")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Theme.green)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(Theme.green.opacity(0.14).cornerRadius(8))
+                }
+                .accessibilityIdentifier("workout-open-calisthenics-tree")
+
                 NavigationLink {
                     WorkoutHistoryView()
                 } label: {
