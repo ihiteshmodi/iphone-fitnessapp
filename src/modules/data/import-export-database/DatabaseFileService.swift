@@ -668,6 +668,63 @@ public struct DatabaseFileService {
                     ALTER TABLE lab_marker_overrides_v25 RENAME TO lab_marker_overrides;
                     """)
             }
+            // Version 26: cycle-scoped coaching/deload banner dismissals + exercise_type ('weightlifting' | 'calisthenics') & Calisthenics Skill-Tree DAG tables.
+            let exColsV26 = Set(try db.query("PRAGMA table_info(exercises)").map { $0.text("name") })
+            if !exColsV26.contains("exercise_type") {
+                try db.execute("ALTER TABLE exercises ADD COLUMN exercise_type TEXT NOT NULL DEFAULT 'weightlifting' CHECK (exercise_type IN ('weightlifting', 'calisthenics'))")
+            }
+            try db.runScript("""
+                CREATE TABLE IF NOT EXISTS coaching_banner_dismissals (
+                    rule_id      TEXT NOT NULL,
+                    cycle_key    TEXT NOT NULL,
+                    dismissed_at INTEGER NOT NULL,
+                    PRIMARY KEY (rule_id, cycle_key)
+                );
+                CREATE TABLE IF NOT EXISTS calisthenics_pipelines (
+                    id       TEXT PRIMARY KEY,
+                    name     TEXT NOT NULL,
+                    position INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS calisthenics_nodes (
+                    node_id            TEXT PRIMARY KEY,
+                    pipeline_id        TEXT NOT NULL REFERENCES calisthenics_pipelines(id) ON DELETE CASCADE,
+                    name               TEXT NOT NULL,
+                    slot               TEXT NOT NULL,
+                    unlocked_by_json   TEXT NOT NULL DEFAULT '[]',
+                    next_nodes_json    TEXT NOT NULL DEFAULT '[]',
+                    tendon_safety_lock INTEGER NOT NULL DEFAULT 0 CHECK (tendon_safety_lock IN (0, 1)),
+                    manual_unlocked    INTEGER NOT NULL DEFAULT 0 CHECK (manual_unlocked IN (0, 1)),
+                    mastered           INTEGER NOT NULL DEFAULT 0 CHECK (mastered IN (0, 1)),
+                    active_step        INTEGER NOT NULL DEFAULT 1 CHECK (active_step >= 1),
+                    assigned_day_ids   TEXT,
+                    position           INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS calisthenics_sub_steps (
+                    node_id      TEXT NOT NULL REFERENCES calisthenics_nodes(node_id) ON DELETE CASCADE,
+                    step         INTEGER NOT NULL CHECK (step >= 1),
+                    name         TEXT NOT NULL,
+                    prescription TEXT NOT NULL,
+                    gate         TEXT NOT NULL,
+                    completed    INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
+                    completed_on TEXT,
+                    PRIMARY KEY (node_id, step)
+                );
+                CREATE TABLE IF NOT EXISTS calisthenics_logs (
+                    id               INTEGER PRIMARY KEY,
+                    performed_on     TEXT NOT NULL CHECK (performed_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                    node_id          TEXT NOT NULL REFERENCES calisthenics_nodes(node_id) ON DELETE CASCADE,
+                    step             INTEGER NOT NULL CHECK (step >= 1),
+                    sets_completed   INTEGER NOT NULL CHECK (sets_completed >= 1),
+                    reps_or_seconds  INTEGER NOT NULL CHECK (reps_or_seconds >= 0),
+                    metric_kind      TEXT NOT NULL DEFAULT 'reps' CHECK (metric_kind IN ('reps', 'seconds', 'pulses', 'cycles', 'steps')),
+                    clean_form       INTEGER NOT NULL DEFAULT 1 CHECK (clean_form IN (0, 1)),
+                    tendon_pain_free INTEGER NOT NULL DEFAULT 1 CHECK (tendon_pain_free IN (0, 1)),
+                    graduated_step   INTEGER NOT NULL DEFAULT 0 CHECK (graduated_step IN (0, 1)),
+                    logged_at_ts     INTEGER,
+                    notes            TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_calisthenics_logs_node_date ON calisthenics_logs (node_id, performed_on);
+                """)
             try db.execute("PRAGMA user_version = \(Schema.currentVersion)")
         }
     }

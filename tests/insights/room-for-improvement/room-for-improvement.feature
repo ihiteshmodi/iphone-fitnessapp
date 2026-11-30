@@ -29,3 +29,10 @@ Feature: Room for improvement
   Scenario: Not applicable stops the rule
     When I mark "Trans fat" as not applying to me
     Then it is gone from Today and Trends and listed in Archived as not applicable
+
+  Scenario: Cycle-scoped dismissal hides a deload or coaching banner for the current week only and resurfaces next week
+    Given a setup deload rule fires during week 2026-CW-2026-11-16 on 2026-11-19
+    When I dismiss the banner for the current cycle at timestamp 1795100000
+    Then it is hidden for the rest of 2026-CW-2026-11-16 (including 2026-11-22)
+    And when the next cycle 2026-CW-2026-11-23 begins on Monday 2026-11-23, the alert surfaces normally again
+

@@ -267,6 +267,40 @@ final class SchemaMigrationTests: DatabaseFileTestCase {
         XCTAssertTrue(try columns(of: "lab_genotypes", in: db).contains("profile_id"))
         XCTAssertEqual(try columns(of: "lab_marker_overrides", in: db), ["profile_id", "marker_id", "optimal_low", "optimal_high", "unit", "note"])
     }
+
+    func testMigratingFromVersion25CreatesCycleDismissalsAndCalisthenicsTables() throws {
+        let url = try makeFitnessDatabase(named: "v25-upgrade.sqlite")
+        let raw = try Database(path: url.path)
+        try raw.execute("DROP TABLE IF EXISTS coaching_banner_dismissals")
+        try raw.execute("DROP TABLE IF EXISTS calisthenics_logs")
+        try raw.execute("DROP TABLE IF EXISTS calisthenics_sub_steps")
+        try raw.execute("DROP TABLE IF EXISTS calisthenics_nodes")
+        try raw.execute("DROP TABLE IF EXISTS calisthenics_pipelines")
+        try raw.execute("ALTER TABLE exercises DROP COLUMN exercise_type")
+        try raw.runScript("PRAGMA user_version = 25")
+        try FileManager.default.copyItem(at: url, to: location.databaseURL)
+
+        let db = try XCTUnwrap(try service.openLiveDatabase())
+        XCTAssertEqual(db.userVersion, Schema.currentVersion)
+        XCTAssertTrue(try columns(of: "exercises", in: db).contains("exercise_type"))
+        XCTAssertEqual(try columns(of: "coaching_banner_dismissals", in: db), ["rule_id", "cycle_key", "dismissed_at"])
+        XCTAssertTrue(try columns(of: "calisthenics_nodes", in: db).contains("tendon_safety_lock"))
+        XCTAssertTrue(try columns(of: "calisthenics_sub_steps", in: db).contains("gate"))
+        XCTAssertTrue(try columns(of: "calisthenics_logs", in: db).contains("graduated_step"))
+    }
+
+    func testRealOwnerDatabaseCopyMigratesCleanlyWhenPresentLocally() throws {
+        let localSource = URL(fileURLWithPath: "/Users/hitesh.modi/Downloads/fitness-2026-11-30.sqlite")
+        guard FileManager.default.fileExists(atPath: localSource.path) else { return }
+        try FileManager.default.copyItem(at: localSource, to: location.databaseURL)
+
+        let db = try XCTUnwrap(try service.openLiveDatabase())
+        XCTAssertEqual(db.userVersion, Schema.currentVersion)
+        XCTAssertGreaterThan(try db.count("set_logs"), 7_000)
+        XCTAssertGreaterThan(try db.count("foods"), 50)
+        XCTAssertTrue(try columns(of: "exercises", in: db).contains("exercise_type"))
+        XCTAssertEqual(try columns(of: "coaching_banner_dismissals", in: db), ["rule_id", "cycle_key", "dismissed_at"])
+    }
 }
 
 private extension Database {

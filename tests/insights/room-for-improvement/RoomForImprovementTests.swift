@@ -81,4 +81,29 @@ final class RoomForImprovementTests: XCTestCase {
         XCTAssertEqual(try rooms.trends(endingOn: today, days: 7), [])
         XCTAssertEqual(try rooms.archived().map(\.status), [.notApplicable])
     }
+
+    func testCycleScopedDismissalHidesSetupAndCoachingAlertsOnlyForCurrentCycleAndResurfacesNextWeek() throws {
+        let rooms = service(TransFatRule())
+        let item = try XCTUnwrap(try rooms.setup(on: today).first)
+
+        // Dismiss on Thursday 2026-11-19 (inside Mon–Sun week 2026-11-16 .. 2026-11-22)
+        try rooms.dismissForCurrentCycle(item, on: today, dismissedAt: 1_795_100_000)
+
+        XCTAssertEqual(try rooms.setup(on: today), [])
+        XCTAssertEqual(try rooms.setup(on: date("2026-11-22")), [])
+
+        // Next Monday 2026-11-23 starts a new cycle -> alert surfaces normally!
+        let nextWeekItems = try rooms.setup(on: date("2026-11-23"))
+        XCTAssertEqual(nextWeekItems.map(\.ruleID), ["protein-meals"])
+
+        // Direct store check for WHOOP coaching / deload banners
+        let store = CycleScopedBannerDismissalStore(db)
+        let cycleW48 = store.cycleKey(on: date("2026-11-23"))
+        XCTAssertFalse(try store.isDismissed(ruleID: "whoop_deload", cycleKey: cycleW48))
+        try store.dismiss(ruleID: "whoop_deload", cycleKey: cycleW48, dismissedAt: 1_795_400_000)
+        XCTAssertTrue(try store.isDismissed(ruleID: "whoop_deload", cycleKey: cycleW48))
+
+        let cycleW49 = store.cycleKey(on: date("2026-11-30"))
+        XCTAssertFalse(try store.isDismissed(ruleID: "whoop_deload", cycleKey: cycleW49))
+    }
 }

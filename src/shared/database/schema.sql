@@ -4,12 +4,13 @@
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE exercises (
-    id           INTEGER PRIMARY KEY,
-    name         TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    muscle       TEXT,
-    instructions TEXT,
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    muscle        TEXT,
+    instructions  TEXT,
     -- library = "Exercise to muscle & instruction" sheet, log = only seen in the Master Sheet, user = created in the app
-    source       TEXT NOT NULL DEFAULT 'library' CHECK (source IN ('library', 'log', 'user'))
+    source        TEXT NOT NULL DEFAULT 'library' CHECK (source IN ('library', 'log', 'user')),
+    exercise_type TEXT NOT NULL DEFAULT 'weightlifting' CHECK (exercise_type IN ('weightlifting', 'calisthenics'))
 );
 
 -- A training day in the plan. The user can add, remove and reorder days.
@@ -467,6 +468,63 @@ CREATE TABLE IF NOT EXISTS whoop_alarm_schedules (
     smart_window_minutes INTEGER NOT NULL DEFAULT 0 CHECK (smart_window_minutes BETWEEN 0 AND 60)
 );
 
+-- Cycle-scoped dismissals for deload, setup, and coaching banners (hides only for the active week/block cycle).
+CREATE TABLE IF NOT EXISTS coaching_banner_dismissals (
+    rule_id      TEXT NOT NULL,
+    cycle_key    TEXT NOT NULL,
+    dismissed_at INTEGER NOT NULL,
+    PRIMARY KEY (rule_id, cycle_key)
+);
+
+-- Configurable Calisthenics Skill-Tree & DAG Progression System.
+CREATE TABLE IF NOT EXISTS calisthenics_pipelines (
+    id       TEXT PRIMARY KEY,
+    name     TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS calisthenics_nodes (
+    node_id            TEXT PRIMARY KEY,
+    pipeline_id        TEXT NOT NULL REFERENCES calisthenics_pipelines(id) ON DELETE CASCADE,
+    name               TEXT NOT NULL,
+    slot               TEXT NOT NULL,
+    unlocked_by_json   TEXT NOT NULL DEFAULT '[]',
+    next_nodes_json    TEXT NOT NULL DEFAULT '[]',
+    tendon_safety_lock INTEGER NOT NULL DEFAULT 0 CHECK (tendon_safety_lock IN (0, 1)),
+    manual_unlocked    INTEGER NOT NULL DEFAULT 0 CHECK (manual_unlocked IN (0, 1)),
+    mastered           INTEGER NOT NULL DEFAULT 0 CHECK (mastered IN (0, 1)),
+    active_step        INTEGER NOT NULL DEFAULT 1 CHECK (active_step >= 1),
+    assigned_day_ids   TEXT,
+    position           INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS calisthenics_sub_steps (
+    node_id      TEXT NOT NULL REFERENCES calisthenics_nodes(node_id) ON DELETE CASCADE,
+    step         INTEGER NOT NULL CHECK (step >= 1),
+    name         TEXT NOT NULL,
+    prescription TEXT NOT NULL,
+    gate         TEXT NOT NULL,
+    completed    INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
+    completed_on TEXT,
+    PRIMARY KEY (node_id, step)
+);
+
+CREATE TABLE IF NOT EXISTS calisthenics_logs (
+    id               INTEGER PRIMARY KEY,
+    performed_on     TEXT NOT NULL CHECK (performed_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    node_id          TEXT NOT NULL REFERENCES calisthenics_nodes(node_id) ON DELETE CASCADE,
+    step             INTEGER NOT NULL CHECK (step >= 1),
+    sets_completed   INTEGER NOT NULL CHECK (sets_completed >= 1),
+    reps_or_seconds  INTEGER NOT NULL CHECK (reps_or_seconds >= 0),
+    metric_kind      TEXT NOT NULL DEFAULT 'reps' CHECK (metric_kind IN ('reps', 'seconds', 'pulses', 'cycles', 'steps')),
+    clean_form       INTEGER NOT NULL DEFAULT 1 CHECK (clean_form IN (0, 1)),
+    tendon_pain_free INTEGER NOT NULL DEFAULT 1 CHECK (tendon_pain_free IN (0, 1)),
+    graduated_step   INTEGER NOT NULL DEFAULT 0 CHECK (graduated_step IN (0, 1)),
+    logged_at_ts     INTEGER,
+    notes            TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_calisthenics_logs_node_date ON calisthenics_logs (node_id, performed_on);
+
 -- Each setting is one independent knob. history_start_date affects every screen that looks at progress;
 -- the deload_* settings only affect the workout targets.
 INSERT INTO settings (key, value) VALUES
@@ -484,4 +542,4 @@ INSERT INTO settings (key, value) VALUES
     ('fat_floor_g_per_kg', '0.8'),
     ('labs_active_profile_id', 'hitesh');
 
-PRAGMA user_version = 25;
+PRAGMA user_version = 26;

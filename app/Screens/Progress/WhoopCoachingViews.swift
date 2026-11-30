@@ -10,6 +10,7 @@ struct WhoopCoachingSection: View {
     @State private var previewMode: WhoopCoachingMode?
     @State private var blockDaysElapsed: Int = 0
     @State private var showSeasonalPrompt = false
+    @State private var dismissedCycleRules: Set<String> = []
 
     private func displayedEvaluation(_ snap: WhoopDashboardSnapshot) -> WhoopCoachingEvaluation {
         let target = previewMode ?? snap.coaching.evaluation.activeMode
@@ -40,8 +41,12 @@ struct WhoopCoachingSection: View {
                     .accessibilityIdentifier("progress-open-principles")
                 }
 
-                if blockDaysElapsed >= 90 || showSeasonalPrompt {
-                    seasonalReviewBanner(activeMode)
+                if (blockDaysElapsed >= 90 && !dismissedCycleRules.contains("coaching_seasonal_90d")) || showSeasonalPrompt {
+                    seasonalReviewBanner(activeMode, cycleKey: snap.coaching.weeklyCycleKey)
+                }
+
+                if shownEval.deloadTriggered && !dismissedCycleRules.contains("whoop_deload_banner") {
+                    coachingDeloadBanner(shownEval, cycleKey: snap.coaching.weeklyCycleKey)
                 }
 
                 modeBar(active: activeMode, viewing: shownMode)
@@ -98,9 +103,14 @@ struct WhoopCoachingSection: View {
         }
         if let hit = whoop.cachedDashboardSnapshot(for: today, fitnessRevision: session.revision) {
             snapshot = hit
+            dismissedCycleRules = (try? CycleScopedBannerDismissalStore(services.db).dismissedRuleIDs(forCycleKey: hit.coaching.weeklyCycleKey)) ?? []
             return
         }
-        snapshot = await whoop.loadDashboardSnapshot(for: today, fitnessDb: services.db, fitnessRevision: session.revision)
+        let built = await whoop.loadDashboardSnapshot(for: today, fitnessDb: services.db, fitnessRevision: session.revision)
+        snapshot = built
+        if let built {
+            dismissedCycleRules = (try? CycleScopedBannerDismissalStore(services.db).dismissedRuleIDs(forCycleKey: built.coaching.weeklyCycleKey)) ?? []
+        }
     }
 
     private func activateMode(_ mode: WhoopCoachingMode) {
@@ -115,7 +125,42 @@ struct WhoopCoachingSection: View {
         }
     }
 
-    private func seasonalReviewBanner(_ mode: WhoopCoachingMode) -> some View {
+    private func dismissBannerForCycle(ruleID: String, cycleKey: String) {
+        let nowSec = services.clock.nowEpochSec() ?? Int64(Date().timeIntervalSince1970)
+        try? CycleScopedBannerDismissalStore(services.db).dismiss(ruleID: ruleID, cycleKey: cycleKey, dismissedAt: nowSec)
+        dismissedCycleRules.insert(ruleID)
+    }
+
+    private func coachingDeloadBanner(_ ev: WhoopCoachingEvaluation, cycleKey: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                SectionLabel("Deload & Recovery Alert · \(cycleKey)")
+                Spacer()
+                Pill(text: "This week", tone: .amber)
+            }
+            Text("3+ consecutive Red recovery scores or your scheduled deload block triggered. Turn on Deload Mode or dismiss for this week (\(cycleKey)).")
+                .font(.system(size: 12)).foregroundColor(Theme.muted)
+            HStack {
+                Button("Turn on Deload") {
+                    try? services.settings.setDeloadEnabled(true)
+                    session.didChange()
+                }
+                .buttonStyle(CompactButtonStyle())
+                .accessibilityIdentifier("coaching-turn-on-deload-button")
+
+                Button("Dismiss this week") {
+                    dismissBannerForCycle(ruleID: "whoop_deload_banner", cycleKey: cycleKey)
+                }
+                .buttonStyle(CompactButtonStyle(ghost: true))
+                .accessibilityIdentifier("coaching-dismiss-deload-week-button")
+            }
+        }
+        .card(padding: 12, highlighted: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("coaching-deload-cycle-banner")
+    }
+
+    private func seasonalReviewBanner(_ mode: WhoopCoachingMode, cycleKey: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 SectionLabel("90-Day Seasonal Focus Review")
@@ -135,8 +180,12 @@ struct WhoopCoachingSection: View {
                     }
                 }
                 .buttonStyle(CompactButtonStyle())
-                Button("Dismiss") { showSeasonalPrompt = false }
-                    .buttonStyle(CompactButtonStyle(ghost: true))
+                Button("Dismiss this week") {
+                    showSeasonalPrompt = false
+                    dismissBannerForCycle(ruleID: "coaching_seasonal_90d", cycleKey: cycleKey)
+                }
+                .buttonStyle(CompactButtonStyle(ghost: true))
+                .accessibilityIdentifier("coaching-dismiss-seasonal-week-button")
             }
         }
         .card(padding: 12, highlighted: true)

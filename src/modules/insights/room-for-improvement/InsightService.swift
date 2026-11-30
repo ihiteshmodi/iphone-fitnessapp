@@ -30,7 +30,12 @@ public final class InsightService {
 
     public func setup(on today: ISODate) throws -> [Insight] {
         let archived = try archivedStates()
-        return try setupRules.filter { archived[$0.id] == nil }.flatMap { try $0.evaluate(on: today, db: db) }.sorted { $0.severity < $1.severity }
+        let cycleStore = CycleScopedBannerDismissalStore(db)
+        let cycleDismissed = try cycleStore.dismissedRuleIDs(forCycleKey: cycleStore.cycleKey(on: today))
+        return try setupRules
+            .filter { archived[$0.id] == nil && !cycleDismissed.contains($0.id) }
+            .flatMap { try $0.evaluate(on: today, db: db) }
+            .sorted { $0.severity < $1.severity }
     }
 
     /// From bloodwork: doctor alerts first. Dismissed items stay hidden until a newer result changes their id.
@@ -68,6 +73,12 @@ public final class InsightService {
 
     public func dismiss(_ insight: Insight) throws {
         try db.execute("INSERT OR IGNORE INTO insight_dismissals (key) VALUES (?)", [.text(insight.id)])
+    }
+
+    public func dismissForCurrentCycle(_ insight: Insight, on day: ISODate, dismissedAt: Int64) throws {
+        let store = CycleScopedBannerDismissalStore(db)
+        let cycleKey = store.cycleKey(on: day)
+        try store.dismiss(ruleID: insight.ruleID, cycleKey: cycleKey, dismissedAt: dismissedAt)
     }
 
     public func accept(_ insight: Insight, note: String? = nil) throws {

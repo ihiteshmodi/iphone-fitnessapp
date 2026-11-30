@@ -33,7 +33,16 @@ final class RoomForImprovementModel: ObservableObject {
         }
     }
 
-    func dismiss(_ item: Insight) { perform { try self.rooms.dismiss(item) } }
+    func dismiss(_ item: Insight) {
+        perform {
+            if item.kind == .setup {
+                let ts = self.services.clock.nowEpochSec() ?? Int64(Date().timeIntervalSince1970)
+                try self.rooms.dismissForCurrentCycle(item, on: self.today, dismissedAt: ts)
+            } else {
+                try self.rooms.dismiss(item)
+            }
+        }
+    }
     func accept(_ item: Insight) { perform { try self.rooms.accept(item) } }
     func notApplicable(_ item: Insight) { perform { try self.rooms.markNotApplicable(item.ruleID, title: item.title) } }
     func restore(_ rule: ArchivedRule) { perform { try self.rooms.restore(rule.ruleID) } }
@@ -115,9 +124,11 @@ struct RoomForImprovementView: View {
                     .accessibilityIdentifier("turn-on-deload")
             }
             HStack(spacing: 8) {
-                if item.kind == .today || item.kind == .labs {
-                    Button("Dismiss") { model.dismiss(item) }.accessibilityIdentifier("dismiss-\(item.id)")
-                } else {
+                Button(item.kind == .setup ? "Dismiss this week" : "Dismiss") {
+                    model.dismiss(item)
+                }
+                .accessibilityIdentifier("dismiss-\(item.id)")
+                if item.kind == .setup {
                     Button("Accept") { model.accept(item) }.accessibilityIdentifier("accept-\(item.id)")
                 }
                 Button("Doesn't apply to me") { model.notApplicable(item) }.accessibilityIdentifier("not-applicable-\(item.id)")
