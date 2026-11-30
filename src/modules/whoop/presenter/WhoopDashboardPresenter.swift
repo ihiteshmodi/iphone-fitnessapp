@@ -68,7 +68,9 @@ public struct WhoopCoachingDashboardViewModel: Equatable, Sendable {
     public let evaluationsByMode: [WhoopCoachingMode: WhoopCoachingEvaluation]
     public let weeklyZone2Minutes: Int
     public let weeklyZone4And5Minutes: Int
+    public let weeklyZoneHeaderTitle: String
     public let weeklyZoneWindowLabel: String
+    public let weeklyCycleKey: String
     public let weeklyLiftingHours: Double
     public let ctlAtlTsb: WhoopCtlAtlTsb?
     public let ctlSeries: [WhoopCoachingSeriesPoint]
@@ -112,26 +114,28 @@ public enum WhoopDashboardPresenter {
         let waistCm = try WhoopLongevityEngines.latestWaistCm(from: fitnessDb)
         let treadmillLogs = try AcsmTreadmillVo2Service(fitnessDb).logs()
 
-        // Weekly lifting minutes: explicit workout_sessions (`kind == .lifting`) or estimated 3.5 min per logged lifting set
-        let weekStart = day.adding(days: -6)
+        // Weekly window resolved from user's configured Calendar Week (Mon–Sun default) or Rolling N Days
+        let weekSpan = defaults.weeklyWindow.resolve(asOf: day)
+        let weekStart = weekSpan.startDay
+        let weekQueryEnd = weekSpan.effectiveEndDay
         let liftingSessions = try WorkoutSessionService(fitnessDb: fitnessDb).sessions()
-            .filter { $0.performedOn >= weekStart && $0.performedOn <= day && $0.kind == .lifting }
+            .filter { $0.performedOn >= weekStart && $0.performedOn <= weekQueryEnd && $0.kind == .lifting }
         let sessionLiftMin = liftingSessions.reduce(0.0) { acc, s in
             guard let end = s.endTs, end > s.startTs else { return acc }
             return acc + Double(end - s.startTs) / 60.0
         }
-        let setCount7d = try fitnessDb.query(
+        let setCountInWindow = try fitnessDb.query(
             "SELECT COUNT(*) AS n FROM set_logs WHERE performed_on BETWEEN ? AND ?",
-            [.text(weekStart.string), .text(day.string)]
+            [.text(weekStart.string), .text(weekQueryEnd.string)]
         ).first?.int("n") ?? 0
-        let weeklyLiftingMin = max(sessionLiftMin, Double(setCount7d) * 3.5)
+        let weeklyLiftingMin = max(sessionLiftMin, Double(setCountInWindow) * 3.5)
 
-        // Cardio sessions in last 7d & prior 7d
+        // Cardio sessions in active weekly window & prior comparison window
         let allCardio = try WorkoutSessionService(fitnessDb: fitnessDb).sessions()
             .filter { $0.kind != .lifting && $0.endTs != nil }
-        let weekCardio = allCardio.filter { $0.performedOn >= weekStart && $0.performedOn <= day }
-        let priorWeekStart = day.adding(days: -13)
-        let priorWeekEnd = day.adding(days: -7)
+        let weekCardio = allCardio.filter { $0.performedOn >= weekStart && $0.performedOn <= weekQueryEnd }
+        let priorWeekStart = weekSpan.priorStartDay
+        let priorWeekEnd = weekSpan.priorEndDay
         let priorCardioMin = allCardio
             .filter { $0.performedOn >= priorWeekStart && $0.performedOn <= priorWeekEnd }
             .reduce(0.0) { $0 + Double(max(0, ($1.endTs ?? $1.startTs) - $1.startTs)) / 60.0 }
@@ -153,7 +157,17 @@ public enum WhoopDashboardPresenter {
                 oneMileTrialMaxHr: defaults.oneMileTrialMaxHr,
                 weeklyZone2Min: weeklyZ2MinFromSessions,
                 weeklyZone4And5Min: weeklyZ45MinFromSessions,
+                weeklyTotalCardioMin: weeklyCardioMin,
+                priorWeekCardioMin: priorCardioMin,
                 weeklyLiftingMin: weeklyLiftingMin,
+                recentCardioSessions: weekCardio.map {
+                    WhoopLoggedCardioSummary(
+                        kind: $0.kind,
+                        durationMin: Double(max(0, ($0.endTs ?? $0.startTs) - $0.startTs)) / 60.0,
+                        avgHr: $0.avgHr,
+                        longEnduranceExempt: $0.longEnduranceExempt
+                    )
+                },
                 scheduledDeloadWeeks: defaults.deloadScheduleWeeks
             )
             let eval = WhoopCoachingEngine.evaluate(baseInput)
@@ -162,7 +176,7 @@ public enum WhoopDashboardPresenter {
                 copy.mode = m
                 return (m, WhoopCoachingEngine.evaluate(copy))
             })
-            let winLbl = "\(day.adding(days: -6).string.suffix(5)) → \(day.string.suffix(5))"
+            let winLbl = weekSpan.windowLabel
             let emptyTriad = makeTriad(readiness: nil, readinessTone: .muted, rmssd: nil, rhr: nil,
                                        strain: 0, steps: 0, sleepMin: 0, effPct: 0, targetBedHm: eval.targetBedtimeHm)
             let emptyWake = WhoopWakeAndNapComplianceEngine.evaluateWakeConsistency([])
@@ -188,7 +202,9 @@ public enum WhoopDashboardPresenter {
                     evaluationsByMode: byMode,
                     weeklyZone2Minutes: Int(weeklyZ2MinFromSessions.rounded()),
                     weeklyZone4And5Minutes: Int(weeklyZ45MinFromSessions.rounded()),
+                    weeklyZoneHeaderTitle: weekSpan.headerTitle,
                     weeklyZoneWindowLabel: winLbl,
+                    weeklyCycleKey: weekSpan.cycleKey,
                     weeklyLiftingHours: weeklyLiftingMin / 60.0,
                     ctlAtlTsb: nil,
                     ctlSeries: []
@@ -383,7 +399,8 @@ public enum WhoopDashboardPresenter {
         )
 
         let trueZoneSummary = try WhoopDetailPresenters.trueWeeklyZoneMinutes(
-            whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: ISODate(scoredDayId) ?? day, zones: zones, calendar: calendar
+            whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: ISODate(scoredDayId) ?? day,
+            zones: zones, window: defaults.weeklyWindow, calendar: calendar
         )
         let resolvedWeeklyZ2 = Double(trueZoneSummary.zone2Minutes)
         let resolvedWeeklyZ45 = Double(trueZoneSummary.zone4And5Minutes)
@@ -642,7 +659,9 @@ public enum WhoopDashboardPresenter {
                 evaluationsByMode: evaluationsByMode,
                 weeklyZone2Minutes: trueZoneSummary.zone2Minutes,
                 weeklyZone4And5Minutes: trueZoneSummary.zone4And5Minutes,
+                weeklyZoneHeaderTitle: weekSpan.headerTitle,
                 weeklyZoneWindowLabel: trueZoneSummary.windowLabel,
+                weeklyCycleKey: weekSpan.cycleKey,
                 weeklyLiftingHours: weeklyLiftingMin / 60.0,
                 ctlAtlTsb: ctlAtl,
                 ctlSeries: ctlPoints

@@ -57,6 +57,7 @@ let package = Package(
                 "progress/muscle-volume/muscle-volume.feature",
                 "settings/app-settings/app-settings.feature",
                 "settings/app-defaults/app-defaults.feature",
+                "settings/weekly-window/weekly-window.feature",
                 "insights/room-for-improvement/room-for-improvement.feature",
                 "insights/nutrition-rules/nutrition-rules.feature",
                 "insights/diet-review/diet-review.feature",

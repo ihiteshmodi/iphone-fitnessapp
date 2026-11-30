@@ -453,6 +453,38 @@ struct AppDefaultsView: View {
                 .pickerStyle(.segmented)
             }
 
+            Section("Weekly Window (HR Zones, 80/20 Split, +5% Cap & Strength)") {
+                Picker("Window Mode", selection: $snap.weeklyWindow.mode) {
+                    Text("Calendar Week").tag(WeeklyWindowMode.calendarWeek)
+                    Text("Rolling N Days").tag(WeeklyWindowMode.rollingDays)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("defaults-weekly-window-mode-picker")
+
+                if snap.weeklyWindow.mode == .calendarWeek {
+                    Picker("Week Starts On", selection: $snap.weeklyWindow.startWeekday) {
+                        Text("Monday (Mon–Sun)").tag(1)
+                        Text("Sunday (Sun–Sat)").tag(7)
+                        Text("Tuesday (Tue–Mon)").tag(2)
+                        Text("Wednesday (Wed–Tue)").tag(3)
+                        Text("Thursday (Thu–Wed)").tag(4)
+                        Text("Friday (Fri–Thu)").tag(5)
+                        Text("Saturday (Sat–Fri)").tag(6)
+                    }
+                    .accessibilityIdentifier("defaults-weekly-window-start-picker")
+                } else {
+                    Stepper("Rolling window: \(snap.weeklyWindow.rollingDays) days",
+                            value: $snap.weeklyWindow.rollingDays, in: 3...28)
+                        .accessibilityIdentifier("defaults-weekly-window-rolling-stepper")
+                }
+
+                let previewSpan = snap.weeklyWindow.resolve(asOf: services.clock.today())
+                Text("Active span: \(previewSpan.headerTitle) (\(previewSpan.windowLabel)) · Cycle \(previewSpan.cycleKey)")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(Theme.green)
+                    .accessibilityIdentifier("defaults-weekly-window-preview")
+            }
+
             Section("Heart Rate Zones (Tanaka / 1-Mile / Karvonen / Manual)") {
                 Picker("Zone Calculation", selection: $useManualHrZones) {
                     Text("Auto (\(computedZones.source.capitalized))").tag(false)

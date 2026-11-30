@@ -60,7 +60,8 @@ struct WorkoutWhoopLiveBar: View {
     @State private var completedToday: [WorkoutSessionRecord] = []
     @State private var weeklyZ2CompletedMin: Int = 0
     @State private var weeklyZ45CompletedMin: Int = 0
-    @State private var weeklyZoneWindowLabel: String = "Last 7d"
+    @State private var weeklyZoneHeaderTitle: String = "Mon–Sun HR Zone Targets"
+    @State private var weeklyZoneWindowLabel: String = "This week"
     @State private var liveZ2Sec: Int = 0
     @State private var liveZ45Sec: Int = 0
     @State private var recentHrSpark: [Double] = []
@@ -243,7 +244,7 @@ struct WorkoutWhoopLiveBar: View {
         let z45Left = max(0, 50 - z45Done)
 
         return VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Rolling 7d HR Zone Targets (\(weeklyZoneWindowLabel))")
+            SectionLabel("\(weeklyZoneHeaderTitle) (\(weeklyZoneWindowLabel))")
             HStack(spacing: 10) {
                 HStack(spacing: 8) {
                     RingView(
@@ -389,6 +390,7 @@ struct WorkoutWhoopLiveBar: View {
             pendingProposals = snap.pendingWorkoutProposals
             weeklyZ2CompletedMin = snap.coaching.weeklyZone2Minutes
             weeklyZ45CompletedMin = snap.coaching.weeklyZone4And5Minutes
+            weeklyZoneHeaderTitle = snap.coaching.weeklyZoneHeaderTitle
             weeklyZoneWindowLabel = snap.coaching.weeklyZoneWindowLabel
         }
     }
@@ -402,6 +404,7 @@ struct WorkoutWhoopLiveBar: View {
             pendingProposals = snap.pendingWorkoutProposals
             weeklyZ2CompletedMin = snap.coaching.weeklyZone2Minutes
             weeklyZ45CompletedMin = snap.coaching.weeklyZone4And5Minutes
+            weeklyZoneHeaderTitle = snap.coaching.weeklyZoneHeaderTitle
             weeklyZoneWindowLabel = snap.coaching.weeklyZoneWindowLabel
         }
     }

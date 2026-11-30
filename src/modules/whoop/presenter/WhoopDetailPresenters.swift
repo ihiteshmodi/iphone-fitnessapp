@@ -140,21 +140,24 @@ public enum WhoopDetailPresenters {
         fitnessDb: Database?,
         endingOn day: ISODate,
         zones: WhoopTrainingZones,
+        window: WeeklyWindowConfig = WeeklyWindowConfig(),
         calendar: Calendar = .current
     ) throws -> (zone2Minutes: Int, zone4And5Minutes: Int, windowLabel: String) {
-        let startDay = day.adding(days: -6)
-        let windowLabel = "\(startDay.string.suffix(5)) → \(day.string.suffix(5))"
+        let span = window.resolve(asOf: day)
+        let startDay = span.startDay
+        let endQueryDay = span.effectiveEndDay
+        let windowLabel = span.windowLabel
 
         var z2MinutesSet: Set<Int64> = []
         var z45MinutesSet: Set<Int64> = []
 
         if let whoopDb,
            let startBounds = WhoopSubstrateGates.calendarDayBounds(for: startDay, calendar: calendar),
-           let endBounds = WhoopSubstrateGates.calendarDayBounds(for: day, calendar: calendar) {
+           let endBounds = WhoopSubstrateGates.calendarDayBounds(for: endQueryDay, calendar: calendar) {
             // Exclude sleep spans so dream REM spikes never count as Zone 2 cardio
             let winRows = try whoopDb.query(
                 "SELECT window_json FROM day_result WHERE day_id BETWEEN ? AND ?",
-                [.text(startDay.string), .text(day.string)]
+                [.text(startDay.string), .text(endQueryDay.string)]
             )
             var sleepSpans: [(Int64, Int64)] = []
             for r in winRows {
@@ -193,7 +196,7 @@ public enum WhoopDetailPresenters {
         var extraSessionZ45 = 0
         if let fitnessDb {
             let sessions = try WorkoutSessionService(fitnessDb: fitnessDb).sessions().filter {
-                $0.performedOn >= startDay && $0.performedOn <= day && $0.endTs != nil && $0.kind != .lifting
+                $0.performedOn >= startDay && $0.performedOn <= endQueryDay && $0.endTs != nil && $0.kind != .lifting
             }
             for s in sessions {
                 let sMinStart = s.startTs / 60
