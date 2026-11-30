@@ -16,3 +16,9 @@ Feature: Gen5 Step Filtering, VO2 Max, Fitness Age, Vitality, Body Age, and ACSM
   Scenario: ACSM Treadmill VO2 Max calculator scales submaximal HR-reserve runs and supports full in-place editing
     When I log a steady treadmill run at 10.8 km/h (180 m/min) and 2% grade at HR 158 bpm (RHR 50, MaxHR 190)
     Then VO2 is 0.2*180 + 0.9*180*0.02 + 3.5 = 42.74 mL/kg/min, submaximal VO2_max scales via %HRR, and editing speed/HR updates the stored log in place
+
+  Scenario: Dual-mode minute-wise Steps & Zones timeline slices 1h/30m/15m/5m/1m buckets, focuses 1-hour windows, and formats both comparison modes
+    Given on 2026-11-30 hour 08 has 410 steps in Zone 1 and 590 steps in Zone 2 during 08:25–08:29 plus 100 steps in Zone 0
+    When Steps & Zones slices timeline buckets at 1h, 30m, 15m, 5m, and 1m resolutions with Z1+Z2 selected
+    Then peakActiveHour selects hour 8 instead of midnight, 5m and 1m resolutions slice strictly within 08:00–08:59 (12 and 60 buckets), Mode 1 reports "1,000 counted (1,100 all zones)", and Mode 2 reports "Z1: 410 steps (41%) · Z2: 590 steps (59%)"
+

@@ -933,7 +933,10 @@ struct WhoopStepsDetailView: View {
     @State private var currentDay: ISODate
     @State private var detail: WhoopStepsDetailModel?
     @State private var selectedZones: Set<Int> = [1, 2] // Default: Zone 1 & Zone 2 per owner preference, with checkmarks for all 0..5
-    @State private var selectedHourSlot: WhoopHourlyStepsSlot?
+    @State private var resolution: WhoopStepsResolution = .h1
+    @State private var comparisonMode: WhoopStepsComparisonMode = .selectedVsAll
+    @State private var focusedHour: Int = 8
+    @State private var scrubbedBucketIndex: Int?
     @State private var stepDivisor: Double = 1.0
 
     init(initialDay: ISODate) {
@@ -973,7 +976,13 @@ struct WhoopStepsDetailView: View {
             whoopDb: whoop.db, on: targetDay, zones: zones,
             stepTicksPerStep: def.stepTicksPerStep, filterGaitOnly: def.stepFilterGaitOnly
         )
-        selectedHourSlot = detail?.hourlySlots.max(by: { $0.steps(selectedZones: selectedZones) < $1.steps(selectedZones: selectedZones) })
+        if let detail {
+            focusedHour = detail.peakActiveHour(selectedZones: selectedZones)
+            let buckets = detail.timelineBuckets(resolution: resolution, focusedHour: focusedHour)
+            scrubbedBucketIndex = buckets.enumerated().max(by: { $0.element.steps(selectedZones: selectedZones) < $1.element.steps(selectedZones: selectedZones) })?.offset
+        } else {
+            scrubbedBucketIndex = nil
+        }
     }
 
     private func countedTotalHero(_ det: WhoopStepsDetailModel) -> some View {
@@ -1005,66 +1014,200 @@ struct WhoopStepsDetailView: View {
         .card(padding: 15)
     }
 
-    private func hourlyTimelineCard(_ det: WhoopStepsDetailModel) -> some View {
-        let activeSlot = selectedHourSlot
-        let chartPoints: [ChartPoint] = det.hourlySlots.flatMap { slot -> [ChartPoint] in
-            let counted = Double(slot.steps(selectedZones: selectedZones))
-            let all = Double(slot.steps(selectedZones: Set(0...5)))
-            return [
-                ChartPoint(label: "\(slot.label):00", value: counted, series: "Counted"),
-                ChartPoint(label: "\(slot.label):00", value: all, series: "All Zones"),
-            ]
+    private static func zoneLineColor(_ z: Int) -> Color {
+        switch z {
+        case 1: return Color(hex: 0x4DA3FF)
+        case 2: return Theme.green
+        case 3: return Theme.amber
+        case 4: return Color(hex: 0xFF8A3D)
+        case 5: return Theme.red
+        default: return Theme.muted
         }
+    }
+
+    private func hourlyTimelineCard(_ det: WhoopStepsDetailModel) -> some View {
+        let buckets = det.timelineBuckets(resolution: resolution, focusedHour: focusedHour)
+        let activeBucket: WhoopStepsTimelineBucket? = {
+            if let idx = scrubbedBucketIndex, idx >= 0, idx < buckets.count {
+                return buckets[idx]
+            }
+            return buckets.max(by: { $0.steps(selectedZones: selectedZones) < $1.steps(selectedZones: selectedZones) })
+        }()
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionLabel("Hourly Step Line Timeline (00:00 → 23:00)")
+                SectionLabel("Steps & Zones Timeline")
                 Spacer()
                 Button("Select Z1+Z2 Only") { selectedZones = [1, 2] }
                     .font(.system(size: 11, weight: .bold)).foregroundColor(Theme.green)
                     .buttonStyle(.plain)
             }
 
-            if let s = activeSlot {
-                let selCnt = s.steps(selectedZones: selectedZones)
-                let allCnt = s.steps(selectedZones: Set(0...5))
-                HStack {
-                    Text("\(s.label):00–\(String(format: "%02d:59", s.hour))")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundColor(Theme.green)
-                    Text("\(selCnt) counted (\(allCnt) all zones · Walk \(s.walkSteps) / Run \(s.runSteps))")
-                        .font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.text)
-                    Spacer()
+            // Resolution Selector: 1h | 30m | 15m | 5m | 1m
+            HStack(spacing: 5) {
+                ForEach(WhoopStepsResolution.allCases, id: \.rawValue) { res in
+                    let isSel = (resolution == res)
+                    Button(res.rawValue) {
+                        resolution = res
+                        if res.usesOneHourFocusWindow {
+                            focusedHour = det.peakActiveHour(selectedZones: selectedZones)
+                        }
+                        let newBuckets = det.timelineBuckets(resolution: res, focusedHour: focusedHour)
+                        scrubbedBucketIndex = newBuckets.enumerated().max(by: { $0.element.steps(selectedZones: selectedZones) < $1.element.steps(selectedZones: selectedZones) })?.offset
+                    }
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(isSel ? Theme.onGreen : Theme.text)
+                    .frame(maxWidth: .infinity, minHeight: 28)
+                    .background(isSel ? Theme.green : Theme.card2)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("whoop-steps-res-\(res.rawValue)")
                 }
-                .padding(.horizontal, 9).padding(.vertical, 5)
+            }
+
+            // Mode Toggle Pill: Selected vs. All | Selected Zones Breakdown
+            HStack(spacing: 6) {
+                ForEach(WhoopStepsComparisonMode.allCases, id: \.rawValue) { mode in
+                    let isSel = (comparisonMode == mode)
+                    Button(mode.title) {
+                        comparisonMode = mode
+                    }
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(isSel ? Theme.onGreen : Theme.muted)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
+                    .background(isSel ? Theme.green : Theme.card2)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("whoop-steps-mode-\(mode.rawValue)")
+                }
+            }
+
+            // 1-Hour Window Focus Picker (`< 08:00–08:59 >` + quick active-hour pills) when zoomed to 5m or 1m
+            if resolution.usesOneHourFocusWindow {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Button {
+                            focusedHour = max(0, focusedHour - 1)
+                            scrubbedBucketIndex = 0
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(focusedHour > 0 ? Theme.green : Theme.muted.opacity(0.4))
+                                .frame(width: 30, height: 28)
+                                .background(Theme.card2)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(focusedHour <= 0)
+                        .accessibilityIdentifier("whoop-steps-hour-prev")
+
+                        Spacer()
+                        Text(String(format: "%02d:00 – %02d:59", focusedHour, focusedHour))
+                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(Theme.text)
+                            .accessibilityIdentifier("whoop-steps-hour-window-label")
+                        Spacer()
+
+                        Button {
+                            focusedHour = min(23, focusedHour + 1)
+                            scrubbedBucketIndex = 0
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(focusedHour < 23 ? Theme.green : Theme.muted.opacity(0.4))
+                                .frame(width: 30, height: 28)
+                                .background(Theme.card2)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(focusedHour >= 23)
+                        .accessibilityIdentifier("whoop-steps-hour-next")
+                    }
+
+                    let activeHrs = det.activeHours(selectedZones: selectedZones)
+                    if !activeHrs.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(activeHrs, id: \.self) { hr in
+                                    let active = (hr == focusedHour)
+                                    Button(String(format: "%02d:00", hr)) {
+                                        focusedHour = hr
+                                        scrubbedBucketIndex = nil
+                                    }
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(active ? Theme.onGreen : Theme.muted)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(active ? Theme.green : Theme.card2)
+                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("whoop-steps-hour-pill-\(hr)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let b = activeBucket {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(b.rangeLabel)
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundColor(Theme.green)
+                        Spacer()
+                        Text("Walk \(b.walkSteps) · Run \(b.runSteps)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(Theme.muted)
+                    }
+                    Text(b.readoutText(mode: comparisonMode, selectedZones: selectedZones))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("whoop-steps-scrub-readout")
+                }
+                .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(Theme.card2).clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            if chartPoints.count >= 4 {
-                TrendChart(
-                    points: chartPoints,
-                    height: 140,
-                    seriesColors: [
-                        "Counted": Theme.green,
-                        "All Zones": Theme.muted.opacity(0.45),
-                    ]
+            if buckets.count >= 2 {
+                StepsMultiSeriesScrubCanvas(
+                    buckets: buckets,
+                    comparisonMode: comparisonMode,
+                    selectedZones: selectedZones,
+                    scrubbedIndex: $scrubbedBucketIndex
                 )
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            let w = max(1.0, UIScreen.main.bounds.width - 64.0)
-                            let idx = min(max(0, det.hourlySlots.count - 1), max(0, Int((drag.location.x / w) * Double(max(1, det.hourlySlots.count)))))
-                            if idx < det.hourlySlots.count {
-                                selectedHourSlot = det.hourlySlots[idx]
+                .frame(height: 152)
+
+                HStack {
+                    Text(buckets.first?.shortLabel ?? "00:00")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    if comparisonMode == .selectedBreakdown {
+                        HStack(spacing: 6) {
+                            ForEach(selectedZones.sorted(), id: \.self) { z in
+                                HStack(spacing: 3) {
+                                    Circle().fill(Self.zoneLineColor(z)).frame(width: 6, height: 6)
+                                    Text("Z\(z)").font(.system(size: 10, weight: .bold)).foregroundColor(Theme.muted)
+                                }
                             }
                         }
-                )
+                    } else {
+                        Text("Slide finger across window to scrub")
+                            .font(.system(size: 10)).foregroundColor(Theme.muted)
+                    }
+                    Spacer()
+                    Text(buckets.last?.shortLabel ?? "23:59")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(Theme.muted)
+                }
             } else {
-                Text("No hourly step samples recorded on \(det.date.string).")
+                Text("No step samples recorded on \(det.date.string).")
                     .font(.system(size: 12)).foregroundColor(Theme.muted)
             }
-
-            Text("Green line = checked zones · Muted line = all zones · Drag across line to inspect hour.")
-                .font(.system(size: 10.5)).foregroundColor(Theme.muted)
         }
         .card()
         .accessibilityElement(children: .contain)
@@ -1159,6 +1302,93 @@ struct WhoopStepsDetailView: View {
             reload()
             session.didChange()
         }
+    }
+}
+
+private struct StepsMultiSeriesScrubCanvas: View {
+    let buckets: [WhoopStepsTimelineBucket]
+    let comparisonMode: WhoopStepsComparisonMode
+    let selectedZones: Set<Int>
+    @Binding var scrubbedIndex: Int?
+
+    private static func zoneColor(_ z: Int) -> Color {
+        switch z {
+        case 1: return Color(hex: 0x4DA3FF)
+        case 2: return Theme.green
+        case 3: return Theme.amber
+        case 4: return Color(hex: 0xFF8A3D)
+        case 5: return Theme.red
+        default: return Theme.muted
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            let seriesList: [(color: Color, values: [Double])] = {
+                switch comparisonMode {
+                case .selectedVsAll:
+                    let allVals = buckets.map { Double($0.steps(selectedZones: Set(0...5))) }
+                    let selVals = buckets.map { Double($0.steps(selectedZones: selectedZones)) }
+                    return [
+                        (Theme.muted.opacity(0.45), allVals),
+                        (Theme.green, selVals),
+                    ]
+                case .selectedBreakdown:
+                    return selectedZones.sorted().map { z in
+                        (Self.zoneColor(z), buckets.map { Double($0.zoneSteps[z]) })
+                    }
+                }
+            }()
+            let peakVal = max(10.0, seriesList.flatMap(\.values).max() ?? 10.0)
+
+            Canvas { ctx, size in
+                for frac in [0.25, 0.5, 0.75] {
+                    let y = size.height * CGFloat(frac)
+                    var gPath = Path()
+                    gPath.move(to: CGPoint(x: 0, y: y))
+                    gPath.addLine(to: CGPoint(x: size.width, y: y))
+                    ctx.stroke(gPath, with: .color(Theme.line.opacity(0.65)), lineWidth: 1)
+                }
+
+                guard buckets.count >= 2 else { return }
+                for series in seriesList {
+                    var path = Path()
+                    for (idx, val) in series.values.enumerated() {
+                        let x = CGFloat(idx) / CGFloat(max(1, buckets.count - 1)) * size.width
+                        let y = size.height - 6 - CGFloat(min(1.0, max(0.0, val / peakVal))) * (size.height - 14)
+                        if idx == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                        else { path.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                    ctx.stroke(path, with: .color(series.color), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                }
+
+                if let sel = scrubbedIndex, sel >= 0, sel < buckets.count {
+                    let sx = CGFloat(sel) / CGFloat(max(1, buckets.count - 1)) * size.width
+                    var vLine = Path()
+                    vLine.move(to: CGPoint(x: sx, y: 0))
+                    vLine.addLine(to: CGPoint(x: sx, y: size.height))
+                    ctx.stroke(vLine, with: .color(.white), style: StrokeStyle(lineWidth: 1.8))
+
+                    for series in seriesList where sel < series.values.count {
+                        let val = series.values[sel]
+                        let sy = size.height - 6 - CGFloat(min(1.0, max(0.0, val / peakVal))) * (size.height - 14)
+                        let rect = CGRect(x: sx - 4, y: sy - 4, width: 8, height: 8)
+                        ctx.fill(Path(ellipseIn: rect), with: .color(series.color))
+                        ctx.stroke(Path(ellipseIn: rect), with: .color(.white), lineWidth: 1.3)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let frac = min(1.0, max(0.0, drag.location.x / w))
+                        scrubbedIndex = min(buckets.count - 1, max(0, Int((frac * Double(buckets.count - 1)).rounded())))
+                    }
+            )
+        }
+        .accessibilityIdentifier("whoop-steps-scrub-canvas")
     }
 }
 

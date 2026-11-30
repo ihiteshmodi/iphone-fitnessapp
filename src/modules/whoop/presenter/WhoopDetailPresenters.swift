@@ -105,6 +105,85 @@ public struct WhoopSleepDetailModel: Equatable, Sendable {
     public var tempBaselineBand: WhoopSignalBaselineBand? = nil
 }
 
+public enum WhoopStepsResolution: String, CaseIterable, Equatable, Sendable {
+    case h1 = "1h"
+    case m30 = "30m"
+    case m15 = "15m"
+    case m5 = "5m"
+    case m1 = "1m"
+
+    public var bucketMinutes: Int {
+        switch self {
+        case .h1: return 60
+        case .m30: return 30
+        case .m15: return 15
+        case .m5: return 5
+        case .m1: return 1
+        }
+    }
+
+    public var usesOneHourFocusWindow: Bool {
+        self == .m5 || self == .m1
+    }
+}
+
+public enum WhoopStepsComparisonMode: String, CaseIterable, Equatable, Sendable {
+    case selectedVsAll = "selected_vs_all"
+    case selectedBreakdown = "selected_breakdown"
+
+    public var title: String {
+        switch self {
+        case .selectedVsAll: return "Selected vs. All"
+        case .selectedBreakdown: return "Selected Zones Breakdown"
+        }
+    }
+}
+
+public struct WhoopStepsTimelineBucket: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let startMinuteOfDay: Int
+    public let endMinuteOfDay: Int
+    public let shortLabel: String
+    public let rangeLabel: String
+    public let zoneSteps: [Int] // [z0..z5]
+    public let walkSteps: Int
+    public let runSteps: Int
+
+    public func steps(selectedZones: Set<Int>) -> Int {
+        selectedZones.reduce(0) { acc, z in
+            guard z >= 0 && z < zoneSteps.count else { return acc }
+            return acc + zoneSteps[z]
+        }
+    }
+
+    public static func groupedInt(_ value: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        formatter.locale = Locale(identifier: "en_US")
+        return formatter.string(from: NSNumber(value: value)) ?? String(value)
+    }
+
+    public func readoutText(mode: WhoopStepsComparisonMode, selectedZones: Set<Int>) -> String {
+        switch mode {
+        case .selectedVsAll:
+            let sel = steps(selectedZones: selectedZones)
+            let all = steps(selectedZones: Set(0...5))
+            return "\(Self.groupedInt(sel)) counted (\(Self.groupedInt(all)) all zones)"
+        case .selectedBreakdown:
+            let ordered = selectedZones.filter { $0 >= 0 && $0 < zoneSteps.count }.sorted()
+            guard !ordered.isEmpty else { return "No zones checked" }
+            let totalSel = ordered.reduce(0) { $0 + zoneSteps[$1] }
+            let parts: [String] = ordered.map { z in
+                let cnt = zoneSteps[z]
+                let pct = totalSel > 0 ? Int((Double(cnt) / Double(totalSel) * 100.0).rounded()) : 0
+                return "Z\(z): \(Self.groupedInt(cnt)) steps (\(pct)%)"
+            }
+            return parts.joined(separator: " · ")
+        }
+    }
+}
+
 public struct WhoopHourlyStepsSlot: Identifiable, Equatable, Sendable {
     public var id: Int { hour }
     public let hour: Int
@@ -130,6 +209,86 @@ public struct WhoopStepsDetailModel: Equatable, Sendable {
     public let runSteps: Int
     public let rejectedNonGaitTicks: Int
     public let divisorUsed: Double
+    public var minuteZoneTicks: [[Int]] = []
+    public var minuteWalkTicks: [Int] = []
+    public var minuteRunTicks: [Int] = []
+
+    public func peakActiveHour(selectedZones: Set<Int>) -> Int {
+        if let bestSel = hourlySlots.max(by: { $0.steps(selectedZones: selectedZones) < $1.steps(selectedZones: selectedZones) }),
+           bestSel.steps(selectedZones: selectedZones) > 0 {
+            return bestSel.hour
+        }
+        if let bestAll = hourlySlots.max(by: { $0.steps(selectedZones: Set(0...5)) < $1.steps(selectedZones: Set(0...5)) }),
+           bestAll.steps(selectedZones: Set(0...5)) > 0 {
+            return bestAll.hour
+        }
+        return 8
+    }
+
+    public func activeHours(selectedZones: Set<Int>) -> [Int] {
+        let matching = hourlySlots.filter { $0.steps(selectedZones: Set(0...5)) > 0 }.map(\.hour)
+        return matching.isEmpty ? [peakActiveHour(selectedZones: selectedZones)] : matching
+    }
+
+    public func timelineBuckets(resolution: WhoopStepsResolution, focusedHour: Int) -> [WhoopStepsTimelineBucket] {
+        let clampedHour = max(0, min(23, focusedHour))
+        let windowStartMin = resolution.usesOneHourFocusWindow ? (clampedHour * 60) : 0
+        let windowEndMin = resolution.usesOneHourFocusWindow ? (clampedHour * 60 + 60) : 1440
+        let stepMin = resolution.bucketMinutes
+        let div = max(0.5, divisorUsed)
+        func scale(_ ticks: Int) -> Int { Int((Double(ticks) / div).rounded()) }
+        func hm(_ minOfDay: Int) -> String {
+            String(format: "%02d:%02d", (minOfDay / 60) % 24, minOfDay % 60)
+        }
+
+        let hasMinuteGrid = (minuteZoneTicks.count == 1440)
+        var out: [WhoopStepsTimelineBucket] = []
+        var bucketIdx = 0
+        var m = windowStartMin
+        while m < windowEndMin {
+            let mEnd = min(windowEndMin - 1, m + stepMin - 1)
+            var zAcc = [0, 0, 0, 0, 0, 0]
+            var wAcc = 0
+            var rAcc = 0
+            if hasMinuteGrid {
+                for curM in m...mEnd {
+                    for z in 0..<6 { zAcc[z] += minuteZoneTicks[curM][z] }
+                    wAcc += minuteWalkTicks[curM]
+                    rAcc += minuteRunTicks[curM]
+                }
+            } else if resolution == .h1, (m / 60) < hourlySlots.count {
+                let slot = hourlySlots[m / 60]
+                return hourlySlots.map { s in
+                    WhoopStepsTimelineBucket(
+                        id: s.hour,
+                        startMinuteOfDay: s.hour * 60,
+                        endMinuteOfDay: s.hour * 60 + 59,
+                        shortLabel: "\(s.label)",
+                        rangeLabel: String(format: "%02d:00–%02d:59", s.hour, s.hour),
+                        zoneSteps: s.zoneSteps,
+                        walkSteps: s.walkSteps,
+                        runSteps: s.runSteps
+                    )
+                }
+            }
+            let zScaled = zAcc.map(scale)
+            let shortLbl = hm(m)
+            let rangeLbl = stepMin == 1 ? hm(m) : "\(hm(m))–\(hm(mEnd))"
+            out.append(WhoopStepsTimelineBucket(
+                id: bucketIdx,
+                startMinuteOfDay: m,
+                endMinuteOfDay: mEnd,
+                shortLabel: shortLbl,
+                rangeLabel: rangeLbl,
+                zoneSteps: zScaled,
+                walkSteps: scale(wAcc),
+                runSteps: scale(rAcc)
+            ))
+            bucketIdx += 1
+            m += stepMin
+        }
+        return out
+    }
 }
 
 public enum WhoopDetailPresenters {
@@ -729,6 +888,9 @@ public enum WhoopDetailPresenters {
         var walkTicksByHour = [Int](repeating: 0, count: 24)
         var runTicksByHour = [Int](repeating: 0, count: 24)
         var rejTicksByHour = [Int](repeating: 0, count: 24)
+        var zTicksByMin = Array(repeating: [0, 0, 0, 0, 0, 0], count: 1440)
+        var walkTicksByMin = [Int](repeating: 0, count: 1440)
+        var runTicksByMin = [Int](repeating: 0, count: 1440)
 
         if rows.count >= 2 {
             let hasClass = rows.contains { $0.optionalInt("activity_class") != nil }
@@ -743,17 +905,27 @@ public enum WhoopDetailPresenters {
                 let delta = WhoopStepsEngine.u16WrapDelta(prev: pCnt, cur: cCnt)
                 guard WhoopStepsEngine.isPlausibleDelta(delta, elapsedSec: cTs - pTs) else { continue }
 
-                let h = max(0, min(23, calendar.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(cTs)))))
+                let dt = Date(timeIntervalSince1970: TimeInterval(cTs))
+                let h = max(0, min(23, calendar.component(.hour, from: dt)))
+                let m = max(0, min(59, calendar.component(.minute, from: dt)))
+                let minIdx = h * 60 + m
                 let cls = cur.optionalInt("activity_class")
                 if filterGaitOnly && hasClass && cls == 0 {
                     rejTicksByHour[h] += delta
                     continue
                 }
-                if cls == 2 { runTicksByHour[h] += delta } else { walkTicksByHour[h] += delta }
+                if cls == 2 {
+                    runTicksByHour[h] += delta
+                    runTicksByMin[minIdx] += delta
+                } else {
+                    walkTicksByHour[h] += delta
+                    walkTicksByMin[minIdx] += delta
+                }
 
                 let bpm = WhoopSubstrateGates.plausibleHrOrZero(cur.optionalInt("hr"))
                 let z = bpm > 0 ? WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones) : 0
                 zTicksByHour[h][z] += delta
+                zTicksByMin[minIdx][z] += delta
             }
         }
 
@@ -790,7 +962,10 @@ public enum WhoopDetailPresenters {
             walkSteps: totalWalk,
             runSteps: totalRun,
             rejectedNonGaitTicks: totalRej,
-            divisorUsed: divisor
+            divisorUsed: divisor,
+            minuteZoneTicks: zTicksByMin,
+            minuteWalkTicks: walkTicksByMin,
+            minuteRunTicks: runTicksByMin
         )
     }
 

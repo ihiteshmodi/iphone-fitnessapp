@@ -83,4 +83,101 @@ final class WhoopDetailPresentersTests: XCTestCase {
         XCTAssertNotNil(detail.tempBaselineBand)
         XCTAssertEqual(detail.tempBaselineBand?.median ?? 0, 35.15, accuracy: 0.5)
     }
+
+    func testStepsDetailSupportsMultiResolutionSlicingOneHourFocusAndDualComparisonModes() throws {
+        let store = try WhoopStore.inMemory()
+        let day = try XCTUnwrap(ISODate("2026-11-30"))
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let bounds = try XCTUnwrap(WhoopSubstrateGates.calendarDayBounds(for: day, calendar: cal))
+
+        // Seed 1 Hz steps inside 08:25..08:28:
+        // - 08:25 (minute 505): +410 steps at 108 bpm (Zone 1)
+        // - 08:26 (minute 506): +590 steps at 128 bpm (Zone 2)
+        // - 08:27 (minute 507): +100 steps at 88 bpm  (Zone 0)
+        var runningCount = 1_000
+        let start0825 = bounds.dayStartSec + (8 * 3600) + (25 * 60)
+        try store.db.execute(
+            "INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr, step_count, activity_class) VALUES ('', ?, ?, 1, 108, ?, 1)",
+            [.int((start0825 - 1) * 1000), .int(start0825 - 1), .int(Int64(runningCount))]
+        )
+        for s in 0..<205 {
+            runningCount += 2
+            let ts = start0825 + Int64(s % 55) + Int64((s / 55) * 0)
+            let monoTs = start0825 + Int64(s) // spans 08:25:00 .. 08:28:24? Wait: keep inside 08:25..08:29!
+            _ = ts
+            _ = monoTs
+        }
+        // Let's insert clean 1-second ticks strictly inside 08:25 (205 ticks * 2 = 410 in 50s -> wait: maxTicksPerSecond = 4, so +4 per sec * 102s or +3 per sec!)
+        try store.db.execute("DELETE FROM decoded_onehz", [])
+        runningCount = 1_000
+        var curTs = start0825 - 1
+        try store.db.execute(
+            "INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr, step_count, activity_class) VALUES ('', ?, ?, 1, 108, ?, 1)",
+            [.int(curTs * 1000), .int(curTs), .int(Int64(runningCount))]
+        )
+        var seq = 2
+        // 410 ticks at 108 bpm (Zone 1) across 08:25:00..08:26:49 (103 seconds, <= 4 ticks/s)
+        var remZ1 = 410
+        while remZ1 > 0 {
+            curTs += 1
+            let step = min(4, remZ1)
+            runningCount += step
+            remZ1 -= step
+            try store.db.execute(
+                "INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr, step_count, activity_class) VALUES ('', ?, ?, ?, 108, ?, 1)",
+                [.int(curTs * 1000), .int(curTs), .int(Int64(seq)), .int(Int64(runningCount))]
+            )
+            seq += 1
+        }
+        // 590 ticks at 128 bpm (Zone 2) across next 148 seconds (still inside 08:25..08:29!)
+        var remZ2 = 590
+        while remZ2 > 0 {
+            curTs += 1
+            let step = min(4, remZ2)
+            runningCount += step
+            remZ2 -= step
+            try store.db.execute(
+                "INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr, step_count, activity_class) VALUES ('', ?, ?, ?, 128, ?, 1)",
+                [.int(curTs * 1000), .int(curTs), .int(Int64(seq)), .int(Int64(runningCount))]
+            )
+            seq += 1
+        }
+        // 100 ticks at 88 bpm (Zone 0) across next 25 seconds (ends around 08:29:35, strictly inside 08:25–08:29!)
+        var remZ0 = 100
+        while remZ0 > 0 {
+            curTs += 1
+            let step = min(4, remZ0)
+            runningCount += step
+            remZ0 -= step
+            try store.db.execute(
+                "INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr, step_count, activity_class) VALUES ('', ?, ?, ?, 88, ?, 1)",
+                [.int(curTs * 1000), .int(curTs), .int(Int64(seq)), .int(Int64(runningCount))]
+            )
+            seq += 1
+        }
+
+        let zones = WhoopTrainingZones(source: "manual", boundsBpm: [100, 120, 140, 160, 175], maxHrBpm: 190)
+        let det = try WhoopDetailPresenters.buildStepsDetail(
+            whoopDb: store.db, on: day, zones: zones, stepTicksPerStep: 1.0, filterGaitOnly: true, calendar: cal
+        )
+
+        let selected: Set<Int> = [1, 2]
+        XCTAssertEqual(det.peakActiveHour(selectedZones: selected), 8)
+        XCTAssertEqual(det.timelineBuckets(resolution: .h1, focusedHour: 8).count, 24)
+        XCTAssertEqual(det.timelineBuckets(resolution: .m30, focusedHour: 8).count, 48)
+        XCTAssertEqual(det.timelineBuckets(resolution: .m15, focusedHour: 8).count, 96)
+
+        let fiveMinBuckets = det.timelineBuckets(resolution: .m5, focusedHour: 8)
+        XCTAssertEqual(fiveMinBuckets.count, 12)
+        let b0825 = try XCTUnwrap(fiveMinBuckets.first(where: { $0.rangeLabel == "08:25–08:29" }))
+        XCTAssertEqual(b0825.steps(selectedZones: selected), 1_000)
+        XCTAssertEqual(b0825.steps(selectedZones: Set(0...5)), 1_100)
+        XCTAssertEqual(b0825.readoutText(mode: .selectedVsAll, selectedZones: selected), "1,000 counted (1,100 all zones)")
+        XCTAssertEqual(b0825.readoutText(mode: .selectedBreakdown, selectedZones: selected), "Z1: 410 steps (41%) · Z2: 590 steps (59%)")
+
+        let oneMinBuckets = det.timelineBuckets(resolution: .m1, focusedHour: 8)
+        XCTAssertEqual(oneMinBuckets.count, 60)
+        XCTAssertEqual(oneMinBuckets.reduce(0) { $0 + $1.steps(selectedZones: selected) }, 1_000)
+    }
 }
