@@ -19,3 +19,9 @@ Feature: Part 3 Core Physiological Engine (kAlgoVersion = 133)
   Scenario: Self-excluded 28d Readiness composite, calibrated logistic score, tempIllnessFlag, and Exercise-Protected 0-21 Strain & Energy
     When computing Readiness on day D against 20 prior days of ln_rmssd, rhr, and resp_rate
     Then valuesBefore strictly excludes day D, Autonomic 0.70 splits across HRV+RHR, |Z| > 5.0 abstains, tempIllnessFlag fires elevated on >=2 consecutive z >= 2.0 nights (or lutealConfound during luteal phase), and Banister net TRIMP prevents quiet afternoon sitting from debiting morning exercise while mapping 0..400 net TRIMP to 0..21 Strain
+
+  Scenario: Stress Curve overlays workout bands and meal ate_at markers so training and post-meal spikes are distinguished from resting stress
+    Given on 2026-11-30 wake offset is 05:02, meals were logged at "09:00" ("Morning") and "13:15" ("Lunch"), and a workout session ran from 16:10 to 17:05
+    When WhoopDayTimelineEventsService resolves intraday annotations for 2026-11-30
+    Then it returns the wake marker at minute 302, two ordered meal markers at minutes 540 and 795, and a workout band spanning minutes 970 through 1025 labeled "Workout"
+

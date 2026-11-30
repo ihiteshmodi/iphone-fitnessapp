@@ -198,4 +198,48 @@ final class WhoopCoreAnalyticsTests: XCTestCase {
         ))
         XCTAssertEqual(energy.totalKcal, energy.basalKcal + energy.activeKcal, accuracy: 0.001)
     }
+
+    func testDayTimelineEventsResolvesWakeOffsetMealAteAtMarkersAndWorkoutBandsForStressOverlay() throws {
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+
+        let day = try XCTUnwrap(ISODate("2026-11-30"))
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let bounds = try XCTUnwrap(WhoopSubstrateGates.calendarDayBounds(for: day, calendar: cal))
+
+        // Wake offset at 05:02 (302 min after midnight) stored as integer ms in window_json
+        let wakeEpoch = bounds.dayStartSec + 302 * 60
+        let onsetEpoch = bounds.dayStartSec - 180 * 60
+        try whoopDb.execute(
+            "INSERT INTO day_result (day_id, algo_version, payload_json, window_json, computed_at) VALUES (?, 133, '{}', ?, ?)",
+            [.text(day.string), .text("{\"onset_ms\":\(onsetEpoch * 1000),\"offset_ms\":\(wakeEpoch * 1000)}"), .int(wakeEpoch)]
+        )
+
+        // Two logged meals in diet_meal_times + one extra with ate_at
+        try fitnessDb.execute("INSERT INTO diet_meal_times (day, meal, ate_at) VALUES ('2026-11-30', 'Morning', '09:00')")
+        try fitnessDb.execute("INSERT INTO diet_meal_times (day, meal, ate_at) VALUES ('2026-11-30', 'Lunch', '13:15')")
+
+        // Workout session 16:10 -> 17:05 (minutes 970..1025)
+        let wStart = bounds.dayStartSec + 970 * 60
+        let wEnd = bounds.dayStartSec + 1025 * 60
+        _ = try WorkoutSessionService(fitnessDb: fitnessDb).startSession(
+            id: "w-stress-1", performedOn: day, kind: .lifting, sport: "Strength", startTs: wStart
+        )
+        try fitnessDb.execute("UPDATE workout_sessions SET end_ts = ? WHERE id = 'w-stress-1'", [.int(wEnd)])
+
+        let events = try WhoopDayTimelineEventsService.resolve(
+            whoopDb: whoopDb, fitnessDb: fitnessDb, on: day, calendar: cal
+        )
+
+        XCTAssertEqual(events.wakeMarker?.minuteOfDay, 302)
+        XCTAssertEqual(events.mealMarkers.map(\.minuteOfDay), [540, 795])
+        XCTAssertEqual(events.mealMarkers.map(\.title), ["Morning", "Lunch"])
+        XCTAssertEqual(events.workoutBands.count, 1)
+        XCTAssertEqual(events.workoutBands[0].startMinuteOfDay, 970)
+        XCTAssertEqual(events.workoutBands[0].endMinuteOfDay, 1025)
+        XCTAssertEqual(events.workoutBands[0].badgeLabel, "Workout")
+        XCTAssertTrue(events.contextNote(forHour: 16)?.contains("Workout") == true)
+    }
 }

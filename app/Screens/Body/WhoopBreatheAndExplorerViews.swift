@@ -19,6 +19,7 @@ struct WhoopBreatheAndStressView: View {
     @State private var lastPhaseIndex = -1
     @State private var lastCycleNum = 0
     @State private var stressPoints: [WhoopHourlyStressPoint] = []
+    @State private var timelineEvents: WhoopDayTimelineEvents?
     @State private var alertness: WhoopAlertnessForecast?
     @State private var rsaRespRateText: String?
     @State private var savedBanner: String?
@@ -254,10 +255,11 @@ struct WhoopBreatheAndStressView: View {
             }
 
             if stressPoints.count >= 2 {
-                let pts = stressPoints.map {
-                    ChartPoint(label: $0.label, value: $0.score, series: "Stress")
-                }
-                TrendChart(points: pts, height: 132, seriesColors: ["Stress": Theme.amber])
+                AnnotatedStressCurveView(
+                    points: stressPoints,
+                    events: timelineEvents,
+                    height: 138
+                )
                 let wakeAvg = WhoopMath.mean(stressPoints.filter { !$0.isAsleep }.map(\.score)).map { Int($0.rounded()) } ?? 0
                 let sleepAvg = WhoopMath.mean(stressPoints.filter(\.isAsleep).map(\.score)).map { Int($0.rounded()) } ?? 0
                 Text("Waking mean \(wakeAvg)/100 vs nocturnal sleep mean \(sleepAvg)/100 (Baevsky SI from R-R intervals).")
@@ -348,6 +350,9 @@ struct WhoopBreatheAndStressView: View {
         stressPoints = (try? WhoopStressCurveEngine.build24HourCurve(
             whoopDb: db, day: targetDay, rhr: rhr, maxHr: maxHr, sleepSpan: span
         )) ?? []
+        timelineEvents = try? WhoopDayTimelineEventsService.resolve(
+            whoopDb: db, fitnessDb: services.db, on: targetDay
+        )
 
         if let respRow = snap.contributors.first(where: { $0.id == "resp" }) {
             rsaRespRateText = "\(respRow.ringLabel) br/m"
@@ -376,6 +381,7 @@ struct WhoopStressDetailView: View {
 
     @State private var currentDay: ISODate
     @State private var stressPoints: [WhoopHourlyStressPoint] = []
+    @State private var timelineEvents: WhoopDayTimelineEvents?
     @State private var alertness: WhoopAlertnessForecast?
 
     init(initialDay: ISODate) {
@@ -478,10 +484,11 @@ struct WhoopStressDetailView: View {
             }
 
             if stressPoints.count >= 2 {
-                let pts = stressPoints.map {
-                    ChartPoint(label: "\($0.label):00", value: $0.score, series: "Stress")
-                }
-                TrendChart(points: pts, height: 156, seriesColors: ["Stress": Theme.amber])
+                AnnotatedStressCurveView(
+                    points: stressPoints,
+                    events: timelineEvents,
+                    height: 162
+                )
                 let wakeAvg = WhoopMath.mean(stressPoints.filter { !$0.isAsleep }.map(\.score)).map { Int($0.rounded()) } ?? 0
                 let sleepAvg = WhoopMath.mean(stressPoints.filter(\.isAsleep).map(\.score)).map { Int($0.rounded()) } ?? 0
                 HStack(spacing: 12) {
@@ -540,6 +547,7 @@ struct WhoopStressDetailView: View {
     private func reload() {
         guard let db = whoop.db else {
             stressPoints = []
+            timelineEvents = nil
             alertness = nil
             return
         }
@@ -554,6 +562,9 @@ struct WhoopStressDetailView: View {
         stressPoints = (try? WhoopStressCurveEngine.build24HourCurve(
             whoopDb: db, day: currentDay, rhr: rhr, maxHr: maxHr, sleepSpan: span
         )) ?? []
+        timelineEvents = try? WhoopDayTimelineEventsService.resolve(
+            whoopDb: db, fitnessDb: services.db, on: currentDay
+        )
 
         if let sleep = snap?.sleep, sleep.totalSleepMinutes > 0 {
             let wakeHour: Double = {
@@ -571,6 +582,186 @@ struct WhoopStressDetailView: View {
         } else {
             alertness = nil
         }
+    }
+}
+
+/// 24-Hour yellow Baevsky Stress Curve with translucent Workout bands (`[start_ts, end_ts]` + top `Workout` pill),
+/// vertical Meal (`ate_at`) markers, and smooth finger-drag scrubber.
+struct AnnotatedStressCurveView: View {
+    let points: [WhoopHourlyStressPoint]
+    let events: WhoopDayTimelineEvents?
+    var height: CGFloat = 156
+
+    @State private var selectedIndex: Int?
+
+    var body: some View {
+        let firstHour = points.first?.hour ?? 0
+        let lastHour = max(firstHour + 1, points.last?.hour ?? 23)
+        let minMin = Double(firstHour * 60)
+        let maxMin = Double(lastHour * 60 + 59)
+        let spanMin = max(60.0, maxMin - minMin)
+
+        VStack(alignment: .leading, spacing: 6) {
+            if let idx = selectedIndex, idx >= 0, idx < points.count {
+                let pt = points[idx]
+                let ctx = events?.contextNote(forHour: pt.hour)
+                HStack(spacing: 8) {
+                    Text("\(pt.label):00")
+                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(Theme.amber)
+                    Text("Stress \(Int(pt.score.rounded())) / 100")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Theme.text)
+                    if let ctx {
+                        Pill(text: ctx, tone: .green)
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        selectedIndex = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundColor(Theme.muted)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Theme.card2)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            GeometryReader { geo in
+                let w = max(1, geo.size.width)
+                let h = max(1, geo.size.height)
+                let scores = points.map(\.score)
+                let low = max(0.0, (scores.min() ?? 0.0) - 8.0)
+                let high = min(100.0, max(low + 15.0, (scores.max() ?? 100.0) + 8.0))
+
+                ZStack(alignment: .topLeading) {
+                    // Subtle grid lines
+                    ForEach([0.2, 0.5, 0.8], id: \.self) { frac in
+                        Path { p in
+                            let y = h * CGFloat(frac)
+                            p.move(to: CGPoint(x: 0, y: y))
+                            p.addLine(to: CGPoint(x: w, y: y))
+                        }
+                        .stroke(Theme.line.opacity(0.65), lineWidth: 1)
+                    }
+
+                    // Translucent Workout bands + compact top "Workout" pill badge
+                    if let bands = events?.workoutBands {
+                        ForEach(bands) { band in
+                            let x0 = w * CGFloat(min(1.0, max(0.0, (Double(band.startMinuteOfDay) - minMin) / spanMin)))
+                            let x1 = w * CGFloat(min(1.0, max(0.0, (Double(band.endMinuteOfDay) - minMin) / spanMin)))
+                            let bw = max(8, x1 - x0)
+
+                            Rectangle()
+                                .fill(Theme.green.opacity(0.14))
+                                .overlay(
+                                    Rectangle()
+                                        .stroke(Theme.green.opacity(0.45), lineWidth: 1)
+                                )
+                                .frame(width: bw, height: h)
+                                .offset(x: min(w - bw, x0))
+
+                            Text(band.badgeLabel)
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(Theme.onGreen)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Theme.green)
+                                .clipShape(Capsule())
+                                .offset(x: min(max(2, x0), max(2, w - 54)), y: 4)
+                                .accessibilityIdentifier("stress-workout-pill-\(band.id)")
+                        }
+                    }
+
+                    // Vertical dashed markers for logged meal timestamps (`ate_at`)
+                    if let meals = events?.mealMarkers {
+                        ForEach(meals) { meal in
+                            let mx = w * CGFloat(min(1.0, max(0.0, (Double(meal.minuteOfDay) - minMin) / spanMin)))
+                            Path { p in
+                                p.move(to: CGPoint(x: mx, y: 0))
+                                p.addLine(to: CGPoint(x: mx, y: h))
+                            }
+                            .stroke(Theme.greenSoft.opacity(0.65), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+
+                            Circle()
+                                .fill(Theme.greenSoft)
+                                .frame(width: 5, height: 5)
+                                .position(x: mx, y: h - 6)
+                        }
+                    }
+
+                    // Yellow Baevsky Stress line
+                    Canvas { ctx, size in
+                        guard points.count >= 2 else { return }
+                        let coords: [CGPoint] = points.enumerated().map { idx, pt in
+                            let x = CGFloat(idx) / CGFloat(max(1, points.count - 1)) * size.width
+                            let yFrac = (pt.score - low) / max(1.0, high - low)
+                            let y = size.height - 8 - CGFloat(min(1.0, max(0.0, yFrac))) * (size.height - 20)
+                            return CGPoint(x: x, y: y)
+                        }
+                        var path = Path()
+                        path.move(to: coords[0])
+                        for c in coords.dropFirst() {
+                            path.addLine(to: c)
+                        }
+                        ctx.stroke(path, with: .color(Theme.amber), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+
+                        if let sel = selectedIndex, sel >= 0, sel < coords.count {
+                            let sc = coords[sel]
+                            var vLine = Path()
+                            vLine.move(to: CGPoint(x: sc.x, y: 0))
+                            vLine.addLine(to: CGPoint(x: sc.x, y: size.height))
+                            ctx.stroke(vLine, with: .color(.white.opacity(0.92)), style: StrokeStyle(lineWidth: 1.8))
+                            ctx.fill(Path(ellipseIn: CGRect(x: sc.x - 4.5, y: sc.y - 4.5, width: 9, height: 9)), with: .color(Theme.amber))
+                            ctx.stroke(Path(ellipseIn: CGRect(x: sc.x - 4.5, y: sc.y - 4.5, width: 9, height: 9)), with: .color(.white), lineWidth: 1.5)
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            let frac = min(1.0, max(0.0, drag.location.x / w))
+                            selectedIndex = min(points.count - 1, max(0, Int((frac * Double(points.count - 1)).rounded())))
+                        }
+                )
+            }
+            .frame(height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+            HStack {
+                Text("\(points.first?.label ?? "00"):00")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(Theme.muted)
+                Spacer()
+                if let events, (!events.workoutBands.isEmpty || !events.mealMarkers.isEmpty) {
+                    HStack(spacing: 10) {
+                        if !events.workoutBands.isEmpty {
+                            HStack(spacing: 4) {
+                                RoundedRectangle(cornerRadius: 2).fill(Theme.green.opacity(0.45)).frame(width: 8, height: 8)
+                                Text("Workout (\(events.workoutBands.count))").font(.system(size: 10)).foregroundColor(Theme.muted)
+                            }
+                        }
+                        if !events.mealMarkers.isEmpty {
+                            HStack(spacing: 4) {
+                                Circle().fill(Theme.greenSoft).frame(width: 6, height: 6)
+                                Text("Meals (\(events.mealMarkers.count))").font(.system(size: 10)).foregroundColor(Theme.muted)
+                            }
+                        }
+                    }
+                }
+                Spacer()
+                Text("\(points.last?.label ?? "23"):00")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(Theme.muted)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("whoop-annotated-stress-chart")
     }
 }
 
