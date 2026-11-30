@@ -8,6 +8,7 @@ public enum GlobalSearchDestination: Equatable, Hashable, Sendable {
     case strain
     case longevityVo2
     case stepsAndZones
+    case wakingPostMeal
     case trendMetric(String)
     case workoutToday
     case workoutHistory
@@ -95,10 +96,18 @@ public enum GlobalSearchIndex {
             GlobalSearchEntry(
                 id: "screen.steps",
                 title: "Steps & HR Zone 0–5 Calculator",
-                subtitle: "Hourly step line chart, Zone 0–5 filter & gait divisor",
+                subtitle: "Minute-wise & hourly step line chart, Zone 0–5 filter & gait divisor",
                 category: "Body",
                 keywords: ["steps", "gait", "walk", "run", "zone 0", "zone 2", "step calculator"],
                 destination: .stepsAndZones
+            ),
+            GlobalSearchEntry(
+                id: "screen.waking.postmeal",
+                title: "Waking & Post-Meal HR / Skin Temp",
+                subtitle: "24h stacked HR & skin temperature scrubber with Wake, Meal & Workout +25m jump pills",
+                category: "Body",
+                keywords: ["waking", "post-meal", "post meal", "skin temp", "temperature", "heart rate", "thermogenic", "+25m"],
+                destination: .wakingPostMeal
             ),
             GlobalSearchEntry(
                 id: "screen.workout.history",

@@ -781,6 +781,8 @@ public struct WhoopMetricTrendBundle: Equatable, Sendable {
 public enum WhoopMetricsExplorerService {
     /// Complete 22-variable physiological catalogue (`>= 20` variables required by checklist).
     public static let catalogue: [WhoopMetricDefinition] = [
+        .init(id: "heart_rate", title: "Heart Rate", unit: "bpm", category: "Cardio"),
+        .init(id: "skin_temp", title: "Skin Temperature", unit: "°C", category: "Wellness"),
         .init(id: "rmssd", title: "HRV (rMSSD)", unit: "ms", category: "Autonomic"),
         .init(id: "hrv_cv", title: "HRV Stability (CV)", unit: "%", category: "Autonomic"),
         .init(id: "sdnn", title: "Whole-Sleep SDNN", unit: "ms", category: "Autonomic"),
@@ -815,9 +817,45 @@ public enum WhoopMetricsExplorerService {
         tempUnit: TemperatureUnitPreference = .celsius
     ) throws -> WhoopMetricTrendBundle {
         let baseDef = catalogue.first { $0.id == metricId } ?? .init(id: metricId, title: metricId, unit: "", category: "Other")
-        let def: WhoopMetricDefinition = metricId == "skin_temp_adc"
+        let def: WhoopMetricDefinition = (metricId == "skin_temp_adc" || metricId == "skin_temp")
             ? WhoopMetricDefinition(id: baseDef.id, title: baseDef.title, unit: tempUnit.label, category: baseDef.category)
             : baseDef
+
+        if metricId == "heart_rate" || metricId == "skin_temp" {
+            let col = metricId == "heart_rate" ? "hr" : "skin_temp_c"
+            let guardClause = metricId == "heart_rate" ? "hr >= 25 AND hr <= 230" : "skin_temp_c >= 24.0 AND skin_temp_c <= 42.5"
+            let rows = try whoopDb.query("""
+                SELECT strftime('%Y-%m-%d', rec_ts, 'unixepoch', 'localtime') AS d, AVG(\(col)) AS val
+                FROM decoded_onehz
+                WHERE \(guardClause)
+                GROUP BY d
+                ORDER BY d ASC
+                """)
+            let allPts: [WhoopMetricTrendPoint] = rows.compactMap { r in
+                guard let v = r.optionalDouble("val"), v.isFinite else { return nil }
+                let dStr = r.text("d")
+                guard !dStr.isEmpty else { return nil }
+                let conv = metricId == "skin_temp" ? tempUnit.convert(celsius: v) : v
+                return WhoopMetricTrendPoint(date: dStr, value: conv)
+            }
+            let windowPts = allPts.filter { $0.date >= startDate.string && $0.date <= endDate.string }
+            let baselineVals = Array(allPts.filter { $0.date <= endDate.string }.suffix(28).map(\.value))
+            let med = WhoopMath.median(baselineVals)
+            let madScaled: Double? = {
+                guard let m = med, baselineVals.count >= 4 else { return nil }
+                let devs = baselineVals.map { abs($0 - m) }
+                guard let mad = WhoopMath.median(devs) else { return nil }
+                return max(0.01, 1.4826 * mad)
+            }()
+            return WhoopMetricTrendBundle(
+                definition: def,
+                points: windowPts,
+                median28d: med,
+                bandLow: (med != nil && madScaled != nil) ? (med! - madScaled!) : nil,
+                bandHigh: (med != nil && madScaled != nil) ? (med! + madScaled!) : nil
+            )
+        }
+
         let allRows = try whoopDb.query(
             "SELECT date, value FROM metric_series WHERE key = ? AND value IS NOT NULL ORDER BY date ASC",
             [.text(metricId)]

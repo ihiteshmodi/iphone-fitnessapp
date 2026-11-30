@@ -784,12 +784,18 @@ struct WhoopMetricsExplorerView: View {
     @State private var customStart = Date().addingTimeInterval(-30 * 86_400)
     @State private var customEnd = Date()
     @State private var bundle: WhoopMetricTrendBundle?
+    @State private var intradayBinning: WhoopIntradayBinning = .m5
+    @State private var intradayDay: ISODate = ISODate("2026-11-30")!
+    @State private var intradaySeries: WhoopIntradayHrTempSeries?
     @State private var tempUnit: TemperatureUnitPreference = .celsius
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 controlsCard
+                if selectedMetricId == "heart_rate" || selectedMetricId == "skin_temp" {
+                    intradayBinningCard
+                }
                 chartCard
             }
             .padding(16)
@@ -804,9 +810,11 @@ struct WhoopMetricsExplorerView: View {
                 didApplyInitialMetric = true
             }
             tempUnit = (try? services.appDefaults.load().temperatureUnit) ?? .celsius
+            intradayDay = initialDay
             if let db = whoop.db,
                let maxDateStr = try? db.query("SELECT MAX(date) AS md FROM metric_series").first?.optionalText("md"),
                let iso = ISODate(maxDateStr) {
+                intradayDay = iso
                 let parts = iso.string.split(separator: "-").compactMap { Int($0) }
                 if parts.count == 3, let endDt = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) {
                     customEnd = endDt
@@ -819,6 +827,8 @@ struct WhoopMetricsExplorerView: View {
         .onChange(of: rangeWindow) { _ in reload() }
         .onChange(of: customStart) { _ in reload() }
         .onChange(of: customEnd) { _ in reload() }
+        .onChange(of: intradayBinning) { _ in reloadIntraday() }
+        .onChange(of: intradayDay) { _ in reloadIntraday() }
         .accessibilityIdentifier("whoop-metrics-explorer-view")
     }
 
@@ -851,6 +861,83 @@ struct WhoopMetricsExplorerView: View {
             }
         }
         .card()
+    }
+
+    private var intradayBinningCard: some View {
+        let isHr = (selectedMetricId == "heart_rate")
+        let unitText = isHr ? "bpm" : tempUnit.label
+        let pts: [ChartPoint] = (intradaySeries?.buckets ?? []).compactMap { b in
+            guard let v = isHr ? b.avgHrBpm : b.avgTempDisplay else { return nil }
+            return ChartPoint(label: b.clockLabel, value: v, series: isHr ? "Heart Rate" : "Skin Temp")
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionLabel("Intraday \(isHr ? "Heart Rate" : "Skin Temperature") · \(intradayDay.string)")
+                Spacer()
+                DatePicker(
+                    "Day",
+                    selection: Binding(
+                        get: { BodyDates.date(from: intradayDay) },
+                        set: { intradayDay = BodyDates.day(from: $0) }
+                    ),
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+            }
+
+            HStack(spacing: 5) {
+                ForEach(WhoopIntradayBinning.allCases, id: \.rawValue) { bin in
+                    let active = (intradayBinning == bin)
+                    Button(bin.label) { intradayBinning = bin }
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(active ? Theme.onGreen : Theme.text)
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .background(active ? Theme.green : Theme.card2)
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("whoop-explorer-bin-\(bin.label)")
+                }
+            }
+
+            if pts.count >= 2 {
+                TrendChart(
+                    points: pts,
+                    height: 152,
+                    seriesColors: [
+                        "Heart Rate": Theme.red,
+                        "Skin Temp": Theme.greenSoft,
+                    ]
+                )
+                Text("Binned at \(intradayBinning.label) from 1 Hz WHOOP telemetry (\(unitText)).")
+                    .font(.system(size: 11)).foregroundColor(Theme.muted)
+            } else {
+                Text("No 1 Hz samples recorded on \(intradayDay.string) for \(isHr ? "Heart Rate" : "Skin Temperature").")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted)
+            }
+
+            NavigationLink {
+                WhoopWakingPostMealInspectorView(initialDay: intradayDay)
+            } label: {
+                HStack {
+                    Text("Open Waking & Post-Meal HR / Temp Inspector (+25m Jump Pills)")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(Theme.green)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Theme.green)
+                }
+                .padding(10)
+                .background(Theme.card2)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("whoop-explorer-open-waking-postmeal")
+        }
+        .card()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("whoop-explorer-intraday-card")
     }
 
     private var chartCard: some View {
@@ -922,11 +1009,381 @@ struct WhoopMetricsExplorerView: View {
         bundle = try? WhoopMetricsExplorerService.loadTrend(
             whoopDb: db, metricId: selectedMetricId, startDate: startIso, endDate: endIso, tempUnit: tempUnit
         )
+        reloadIntraday()
+    }
+
+    private func reloadIntraday() {
+        guard selectedMetricId == "heart_rate" || selectedMetricId == "skin_temp" else { return }
+        intradaySeries = try? WhoopWakingPostMealEngine.loadIntradaySeries(
+            whoopDb: whoop.db, on: intradayDay, binning: intradayBinning, tempUnit: tempUnit
+        )
     }
 
     private func isoFromDate(_ d: Date) -> ISODate {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
         let s = String(format: "%04d-%02d-%02d", c.year ?? 2026, c.month ?? 1, c.day ?? 1)
         return ISODate(s) ?? initialDay
+    }
+}
+
+/// Dedicated 24-Hour Heart Rate & Skin Temperature Stacked Scrubber ("Through the night" layout:
+/// no Y-axes, Start Time bottom-left, End Time bottom-right, vertical white finger scrubber,
+/// Wake / Meal / Workout markers, and one-tap `+25 min` event zoom pills).
+struct WhoopWakingPostMealInspectorView: View {
+    let initialDay: ISODate
+    @EnvironmentObject private var services: Services
+    @EnvironmentObject private var whoop: WhoopBLEManager
+
+    @State private var currentDay: ISODate
+    @State private var model: WhoopWakingPostMealInspectorModel?
+
+    init(initialDay: ISODate) {
+        self.initialDay = initialDay
+        _currentDay = State(initialValue: initialDay)
+    }
+
+    private var today: ISODate { services.clock.today() }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                dayBar
+                if let m = model {
+                    eventJumpPillsCard(m)
+                    stackedDualLineCard(m)
+                }
+            }
+            .padding(16)
+        }
+        .screenBackground()
+        .navigationTitle("Waking & Post-Meal HR / Temp")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .onAppear(perform: reload)
+        .onChange(of: currentDay) { _ in reload() }
+        .accessibilityIdentifier("whoop-waking-postmeal-screen")
+    }
+
+    private var dayBar: some View {
+        HStack {
+            Button {
+                currentDay = currentDay.adding(days: -1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Theme.green)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.card)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("waking-postmeal-prev-day")
+
+            Spacer()
+            DatePicker(
+                "Date",
+                selection: Binding(
+                    get: { BodyDates.date(from: currentDay) },
+                    set: { currentDay = BodyDates.day(from: $0) }
+                ),
+                in: ...BodyDates.date(from: today),
+                displayedComponents: .date
+            )
+            .labelsHidden()
+            .accessibilityIdentifier("waking-postmeal-date-picker")
+            Spacer()
+
+            let canNext = currentDay < today
+            Button {
+                if canNext { currentDay = currentDay.adding(days: 1) }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(canNext ? Theme.green : Theme.muted.opacity(0.35))
+                    .frame(width: 34, height: 34)
+                    .background(Theme.card)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canNext)
+            .accessibilityIdentifier("waking-postmeal-next-day")
+        }
+    }
+
+    private func eventJumpPillsCard(_ m: WhoopWakingPostMealInspectorModel) -> some View {
+        let pills = m.events.allEventJumpPills
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel("One-Tap Event Jump Pills (+25m Scrubber Lock)")
+                Spacer()
+                if m.activeEventId != nil {
+                    Button("Reset 24h") {
+                        model = m.resettingFullDay(binning: .m5)
+                    }
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(Theme.green)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("waking-postmeal-reset-24h")
+                }
+            }
+
+            if pills.isEmpty {
+                Text("No Wake, Meal (ate_at), or Workout timestamps logged on \(currentDay.string) yet — full 24h scrubbable curve shown below.")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(Theme.muted)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(pills) { pill in
+                            let isActive = (m.activeEventId == pill.id)
+                            Button(pill.displayPillLabel) {
+                                let res: WhoopIntradayBinning = m.binning == .m5 ? .m5 : .m1
+                                model = m.focusing(onEvent: pill, resolution: res)
+                            }
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(isActive ? Theme.onGreen : Theme.text)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(isActive ? Theme.green : Theme.card2)
+                            .overlay(
+                                Capsule()
+                                    .stroke(isActive ? Theme.green : Theme.line, lineWidth: 1)
+                            )
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("waking-postmeal-pill-\(pill.id)")
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 5) {
+                ForEach(WhoopIntradayBinning.allCases, id: \.rawValue) { bin in
+                    let active = (m.binning == bin)
+                    Button(bin.label) {
+                        model = m.withBinning(bin)
+                    }
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(active ? Theme.onGreen : Theme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 26)
+                    .background(active ? Theme.green : Theme.card2)
+                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("waking-postmeal-bin-\(bin.label)")
+                }
+            }
+        }
+        .card(padding: 12)
+    }
+
+    private func stackedDualLineCard(_ m: WhoopWakingPostMealInspectorModel) -> some View {
+        let buckets = m.visibleBuckets
+        let hasAny = buckets.contains(where: \.hasData)
+        let spanMin = Double(max(1, m.windowEndMin - m.windowStartMin))
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionLabel("Heart Rate & Skin Temp (\(m.tempUnit.label)) · \(m.binning.label) Binning")
+                Spacer()
+                Text("No Y-axis · Drag to scrub")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(Theme.muted)
+            }
+
+            if !hasAny {
+                Text("No 1 Hz heart-rate or skin-temperature samples recorded on \(m.day.string) in this window.")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(Theme.muted)
+            } else {
+                GeometryReader { geo in
+                    let w = max(1, geo.size.width)
+                    let h = max(1, geo.size.height)
+                    let halfH = h * 0.5
+                    let hrVals = buckets.compactMap(\.avgHrBpm)
+                    let hrLo = (hrVals.min() ?? 50) - 2
+                    let hrHi = max(hrLo + 6, (hrVals.max() ?? 110) + 2)
+                    let tmpVals = buckets.compactMap(\.avgTempDisplay)
+                    let tmpLo = (tmpVals.min() ?? 33.0) - 0.15
+                    let tmpHi = max(tmpLo + 0.4, (tmpVals.max() ?? 36.5) + 0.15)
+
+                    ZStack(alignment: .topLeading) {
+                        // Workout shaded spans inside visible window
+                        ForEach(m.events.workoutBands) { wb in
+                            if wb.endMinuteOfDay >= m.windowStartMin && wb.startMinuteOfDay <= m.windowEndMin {
+                                let x0 = w * CGFloat(min(1.0, max(0.0, Double(wb.startMinuteOfDay - m.windowStartMin) / spanMin)))
+                                let x1 = w * CGFloat(min(1.0, max(0.0, Double(wb.endMinuteOfDay - m.windowStartMin) / spanMin)))
+                                Rectangle()
+                                    .fill(Theme.green.opacity(0.11))
+                                    .frame(width: max(4, x1 - x0), height: h)
+                                    .offset(x: x0)
+                            }
+                        }
+
+                        // Wake & Meal vertical dashed annotation lines
+                        ForEach(m.events.allEventJumpPills) { ev in
+                            if ev.minuteOfDay >= m.windowStartMin && ev.minuteOfDay <= m.windowEndMin {
+                                let ex = w * CGFloat(min(1.0, max(0.0, Double(ev.minuteOfDay - m.windowStartMin) / spanMin)))
+                                let markerColor: Color = ev.kind == "wake" ? Theme.gold : (ev.kind == "meal" ? Theme.amber : Theme.green)
+                                Path { p in
+                                    p.move(to: CGPoint(x: ex, y: 0))
+                                    p.addLine(to: CGPoint(x: ex, y: h))
+                                }
+                                .stroke(markerColor.opacity(0.7), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                            }
+                        }
+
+                        // Horizontal divider between stacked HR lane and Skin Temp lane
+                        Path { p in
+                            p.move(to: CGPoint(x: 0, y: halfH))
+                            p.addLine(to: CGPoint(x: w, y: halfH))
+                        }
+                        .stroke(Theme.line, lineWidth: 1)
+
+                        Text("HEART RATE")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(Theme.muted)
+                            .offset(x: 8, y: 6)
+
+                        Text("SKIN TEMP (\(m.tempUnit.label))")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(Theme.muted)
+                            .offset(x: 8, y: halfH + 6)
+
+                        Canvas { ctx, size in
+                            let laneH = size.height * 0.5
+                            // Upper lane: HR
+                            var hrPath = Path()
+                            var hrStarted = false
+                            for (idx, b) in buckets.enumerated() {
+                                guard let bpm = b.avgHrBpm else { continue }
+                                let x = CGFloat(idx) / CGFloat(max(1, buckets.count - 1)) * size.width
+                                let frac = min(1.0, max(0.0, (bpm - hrLo) / max(1.0, hrHi - hrLo)))
+                                let y = laneH - 8 - CGFloat(frac) * (laneH - 24)
+                                if !hrStarted {
+                                    hrPath.move(to: CGPoint(x: x, y: y))
+                                    hrStarted = true
+                                } else {
+                                    hrPath.addLine(to: CGPoint(x: x, y: y))
+                                }
+                            }
+                            ctx.stroke(hrPath, with: .color(Theme.red), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+
+                            // Lower lane: Skin Temp
+                            var tmpPath = Path()
+                            var tmpStarted = false
+                            for (idx, b) in buckets.enumerated() {
+                                guard let td = b.avgTempDisplay else { continue }
+                                let x = CGFloat(idx) / CGFloat(max(1, buckets.count - 1)) * size.width
+                                let frac = min(1.0, max(0.0, (td - tmpLo) / max(0.1, tmpHi - tmpLo)))
+                                let y = size.height - 8 - CGFloat(frac) * (laneH - 24)
+                                if !tmpStarted {
+                                    tmpPath.move(to: CGPoint(x: x, y: y))
+                                    tmpStarted = true
+                                } else {
+                                    tmpPath.addLine(to: CGPoint(x: x, y: y))
+                                }
+                            }
+                            ctx.stroke(tmpPath, with: .color(Theme.greenSoft), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+
+                            // Vertical white finger-scrubber line + intersection dots
+                            if let sel = m.selectedBucketIndex, sel >= 0, sel < buckets.count {
+                                let sx = CGFloat(sel) / CGFloat(max(1, buckets.count - 1)) * size.width
+                                var vLine = Path()
+                                vLine.move(to: CGPoint(x: sx, y: 0))
+                                vLine.addLine(to: CGPoint(x: sx, y: size.height))
+                                ctx.stroke(vLine, with: .color(.white), style: StrokeStyle(lineWidth: 2.0))
+
+                                if let bpm = buckets[sel].avgHrBpm {
+                                    let frac = min(1.0, max(0.0, (bpm - hrLo) / max(1.0, hrHi - hrLo)))
+                                    let sy = laneH - 8 - CGFloat(frac) * (laneH - 24)
+                                    let r = CGRect(x: sx - 4.5, y: sy - 4.5, width: 9, height: 9)
+                                    ctx.fill(Path(ellipseIn: r), with: .color(Theme.red))
+                                    ctx.stroke(Path(ellipseIn: r), with: .color(.white), lineWidth: 1.5)
+                                }
+                                if let td = buckets[sel].avgTempDisplay {
+                                    let frac = min(1.0, max(0.0, (td - tmpLo) / max(0.1, tmpHi - tmpLo)))
+                                    let sy = size.height - 8 - CGFloat(frac) * (laneH - 24)
+                                    let r = CGRect(x: sx - 4.5, y: sy - 4.5, width: 9, height: 9)
+                                    ctx.fill(Path(ellipseIn: r), with: .color(Theme.greenSoft))
+                                    ctx.stroke(Path(ellipseIn: r), with: .color(.white), lineWidth: 1.5)
+                                }
+                            }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { drag in
+                                guard !buckets.isEmpty else { return }
+                                let frac = min(1.0, max(0.0, drag.location.x / w))
+                                let idx = min(buckets.count - 1, max(0, Int((frac * Double(buckets.count - 1)).rounded())))
+                                var copy = m
+                                copy.selectedBucketIndex = idx
+                                copy.focusedEventNote = nil
+                                model = copy
+                            }
+                    )
+                }
+                .frame(height: 184)
+                .background(Theme.card2.opacity(0.45))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityIdentifier("waking-postmeal-dual-canvas")
+
+                // Start Time bottom-left · End Time bottom-right (no Y-axis clutter)
+                HStack {
+                    Text(m.startTimeLabel)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundColor(Theme.muted)
+                    Spacer()
+                    Text(m.endTimeLabel)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundColor(Theme.muted)
+                }
+
+                // SELECTED readout box below the chart
+                if let sel = m.selectedBucket {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("SELECTED · \(sel.clockLabel)")
+                                .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                                .foregroundColor(.white)
+                            if let note = m.focusedEventNote {
+                                Text(note)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundColor(Theme.green)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        Text(sel.avgHrBpm.map { "\(Int($0.rounded())) bpm" } ?? "— bpm")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(Theme.red)
+                        Text("·")
+                            .foregroundColor(Theme.muted)
+                        Text(sel.avgTempDisplay.map { String(format: "%.1f %@", $0, m.tempUnit.label) } ?? "— \(m.tempUnit.label)")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(Theme.greenSoft)
+                    }
+                    .padding(10)
+                    .background(Theme.card2)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("waking-postmeal-selected-readout")
+                }
+            }
+        }
+        .card(padding: 13)
+    }
+
+    private func reload() {
+        let unit = (try? services.appDefaults.load().temperatureUnit) ?? .celsius
+        model = try? WhoopWakingPostMealEngine.buildInspector(
+            whoopDb: whoop.db,
+            fitnessDb: services.db,
+            on: currentDay,
+            binning: .m5,
+            tempUnit: unit
+        )
     }
 }

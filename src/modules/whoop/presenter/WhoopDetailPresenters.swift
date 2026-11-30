@@ -258,6 +258,7 @@ public struct WhoopStepsDetailModel: Equatable, Sendable {
                 }
             } else if resolution == .h1, (m / 60) < hourlySlots.count {
                 let slot = hourlySlots[m / 60]
+                _ = slot
                 return hourlySlots.map { s in
                     WhoopStepsTimelineBucket(
                         id: s.hour,

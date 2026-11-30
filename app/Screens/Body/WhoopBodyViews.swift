@@ -271,6 +271,29 @@ struct WhoopBodyEntrySection: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("whoop-open-steps-detail")
+
+            NavigationLink {
+                WhoopWakingPostMealInspectorView(initialDay: shownDay)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "flame.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundColor(Theme.red)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Waking & Post-Meal HR / Skin Temp")
+                            .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
+                        Text("24h dual-line scrubber · Wake, Meal & Workout +25m jump pills")
+                            .font(.system(size: 10.5)).foregroundColor(Theme.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Theme.muted)
+                }
+                .card(padding: 10)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("whoop-open-waking-postmeal")
         }
     }
 }
