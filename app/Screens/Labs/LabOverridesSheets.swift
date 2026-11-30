@@ -333,28 +333,67 @@ struct LabJsonInserterSheet: View {
                 }
 
                 Section("Import / Export Lab JSON (All \(catalogue.markers.count) Markers)") {
-                    Text("Export the full \(catalogue.markers.count)-marker AI template (every marker includes ID, name, unit, description, included=false, value=null), then upload a .json file or paste the filled JSON below.")
+                    Text("Export the full \(catalogue.markers.count)-marker AI template (every marker includes ID, name, unit, description, included=false, value=null), then choose a .json file or paste the filled JSON below.")
                         .font(.system(size: 12)).foregroundColor(Theme.muted)
 
-                    HStack {
-                        Button("Choose .json File…") {
-                            pickingFile = true
+                    // Separate rows + borderless style so SwiftUI Form never combines Choose File with Export ShareSheet!
+                    Button {
+                        sharedFile = nil
+                        pickingFile = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "folder.badge.plus").foregroundColor(Theme.green)
+                            Text("Choose a JSON file (.json)")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundColor(Theme.green)
+                            Spacer()
+                            Text("Open")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(Theme.muted)
                         }
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .accessibilityIdentifier("labs-json-choose-file")
-
-                        Spacer()
-
-                        Button("Export Blank AI Template (\(catalogue.markers.count))") {
-                            if let data = try? LabJsonTemplateService(db: db, catalogue: catalogue).exportTemplateJSON(includeExistingDraws: false) {
-                                let url = FileManager.default.temporaryDirectory.appendingPathComponent("labs-ai-template.json")
-                                try? data.write(to: url, options: .atomic)
-                                sharedFile = LabShareItem(url: url)
-                            }
-                        }
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .accessibilityIdentifier("labs-json-export-blank")
                     }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("labs-json-choose-file")
+
+                    let docsFiles = Self.discoveredDocumentJsonFiles()
+                    if !docsFiles.isEmpty {
+                        ForEach(docsFiles, id: \.path) { docUrl in
+                            Button {
+                                if let data = try? Data(contentsOf: docUrl) {
+                                    pendingDataToConfirm = data
+                                }
+                            } label: {
+                                HStack {
+                                    Image(systemName: "doc.text.fill").foregroundColor(Theme.greenSoft)
+                                    Text("Load \(docUrl.lastPathComponent) (from App Folder)")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundColor(Theme.text)
+                                    Spacer()
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityIdentifier("labs-json-doc-\(docUrl.lastPathComponent)")
+                        }
+                    }
+
+                    Button {
+                        pickingFile = false
+                        if let data = try? LabJsonTemplateService(db: db, catalogue: catalogue).exportTemplateJSON(includeExistingDraws: false) {
+                            let url = FileManager.default.temporaryDirectory.appendingPathComponent("labs-ai-template.json")
+                            try? data.write(to: url, options: .atomic)
+                            sharedFile = LabShareItem(url: url)
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "square.and.arrow.up").foregroundColor(Theme.muted)
+                            Text("Export Blank AI Template (\(catalogue.markers.count) markers)")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Theme.text)
+                            Spacer()
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("labs-json-export-blank")
 
                     Button("Load Sample Payload") {
                         jsonText = """
@@ -408,9 +447,9 @@ struct LabJsonInserterSheet: View {
             .sheet(isPresented: $managingProfiles, onDismiss: reloadProfiles) {
                 LabProfilesSheet(db: db)
             }
-            .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.json]) { result in
+            .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.json, .plainText, .data], allowsMultipleSelection: false) { result in
                 do {
-                    let url = try result.get()
+                    guard let url = try result.get().first else { return }
                     let accessed = url.startAccessingSecurityScopedResource()
                     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                     let data = try Data(contentsOf: url)
@@ -438,6 +477,20 @@ struct LabJsonInserterSheet: View {
             .sheet(item: $sharedFile) { item in ShareSheet(items: [item.url]) }
             .errorAlert($errorMessage)
         }
+    }
+
+    private static func discoveredDocumentJsonFiles() -> [URL] {
+        guard let docs = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false) else {
+            return []
+        }
+        let dirs = [docs, docs.appendingPathComponent("Inbox", isDirectory: true)]
+        var urls: [URL] = []
+        for dir in dirs {
+            if let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                urls.append(contentsOf: items.filter { $0.pathExtension.lowercased() == "json" })
+            }
+        }
+        return urls.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     private func reloadProfiles() {

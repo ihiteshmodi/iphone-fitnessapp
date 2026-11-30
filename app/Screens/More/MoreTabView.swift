@@ -1,5 +1,6 @@
 import FitnessCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MoreTabView: View {
     @EnvironmentObject private var services: Services
@@ -10,6 +11,11 @@ struct MoreTabView: View {
     @State private var shareItem: MoreShareItem?
     @State private var isImporterPresented = false
     @State private var isWhoopImporterPresented = false
+    @State private var isFoodJsonImporterPresented = false
+    @State private var isWorkoutJsonImporterPresented = false
+    @State private var pendingFoodJsonData: Data?
+    @State private var pendingWorkoutJsonData: Data?
+    @State private var jsonImportNoticeText: String?
     @State private var importedNotice = false
     @State private var whoopImportedNotice = false
     @State private var fileToRestore: URL?
@@ -67,6 +73,61 @@ struct MoreTabView: View {
         .sheet(isPresented: $showingGlobalSearch) { GlobalSearchSheet() }
         .dataFileImporter(isPresented: $isImporterPresented, errorMessage: $errorMessage) { importedNotice = true }
         .whoopFileImporter(isPresented: $isWhoopImporterPresented, errorMessage: $errorMessage) { whoopImportedNotice = true }
+        .fileImporter(isPresented: $isFoodJsonImporterPresented, allowedContentTypes: [.json, .plainText, .data], allowsMultipleSelection: false) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                pendingFoodJsonData = try Data(contentsOf: url)
+            } catch {
+                errorMessage = MoreErrorText.message(for: error)
+            }
+        }
+        .fileImporter(isPresented: $isWorkoutJsonImporterPresented, allowedContentTypes: [.json, .plainText, .data], allowsMultipleSelection: false) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                pendingWorkoutJsonData = try Data(contentsOf: url)
+            } catch {
+                errorMessage = MoreErrorText.message(for: error)
+            }
+        }
+        .confirmationDialog(
+            "Import Foods & Diet JSON",
+            isPresented: Binding(get: { pendingFoodJsonData != nil }, set: { if !$0 { pendingFoodJsonData = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Import Foods, Recipes & Saved Diets Only") {
+                if let d = pendingFoodJsonData { importFoodJson(d, applyPlan: false) }
+                pendingFoodJsonData = nil
+            }
+            Button("Import Foods & Apply Active Diet Plan from Today") {
+                if let d = pendingFoodJsonData { importFoodJson(d, applyPlan: true) }
+                pendingFoodJsonData = nil
+            }
+            Button("Cancel", role: .cancel) { pendingFoodJsonData = nil }
+        }
+        .confirmationDialog(
+            "Import Workouts & Routines JSON",
+            isPresented: Binding(get: { pendingWorkoutJsonData != nil }, set: { if !$0 { pendingWorkoutJsonData = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Import Exercises, Routines & Saved Workouts Only") {
+                if let d = pendingWorkoutJsonData { importWorkoutJson(d, replaceActive: false) }
+                pendingWorkoutJsonData = nil
+            }
+            Button("Import & Replace Active Workout Plan") {
+                if let d = pendingWorkoutJsonData { importWorkoutJson(d, replaceActive: true) }
+                pendingWorkoutJsonData = nil
+            }
+            Button("Cancel", role: .cancel) { pendingWorkoutJsonData = nil }
+        }
+        .alert("JSON Imported", isPresented: Binding(get: { jsonImportNoticeText != nil }, set: { if !$0 { jsonImportNoticeText = nil } })) {
+            Button("OK", role: .cancel) { jsonImportNoticeText = nil }
+        } message: {
+            Text(jsonImportNoticeText ?? "")
+        }
         .errorAlert($errorMessage)
         .errorAlert($model.errorMessage)
         .confirmationDialog("Replace your data with this file?", isPresented: Binding(get: { fileToRestore != nil }, set: { if !$0 { fileToRestore = nil } }),
@@ -259,6 +320,52 @@ struct MoreTabView: View {
         }
     }
 
+    private func exportFoodsJson() {
+        do {
+            let today = services.clock.today()
+            let data = try FoodDietJsonService(services.db).exportJSON(on: today)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("foods-and-diet-\(today.string).json")
+            try data.write(to: url, options: .atomic)
+            shareItem = MoreShareItem(url: url)
+        } catch {
+            errorMessage = MoreErrorText.message(for: error)
+        }
+    }
+
+    private func importFoodJson(_ data: Data, applyPlan: Bool) {
+        do {
+            let today = services.clock.today()
+            let res = try FoodDietJsonService(services.db).importJSON(data, applyActiveDietPlanFrom: applyPlan ? today : nil)
+            session.didChange()
+            jsonImportNoticeText = "Foods created: \(res.foodsCreated), updated: \(res.foodsUpdated), recipes: \(res.recipesUpserted), saved diets: \(res.savedDietsUpserted)."
+        } catch {
+            errorMessage = MoreErrorText.message(for: error)
+        }
+    }
+
+    private func exportWorkoutsJson() {
+        do {
+            let today = services.clock.today()
+            let data = try WorkoutPlanJsonService(services.db).exportJSON(on: today)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("workouts-and-routines-\(today.string).json")
+            try data.write(to: url, options: .atomic)
+            shareItem = MoreShareItem(url: url)
+        } catch {
+            errorMessage = MoreErrorText.message(for: error)
+        }
+    }
+
+    private func importWorkoutJson(_ data: Data, replaceActive: Bool) {
+        do {
+            let today = services.clock.today()
+            let res = try WorkoutPlanJsonService(services.db).importJSON(data, replaceActivePlan: replaceActive, on: today)
+            session.didChange()
+            jsonImportNoticeText = "Imported routines: \(res.routinesUpserted), saved workouts: \(res.savedWorkoutsUpserted)\(res.activePlanReplaced ? ", and replaced active plan" : "")."
+        } catch {
+            errorMessage = MoreErrorText.message(for: error)
+        }
+    }
+
     private var toolsCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionLabel("Tools")
@@ -271,6 +378,42 @@ struct MoreTabView: View {
             .buttonStyle(.plain)
             .padding(.top, 4)
             .accessibilityIdentifier("diet-review-export")
+            Button(action: exportFoodsJson) {
+                MoreRow(title: "Export Foods & Diet Plan (.json)", subtitle: "All foods with macros, micros, aminos, GL, cost, recipes & saved diets for AI audit") {
+                    Image(systemName: "square.and.arrow.up").foregroundColor(Theme.green)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .accessibilityIdentifier("more-export-foods-json")
+            Button { isFoodJsonImporterPresented = true } label: {
+                MoreRow(title: "Import Foods (.json)", subtitle: "Load AI-updated foods, recipes & diet templates while preserving meal ticks") {
+                    Image(systemName: "square.and.arrow.down").foregroundColor(Theme.greenSoft)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .accessibilityIdentifier("more-import-foods-json")
+            Button(action: exportWorkoutsJson) {
+                MoreRow(title: "Export Workouts & Routines (.json)", subtitle: "Exercises, active workout days, routines & saved workouts as JSON") {
+                    Image(systemName: "square.and.arrow.up").foregroundColor(Theme.green)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .accessibilityIdentifier("more-export-workouts-json")
+            Button { isWorkoutJsonImporterPresented = true } label: {
+                MoreRow(title: "Import Workouts (.json)", subtitle: "Load exercises, routines & workout templates while preserving logged sets") {
+                    Image(systemName: "square.and.arrow.down").foregroundColor(Theme.greenSoft)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .accessibilityIdentifier("more-import-workouts-json")
             NavigationLink { SupplementsView() } label: {
                 MoreRow(title: "Supplements", subtitle: "Your supplements checked, the full library (also what not to buy), multivitamin what if") {
                     Image(systemName: "chevron.right").foregroundColor(Theme.muted)

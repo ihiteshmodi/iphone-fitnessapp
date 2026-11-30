@@ -1004,8 +1004,15 @@ struct LabsSettingsSheet: View {
             .sheet(item: $sharedFile) { item in
                 ShareSheet(items: [item.url])
             }
-            .fileImporter(isPresented: $importingJson, allowedContentTypes: [.json]) { result in
-                handleJsonImport(result)
+            .fileImporter(isPresented: $importingJson, allowedContentTypes: [.json, .plainText, .data], allowsMultipleSelection: false) { result in
+                switch result {
+                case .failure(let err):
+                    errorMessage = err.localizedDescription
+                case .success(let urls):
+                    if let first = urls.first {
+                        handleJsonImport(.success(first))
+                    }
+                }
             }
             .confirmationDialog(
                 "Which profile should receive this Lab / DNA JSON?",

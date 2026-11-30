@@ -1,5 +1,6 @@
 import FitnessCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Edit plan (mockup 6). `focusDayId` opens with that day expanded. The caller provides the NavigationStack.
 struct EditPlanView: View {
@@ -17,6 +18,9 @@ struct EditPlanView: View {
     @State private var showingSavedWorkouts = false
     @State private var showingRoutines = false
     @State private var showingMuscleTargets = false
+    @State private var sharedWorkoutJsonURL: URL?
+    @State private var importingWorkoutJson = false
+    @State private var pendingWorkoutJsonData: Data?
 
     init(focusDayId: Int? = nil) {
         self.focusDayId = focusDayId
@@ -56,6 +60,20 @@ struct EditPlanView: View {
             Section {
                 libraryRow("Saved workouts", id: "plan-saved-workouts") { showingSavedWorkouts = true }
                 libraryRow("Routines", id: "plan-routines") { showingRoutines = true }
+                libraryRow("Export Workouts & Routines (.json)", id: "plan-export-workouts-json") {
+                    do {
+                        let today = services.clock.today()
+                        let data = try WorkoutPlanJsonService(services.db).exportJSON(on: today)
+                        let url = FileManager.default.temporaryDirectory.appendingPathComponent("workouts-and-routines-\(today.string).json")
+                        try data.write(to: url, options: .atomic)
+                        sharedWorkoutJsonURL = url
+                    } catch {
+                        model.errorMessage = error.localizedDescription
+                    }
+                }
+                libraryRow("Import Workouts (.json)", id: "plan-import-workouts-json") {
+                    importingWorkoutJson = true
+                }
             }
             .listRowBackground(Theme.card)
             if let coverage = model.coverage {
@@ -123,6 +141,48 @@ struct EditPlanView: View {
             if let coverage = model.coverage {
                 MuscleSetTargetsSheet(model: model, items: coverage.weekly)
             }
+        }
+        .sheet(isPresented: Binding(get: { sharedWorkoutJsonURL != nil }, set: { if !$0 { sharedWorkoutJsonURL = nil } })) {
+            if let sharedWorkoutJsonURL { ShareSheet(items: [sharedWorkoutJsonURL]) }
+        }
+        .fileImporter(isPresented: $importingWorkoutJson, allowedContentTypes: [.json, .plainText, .data], allowsMultipleSelection: false) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                pendingWorkoutJsonData = try Data(contentsOf: url)
+            } catch {
+                model.errorMessage = error.localizedDescription
+            }
+        }
+        .confirmationDialog(
+            "Import Workouts & Routines JSON",
+            isPresented: Binding(get: { pendingWorkoutJsonData != nil }, set: { if !$0 { pendingWorkoutJsonData = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Import Exercises, Routines & Saved Workouts Only") {
+                if let d = pendingWorkoutJsonData {
+                    do {
+                        _ = try WorkoutPlanJsonService(services.db).importJSON(d, replaceActivePlan: false, on: services.clock.today())
+                        session.didChange()
+                    } catch {
+                        model.errorMessage = error.localizedDescription
+                    }
+                }
+                pendingWorkoutJsonData = nil
+            }
+            Button("Import & Replace Active Workout Plan") {
+                if let d = pendingWorkoutJsonData {
+                    do {
+                        _ = try WorkoutPlanJsonService(services.db).importJSON(d, replaceActivePlan: true, on: services.clock.today())
+                        session.didChange()
+                    } catch {
+                        model.errorMessage = error.localizedDescription
+                    }
+                }
+                pendingWorkoutJsonData = nil
+            }
+            Button("Cancel", role: .cancel) { pendingWorkoutJsonData = nil }
         }
         .alert("Name the routine", isPresented: Binding(get: { dayToSave != nil }, set: { if !$0 { dayToSave = nil } })) {
             TextField("Name", text: $routineName).accessibilityIdentifier("routine-name-field")

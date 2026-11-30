@@ -1,5 +1,6 @@
 import FitnessCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct FoodRow: Identifiable {
     let food: Food
@@ -50,6 +51,11 @@ struct DietFoodsView: View {
     @State private var editing: Food?
     @State private var creatingFood = false
     @State private var creatingRecipe = false
+    @State private var importingFoodJson = false
+    @State private var pendingFoodJsonData: Data?
+    @State private var sharedFoodJsonURL: URL?
+    @State private var jsonStatusBanner: String?
+    @State private var errorMessage: String?
 
     private let filters: [FoodKind?] = [nil, .food, .topping, .supplement, .herb, .liquid, .packaged, .recipe]
 
@@ -90,6 +96,36 @@ struct DietFoodsView: View {
             .buttonStyle(PrimaryButtonStyle(ghost: true))
             .font(.system(size: 14))
 
+            HStack(spacing: 10) {
+                Button("Export Foods & Diet (.json)") {
+                    do {
+                        let today = services.clock.today()
+                        let data = try FoodDietJsonService(services.db).exportJSON(on: today)
+                        let url = FileManager.default.temporaryDirectory.appendingPathComponent("foods-and-diet-\(today.string).json")
+                        try data.write(to: url, options: .atomic)
+                        sharedFoodJsonURL = url
+                    } catch {
+                        errorMessage = error.localizedDescription
+                    }
+                }
+                .accessibilityIdentifier("foods-export-json-button")
+
+                Button("Import Foods (.json)") {
+                    importingFoodJson = true
+                }
+                .accessibilityIdentifier("foods-import-json-button")
+            }
+            .buttonStyle(PrimaryButtonStyle(ghost: true))
+            .font(.system(size: 12.5))
+
+            if let jsonStatusBanner {
+                Text(jsonStatusBanner)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Theme.green)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("foods-json-status-banner")
+            }
+
             VStack(spacing: 0) {
                 ForEach(model.rows) { row in
                     if row.food.isRecipe {
@@ -110,7 +146,48 @@ struct DietFoodsView: View {
         }
         .sheet(isPresented: $creatingFood) { DietFoodFormSheet(services: services, food: nil) { _ in model.load() } }
         .sheet(isPresented: $creatingRecipe) { DietRecipeFormSheet(services: services, recipe: nil) { _ in model.load() } }
+        .sheet(isPresented: Binding(get: { sharedFoodJsonURL != nil }, set: { if !$0 { sharedFoodJsonURL = nil } })) {
+            if let sharedFoodJsonURL { ShareSheet(items: [sharedFoodJsonURL]) }
+        }
+        .fileImporter(isPresented: $importingFoodJson, allowedContentTypes: [.json, .plainText, .data], allowsMultipleSelection: false) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                pendingFoodJsonData = try Data(contentsOf: url)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        .confirmationDialog(
+            "Import Foods & Diet JSON",
+            isPresented: Binding(get: { pendingFoodJsonData != nil }, set: { if !$0 { pendingFoodJsonData = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Import Foods, Recipes & Saved Diets Only") {
+                if let data = pendingFoodJsonData { runFoodJsonImport(data, applyPlan: false) }
+                pendingFoodJsonData = nil
+            }
+            Button("Import Foods & Apply Active Diet Plan from Today") {
+                if let data = pendingFoodJsonData { runFoodJsonImport(data, applyPlan: true) }
+                pendingFoodJsonData = nil
+            }
+            Button("Cancel", role: .cancel) { pendingFoodJsonData = nil }
+        }
+        .errorAlert($errorMessage)
         .task(id: session.revision) { model.load() }
+    }
+
+    private func runFoodJsonImport(_ data: Data, applyPlan: Bool) {
+        do {
+            let today = services.clock.today()
+            let res = try FoodDietJsonService(services.db).importJSON(data, applyActiveDietPlanFrom: applyPlan ? today : nil)
+            jsonStatusBanner = "Imported JSON: +\(res.foodsCreated) new, \(res.foodsUpdated) updated foods\(res.activePlanApplied ? " · Plan updated" : "") ✓"
+            model.load()
+            session.didChange()
+        } catch {
+            errorMessage = (error as? ValidationError)?.message ?? error.localizedDescription
+        }
     }
 
     private func rowView(_ row: FoodRow) -> some View {
