@@ -11,8 +11,11 @@ final class PhaseBUITests: XCTestCase {
         let anyEl = element(id)
         XCTAssertTrue(anyEl.waitForExistence(timeout: 10) || scrollUntilHittable(anyEl), "missing \(id)", file: file, line: line)
         let target = app.buttons[id].exists ? app.buttons[id].firstMatch : anyEl
-        for _ in 0..<12 where target.exists && target.frame.minY < 100 { app.swipeDown() }
-        for _ in 0..<12 where target.exists && (!target.isHittable || target.frame.maxY >= app.frame.maxY - 110) { app.swipeUp() }
+        let inNavBar = app.navigationBars.buttons[id].exists
+        if !inNavBar {
+            for _ in 0..<12 where target.exists && target.frame.minY < 100 { app.swipeDown() }
+            for _ in 0..<12 where target.exists && (!target.isHittable || target.frame.maxY >= app.frame.maxY - 110) { app.swipeUp() }
+        }
         target.tap()
     }
 
