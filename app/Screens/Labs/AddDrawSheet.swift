@@ -689,7 +689,7 @@ struct DrawDetailView: View {
                             }
                             Spacer()
                             Text(formattedResultText(result)).foregroundColor(Theme.muted)
-                            LabStatusPill(status: reading.status)
+                            LabStatusPill(reading: reading)
                         }
                         if let bar {
                             MarkerMiniRangeBar(bar: bar, status: reading.status)

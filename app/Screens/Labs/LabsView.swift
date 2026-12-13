@@ -535,7 +535,7 @@ struct LabsView: View {
                         Spacer()
                         if let latest = item.latest {
                             Text("\(Format.number(latest.value)) \(latest.unit)").font(.system(size: 13)).foregroundColor(Theme.muted)
-                            if let reading = item.reading { LabStatusPill(status: reading.status) }
+                            if let reading = item.reading { LabStatusPill(reading: reading) }
                         } else {
                             Pill(text: "Not tested", tone: .grey)
                         }
@@ -735,17 +735,26 @@ struct BloodworkGuideSheet: View {
 
 struct LabStatusPill: View {
     let status: LabStatus
+    var markerStatus: MarkerStatus?
+
+    init(reading: LabReading) {
+        self.status = reading.status
+        self.markerStatus = reading.markerStatus
+    }
 
     var body: some View {
         switch status {
         case .optimal: Pill(text: "Optimal", tone: .green)
         case .disputed: Pill(text: "Disputed zone", tone: .amber)
-        case .low: Pill(text: "Low", tone: .gold)
-        case .high: Pill(text: "High", tone: .gold)
-        case .noOptimalBand: Pill(text: "No optimal band", tone: .grey)
+        case .low, .high: Pill(text: tierText(fallback: status == .low ? "Low" : "High"), tone: markerStatus?.isClinical == true ? .red : .amber)
+        case .noOptimalBand:
+            if let markerStatus, markerStatus.isClinical { Pill(text: markerStatus.title, tone: .red) }
+            else { Pill(text: "No optimal band", tone: .grey) }
         case .notComparable: Pill(text: "Unit not comparable", tone: .grey)
         }
     }
+
+    private func tierText(fallback: String) -> String { markerStatus?.title ?? fallback }
 }
 
 struct Sparkline: View {

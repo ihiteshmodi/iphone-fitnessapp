@@ -44,6 +44,8 @@ public struct LabReading: Equatable {
     public let conditionalDoctorLines: [LabDoctorLine]
     /// Active genotype-driven interpretation notes or target shifts on this marker.
     public let geneticNotes: [String]
+    /// Five-tier placement against the lab range and the optimal range; nil when the vault gives no verdict.
+    public internal(set) var markerStatus: MarkerStatus?
 
     public init(value: Double?, unit: String?, status: LabStatus, tier: LabSeverityTier = .unknown, tierLabel: String? = nil,
                 activeStratum: LabStratum? = nil, bands: [LabBand], optimalBands: [LabBand], disputes: [String],
@@ -138,6 +140,15 @@ public enum LabReader {
     public static func read(result: LabResult, marker: LabMarker, preferences: LabPreferences,
                             draw: LabDrawDraft? = nil, genotypes: [GenotypeEntry] = [],
                             personalOverride: LabMarkerOverride? = nil) -> LabReading {
+        var reading = readStatus(result: result, marker: marker, preferences: preferences, draw: draw,
+                                 genotypes: genotypes, personalOverride: personalOverride)
+        reading.markerStatus = markerStatus(of: reading, result: result, marker: marker, sex: preferences.sex)
+        return reading
+    }
+
+    private static func readStatus(result: LabResult, marker: LabMarker, preferences: LabPreferences,
+                                   draw: LabDrawDraft?, genotypes: [GenotypeEntry],
+                                   personalOverride: LabMarkerOverride?) -> LabReading {
         if marker.id == "blood-pressure", let diastolic = result.secondaryValue {
             return readBloodPressure(systolic: result.value, diastolic: diastolic, marker: marker, sex: preferences.sex)
         }
@@ -199,8 +210,73 @@ public enum LabReader {
     }
 
     public static func read(value typed: Double, unit: String, marker: LabMarker, sex: LabSex) -> LabReading {
-        readInternal(typed: typed, unit: unit, customDefault: nil, textValue: nil, labLow: nil, labHigh: nil,
-                     specimen: nil, assay: nil, marker: marker, preferences: LabPreferences(sex: sex), ageYears: nil, draw: nil)
+        var reading = readInternal(typed: typed, unit: unit, customDefault: nil, textValue: nil, labLow: nil, labHigh: nil,
+                                   specimen: nil, assay: nil, marker: marker, preferences: LabPreferences(sex: sex), ageYears: nil, draw: nil)
+        reading.markerStatus = markerStatus(of: reading, result: nil, marker: marker, sex: sex)
+        return reading
+    }
+
+    /// Lab range first, optimal range second: only a value outside the lab range (or in a band the vault names low/high) is clinical.
+    private static func markerStatus(of reading: LabReading, result: LabResult?, marker: LabMarker, sex: LabSex) -> MarkerStatus? {
+        if reading.status == .notComparable { return nil }
+        guard let value = reading.value else { return statusFromTier(reading.tier) }
+        let standard = clinicalBounds(reading: reading, result: result, marker: marker, sex: sex)
+        if let low = standard.low, value < low { return .clinicallyLow }
+        if let high = standard.high, value > high { return .clinicallyHigh }
+        // Inside the lab range a band called "high" or "low" is still only drift; critical bands and bands on a side with no lab limit are clinical.
+        if let band = reading.activeStratum.flatMap({ numericBand(at: value, in: $0) }) {
+            let mapped = mapTierName(band.tier)
+            let name = band.tier.lowercased()
+            if mapped == .criticalLow || (name == "low" && standard.low == nil) { return .clinicallyLow }
+            if mapped == .criticalHigh || ((name == "high" || mapped == .high) && standard.high == nil) { return .clinicallyHigh }
+        }
+        let knowsStandard = standard.low != nil || standard.high != nil
+        switch reading.status {
+        case .optimal: return .optimal
+        case .low: return knowsStandard ? .suboptimalLow : statusFromTier(reading.tier)
+        case .high: return knowsStandard ? .suboptimalHigh : statusFromTier(reading.tier)
+        case .disputed, .noOptimalBand, .notComparable: return nil
+        }
+    }
+
+    /// The lab's own range for this person, in the marker's default unit: the vault's stratum, then its lab bands, then what the lab printed.
+    static func clinicalBounds(reading: LabReading, result: LabResult?, marker: LabMarker, sex: LabSex) -> (low: Double?, high: Double?) {
+        let labBands = marker.visibleBands(for: sex).filter { $0.kind == "lab" && $0.condition == nil }
+        let toDefault = { (bound: Double?, unit: String?) -> Double? in
+            guard let bound else { return nil }
+            if let unit { return marker.toDefault(bound, unit: unit) }
+            return marker.isUnitlessRatio ? bound : nil
+        }
+        let printed = { (bound: Double?) -> Double? in
+            guard let bound else { return nil }
+            return result.flatMap { marker.toDefault(bound, unit: $0.unit) } ?? bound
+        }
+        let low = reading.activeStratum?.standardLow
+            ?? labBands.compactMap { toDefault($0.low, $0.unit) }.min()
+            ?? printed(result?.labLow)
+        let high = reading.activeStratum?.standardHigh
+            ?? labBands.compactMap { toDefault($0.high, $0.unit) }.max()
+            ?? printed(result?.labHigh)
+        return (low, high)
+    }
+
+    private static func statusFromTier(_ tier: LabSeverityTier) -> MarkerStatus? {
+        switch tier {
+        case .criticalLow: return .clinicallyLow
+        case .suboptimalLow, .watchLow: return .suboptimalLow
+        case .optimal: return .optimal
+        case .watchHigh, .suboptimalHigh: return .suboptimalHigh
+        case .high, .criticalHigh: return .clinicallyHigh
+        case .disputed, .unknown: return nil
+        }
+    }
+
+    /// Bands that carry numbers. A stratum with a band that has neither min nor max is age-adjusted prose (DHEA-S): none of its bands can place a value.
+    private static func numericBand(at value: Double, in stratum: LabStratum) -> LabStratumBand? {
+        guard !stratum.bands.contains(where: { $0.min == nil && $0.max == nil }) else { return nil }
+        return stratum.bands.first { band in
+            (band.min.map { value >= $0 } ?? true) && (band.max.map { value <= $0 } ?? true)
+        }
     }
 
     private static func readInternal(typed: Double, unit: String, customDefault: Double?, textValue: String?,
@@ -324,7 +400,8 @@ public enum LabReader {
 
     private static func evaluateAgainstStratum(value: Double, stratum: LabStratum, optimalBands: [LabBand],
                                                marker: LabMarker) -> (LabStatus, LabSeverityTier, String?) {
-        let matchedBand = stratum.bands.first { b in
+        let hasProseBands = stratum.bands.contains { $0.min == nil && $0.max == nil }
+        let matchedBand = hasProseBands ? nil : stratum.bands.first { b in
             let above = b.min.map { value >= $0 } ?? true
             let below = b.max.map { value <= $0 } ?? true
             return above && below && !(b.min != nil && value == b.min && stratum.bands.contains { $0.max == value && $0.tier == "optimal" })

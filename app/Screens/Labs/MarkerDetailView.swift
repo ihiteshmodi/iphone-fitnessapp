@@ -131,7 +131,7 @@ struct MarkerLibraryView: View {
                 let text = latest.textValue ?? "\(Format.number(latest.value)) \(latest.unit)"
                 Text(text).font(.system(size: 12)).foregroundColor(Theme.muted)
                 if let reading = row.reading {
-                    LabStatusPill(status: reading.status)
+                    LabStatusPill(reading: reading)
                 }
             } else if MarkerLibraryPresenter.isTestable(row.marker) {
                 Pill(text: "Not done", tone: .grey)
@@ -511,7 +511,7 @@ struct MarkerDetailView: View {
                         Text(latest.unit).foregroundColor(Theme.muted)
                     }
                     Spacer()
-                    LabStatusPill(status: reading.status)
+                    LabStatusPill(reading: reading)
                 }
                 if let rangeBar {
                     MarkerRangeBarView(bar: rangeBar, status: reading.status)

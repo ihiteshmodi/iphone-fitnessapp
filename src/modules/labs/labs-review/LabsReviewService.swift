@@ -143,8 +143,8 @@ public struct LabsReviewService {
         var text = "\(marker.name): \(valuePart)"
         switch reading.status {
         case .optimal: text += ", optimal"
-        case .low: text += ", low"
-        case .high: text += ", high"
+        case .low: text += reading.markerStatus == .suboptimalLow ? ", suboptimal low (inside lab range)" : ", low"
+        case .high: text += reading.markerStatus == .suboptimalHigh ? ", suboptimal high (inside lab range)" : ", high"
         case .disputed: text += ", disputed zone"
         case .noOptimalBand, .notComparable: break
         }
