@@ -75,6 +75,7 @@ struct CalisthenicsStepLogSheet: View {
 
     @State private var node: CalisthenicsNode?
     @State private var setValues: [Int] = [5, 5, 5]
+    @State private var draftReady = false
     @State private var cleanForm = true
     @State private var tendonPainFree = true
     @State private var notes = ""
@@ -125,6 +126,7 @@ struct CalisthenicsStepLogSheet: View {
                 }
             }
             .onAppear(perform: reload)
+            .onChange(of: setValues) { _ in saveDraft() }
             .errorAlert($errorMessage)
         }
     }
@@ -185,30 +187,30 @@ struct CalisthenicsStepLogSheet: View {
                         .foregroundColor(Theme.text)
                     Spacer()
                     HStack(spacing: 12) {
-                        Button("−") {
-                            setValues[idx] = max(0, val - 1)
+                        HoldRepeatButton { if idx < setValues.count { setValues[idx] = max(0, setValues[idx] - 1) } } label: {
+                            Text("−")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundColor(Theme.green)
+                                .frame(width: 32, height: 32)
+                                .background(Theme.card2)
+                                .clipShape(Circle())
                         }
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(Theme.green)
-                        .frame(width: 32, height: 32)
-                        .background(Theme.card2)
-                        .clipShape(Circle())
-                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("calisthenics-set-\(idx + 1)-minus")
 
                         Text("\(val) \(unitLabel)")
                             .font(.system(size: 15, weight: .bold, design: .monospaced))
                             .foregroundColor(val >= step.gateSpec.targetValue ? Theme.green : Theme.text)
                             .frame(minWidth: 74, alignment: .center)
 
-                        Button("+") {
-                            setValues[idx] = val + 1
+                        HoldRepeatButton { if idx < setValues.count { setValues[idx] += 1 } } label: {
+                            Text("+")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundColor(Theme.green)
+                                .frame(width: 32, height: 32)
+                                .background(Theme.card2)
+                                .clipShape(Circle())
                         }
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(Theme.green)
-                        .frame(width: 32, height: 32)
-                        .background(Theme.card2)
-                        .clipShape(Circle())
-                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("calisthenics-set-\(idx + 1)-plus")
                     }
                 }
             }
@@ -301,8 +303,16 @@ struct CalisthenicsStepLogSheet: View {
         history = (try? services.calisthenics.progressionHistory(nodeId: nodeId)) ?? []
         if let step = node?.currentSubStep {
             let count = max(1, step.gateSpec.requiredSets)
-            setValues = Array(repeating: step.gateSpec.targetValue, count: count)
+            // Edited but unsaved values come back after leaving the screen or locking the phone.
+            setValues = (try? services.calisthenics.draft(nodeId: nodeId, step: step.step)) ?? Array(repeating: step.gateSpec.targetValue, count: count)
+            draftReady = true
         }
+    }
+
+    private func saveDraft() {
+        guard draftReady, let step = node?.currentSubStep,
+              setValues != Array(repeating: step.gateSpec.targetValue, count: max(1, step.gateSpec.requiredSets)) else { return }
+        try? services.calisthenics.saveDraft(nodeId: nodeId, step: step.step, setValues: setValues)
     }
 
     private func saveSession() {

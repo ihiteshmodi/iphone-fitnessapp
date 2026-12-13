@@ -738,6 +738,13 @@ public struct DatabaseFileService {
                     stopped_on TEXT NOT NULL CHECK (stopped_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
                     reason     TEXT NOT NULL DEFAULT ''
                 );
+                CREATE TABLE IF NOT EXISTS calisthenics_set_drafts (
+                    node_id     TEXT NOT NULL REFERENCES calisthenics_nodes(node_id) ON DELETE CASCADE,
+                    step        INTEGER NOT NULL CHECK (step >= 1),
+                    values_json TEXT NOT NULL,
+                    updated_at  INTEGER NOT NULL,
+                    PRIMARY KEY (node_id, step)
+                );
                 """)
             try db.execute("PRAGMA user_version = \(Schema.currentVersion)")
         }

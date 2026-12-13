@@ -187,7 +187,7 @@ struct NumberStepperField: View {
     }
 
     private func stepButton(_ symbol: String, delta: Double, label: String, suffix: String) -> some View {
-        Button { nudge(by: delta) } label: {
+        HoldRepeatButton { nudge(by: delta) } label: {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(Theme.green)
@@ -195,7 +195,6 @@ struct NumberStepperField: View {
                 .background(Color(hex: 0x202824))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier("\(identifier)-\(suffix)")
     }

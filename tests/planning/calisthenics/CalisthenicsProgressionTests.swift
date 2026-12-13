@@ -195,4 +195,22 @@ final class CalisthenicsProgressionTests: XCTestCase {
         XCTAssertEqual(afterMove.first?.itemKey, "cali:pl_01_full_planche")
         XCTAssertEqual(afterMove.map(\.itemKey), reordered)
     }
+
+    func testAFreshlyUnlockedStepStartsAtZeroSetsEvenAfterTheStepBeforeItWasFinishedToday() throws {
+        let db = try Database.inMemory()
+        let svc = CalisthenicsProgressionService(db)
+        _ = try svc.importJSON(try loadSeedJSON(), preserveProgress: true)
+        try db.execute("INSERT INTO plan_days (id, position, weekday, title) VALUES (1, 1, 1, 'Mon')")
+        let days = try WorkoutService(db, clock: FixedClock(ISODate("2026-11-30")!)).days()
+        let today = ISODate("2026-11-30")!
+
+        let outcome = try svc.logStepSession(nodeId: "pb_01_submax_pullups", performedOn: today, setValues: [4, 4, 4], cleanForm: true)
+        XCTAssertTrue(outcome.graduatedStep)
+
+        let card = try XCTUnwrap(try svc.activeSlotCards(for: days[0], allDays: days, on: today).first { $0.nodeId == "pb_01_submax_pullups" })
+        XCTAssertEqual(card.activeSubStep.step, 2)
+        XCTAssertEqual(card.setsLoggedToday, 0, "the 3 sets belong to step 1")
+        XCTAssertNil(card.bestValueToday)
+        XCTAssertFalse(card.isDoneToday)
+    }
 }

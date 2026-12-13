@@ -357,12 +357,13 @@ public final class CalisthenicsProgressionService {
         let isoWd = Self.resolvedIsoWeekday(for: day, allDays: allPipelines.isEmpty ? [] : allDays)
 
         let todayLogs = try db.query(
-            "SELECT node_id, SUM(sets_completed) AS total_sets, MAX(reps_or_seconds) AS best_val FROM calisthenics_logs WHERE performed_on = ? GROUP BY node_id",
+            "SELECT node_id, step, SUM(sets_completed) AS total_sets, MAX(reps_or_seconds) AS best_val FROM calisthenics_logs WHERE performed_on = ? GROUP BY node_id, step",
             [.text(date.string)]
         )
-        var loggedByNode: [String: (sets: Int, best: Int)] = [:]
+        // Sets belong to the step they were done on: a step unlocked today starts at 0, never with the previous step's sets.
+        var loggedByNodeStep: [String: (sets: Int, best: Int)] = [:]
         for r in todayLogs {
-            loggedByNode[r.text("node_id")] = (r.int("total_sets"), r.int("best_val"))
+            loggedByNodeStep["\(r.text("node_id"))|\(r.int("step"))"] = (r.int("total_sets"), r.int("best_val"))
         }
 
         var cards: [CalisthenicsWorkoutCard] = []
@@ -375,7 +376,7 @@ public final class CalisthenicsProgressionService {
                     matchesDay = Self.slotMatches(slot: n.slot, isoWeekday: isoWd)
                 }
                 guard matchesDay, let step = n.currentSubStep else { continue }
-                let logged = loggedByNode[n.nodeId]
+                let logged = loggedByNodeStep["\(n.nodeId)|\(step.step)"]
                 let setsToday = logged?.sets ?? 0
                 let doneToday = setsToday >= step.gateSpec.requiredSets
                 cards.append(CalisthenicsWorkoutCard(
@@ -643,6 +644,8 @@ public final class CalisthenicsProgressionService {
             }
         }
 
+        try clearDrafts(nodeId: nodeId)
+
         let afterPipelines = try pipelines()
         let afterNode = afterPipelines.flatMap(\.nodes).first(where: { $0.nodeId == nodeId })
         let newlyUnlocked = afterPipelines.flatMap(\.nodes)
@@ -663,6 +666,28 @@ public final class CalisthenicsProgressionService {
             masteredNode: (afterNode?.mastered == true) && !beforeNode.mastered,
             newlyUnlockedNodeIds: newlyUnlocked
         )
+    }
+
+    // MARK: Set-value drafts
+
+    /// Keeps edited, unsaved set values for one step of one skill until the session is saved.
+    public func saveDraft(nodeId: String, step: Int, setValues: [Int], at nowSec: Int64 = Int64(Date().timeIntervalSince1970)) throws {
+        guard !setValues.isEmpty else { throw ValidationError("A draft needs at least one set") }
+        let json = String(data: try JSONEncoder().encode(setValues), encoding: .utf8) ?? "[]"
+        try db.execute("""
+            INSERT INTO calisthenics_set_drafts (node_id, step, values_json, updated_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(node_id, step) DO UPDATE SET values_json = excluded.values_json, updated_at = excluded.updated_at
+            """, [.text(nodeId), .int(Int64(step)), .text(json), .int(nowSec)])
+    }
+
+    public func draft(nodeId: String, step: Int) throws -> [Int]? {
+        guard let row = try db.query("SELECT values_json FROM calisthenics_set_drafts WHERE node_id = ? AND step = ?",
+                                     [.text(nodeId), .int(Int64(step))]).first else { return nil }
+        return try? JSONDecoder().decode([Int].self, from: Data(row.text("values_json").utf8))
+    }
+
+    public func clearDrafts(nodeId: String) throws {
+        try db.execute("DELETE FROM calisthenics_set_drafts WHERE node_id = ?", [.text(nodeId)])
     }
 
     public func progressionHistory(nodeId: String) throws -> [CalisthenicsProgressionPoint] {

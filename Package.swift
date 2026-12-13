@@ -54,6 +54,7 @@ let package = Package(
                 "planning/muscle-anatomy/muscle-anatomy.feature",
                 "planning/view-workout/view-workout.feature",
                 "planning/calisthenics/calisthenics-progression.feature",
+                "planning/calisthenics-drafts/calisthenics-drafts.feature",
                 "progress/measurement-progress/measurement-progress.feature",
                 "progress/measurement-tolerance/measurement-tolerance.feature",
                 "progress/muscle-volume/muscle-volume.feature",

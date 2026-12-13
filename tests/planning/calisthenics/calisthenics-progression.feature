@@ -28,3 +28,8 @@ Feature: Configurable Calisthenics Skill-Tree & DAG Progression System
   Scenario: In-app editing, custom workout day assignment, manual unlock, and JSON round-trip work without hardcoding
     When I manually unlock cl_02_front_lever, edit its prescription, add a custom node in the app, assign it to Day 2, and export/import Calisthenics JSON
     Then the custom node and edited prescription round-trip cleanly while preserving existing mastery and logs
+
+  Scenario: A newly unlocked step starts at zero sets
+    Given I finished 3 of 3 sets on a prerequisite step today and it graduated
+    When the next step appears on today's card
+    Then it shows 0 of N sets, never the 3 sets from the step before

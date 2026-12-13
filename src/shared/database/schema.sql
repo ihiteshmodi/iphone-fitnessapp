@@ -556,4 +556,13 @@ CREATE TABLE IF NOT EXISTS supplement_stops (
     reason     TEXT NOT NULL DEFAULT ''
 );
 
+-- Version 27: set values edited but not yet saved, kept per skill step so they survive leaving the screen or locking the phone.
+CREATE TABLE IF NOT EXISTS calisthenics_set_drafts (
+    node_id     TEXT NOT NULL REFERENCES calisthenics_nodes(node_id) ON DELETE CASCADE,
+    step        INTEGER NOT NULL CHECK (step >= 1),
+    values_json TEXT NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (node_id, step)
+);
+
 PRAGMA user_version = 27;
