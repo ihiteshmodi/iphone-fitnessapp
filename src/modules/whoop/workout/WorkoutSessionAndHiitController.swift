@@ -412,6 +412,69 @@ public final class WorkoutSessionService {
         return try requireSession(id: id)
     }
 
+    /// Sessions closer than this are one workout that was stopped by accident.
+    public static let splitMergeGapSec: Int64 = 600
+
+    /// The finished session on the same day that touches `session` with a gap under 10 minutes (the nearest one), if any.
+    public static func mergeCandidate(for session: WorkoutSessionRecord, among all: [WorkoutSessionRecord]) -> WorkoutSessionRecord? {
+        guard session.endTs != nil else { return nil }
+        return all
+            .filter { $0.id != session.id && $0.performedOn == session.performedOn && $0.endTs != nil }
+            .compactMap { other -> (WorkoutSessionRecord, Int64)? in
+                let gap = Self.gapSec(session, other)
+                return gap < splitMergeGapSec ? (other, gap) : nil
+            }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    private static func gapSec(_ a: WorkoutSessionRecord, _ b: WorkoutSessionRecord) -> Int64 {
+        let (first, second) = a.startTs <= b.startTs ? (a, b) : (b, a)
+        return max(0, second.startTs - (first.endTs ?? first.startTs))
+    }
+
+    /// One session from the earlier start to the later end. The earlier session keeps its id and takes over the exercise logs;
+    /// heart rate, zones and Strain come from the strap over the whole span (or, with no heart-rate data, from adding both sessions).
+    @discardableResult
+    public func mergeSessions(firstId: String, secondId: String, hrSamples: [(tsSec: Int64, bpm: Int)] = [],
+                              zones: WhoopTrainingZones? = nil, rhr: Double? = nil, isFemale: Bool = false) throws -> WorkoutSessionRecord {
+        let a = try requireSession(id: firstId)
+        let b = try requireSession(id: secondId)
+        let (first, second) = a.startTs <= b.startTs ? (a, b) : (b, a)
+        guard first.performedOn == second.performedOn, let firstEnd = first.endTs, let secondEnd = second.endTs else {
+            throw ValidationError("Only finished workouts from the same day can be merged")
+        }
+        guard Self.gapSec(first, second) < Self.splitMergeGapSec else {
+            throw ValidationError("These workouts are 10 minutes or more apart")
+        }
+        let end = max(firstEnd, secondEnd)
+        return try fitnessDb.transaction {
+            try fitnessDb.execute("UPDATE set_logs SET session_id = ? WHERE session_id = ?", [.text(first.id), .text(second.id)])
+            let notes = [first.notes, second.notes].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            var merged = try updateSession(
+                id: first.id, performedOn: first.performedOn, kind: first.kind, sport: first.sport,
+                startTs: first.startTs, endTs: end, longEnduranceExempt: first.longEnduranceExempt || second.longEnduranceExempt,
+                notes: notes.isEmpty ? nil : notes, hrSamples: hrSamples, zones: zones, rhr: rhr, isFemale: isFemale)
+            if hrSamples.isEmpty {
+                let zoneSum = (0..<6).map { first.zoneSeconds[$0] + second.zoneSeconds[$0] }
+                let kcal = (first.activeKcal != nil || second.activeKcal != nil) ? (first.activeKcal ?? 0) + (second.activeKcal ?? 0) : nil
+                let firstLen = Double(max(1, firstEnd - first.startTs)), secondLen = Double(max(1, secondEnd - second.startTs))
+                let avg: Int? = (first.avgHr != nil && second.avgHr != nil)
+                    ? Int(((Double(first.avgHr!) * firstLen + Double(second.avgHr!) * secondLen) / (firstLen + secondLen)).rounded())
+                    : (first.avgHr ?? second.avgHr)
+                try fitnessDb.execute("""
+                    UPDATE workout_sessions SET zone0_sec = ?, zone1_sec = ?, zone2_sec = ?, zone3_sec = ?, zone4_sec = ?, zone5_sec = ?,
+                        avg_hr = ?, max_hr = ?, strain = ?, active_kcal = ? WHERE id = ?
+                    """, [.int(Int64(zoneSum[0])), .int(Int64(zoneSum[1])), .int(Int64(zoneSum[2])), .int(Int64(zoneSum[3])),
+                          .int(Int64(zoneSum[4])), .int(Int64(zoneSum[5])), .optional(avg),
+                          .optional([first.maxHr, second.maxHr].compactMap { $0 }.max()),
+                          .optional([first.strain, second.strain].compactMap { $0 }.max()), .optional(kcal), .text(first.id)])
+                merged = try requireSession(id: first.id)
+            }
+            try deleteSession(id: second.id)
+            return merged
+        }
+    }
+
     public func deleteSession(id: String) throws {
         try fitnessDb.execute("DELETE FROM workout_sessions WHERE id = ?", [.text(id)])
     }

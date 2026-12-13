@@ -78,6 +78,7 @@ struct WorkoutWhoopLiveBar: View {
     @State private var editingSession: WorkoutSessionRecord?
     @State private var hiitSummaryBadge: String?
     @State private var elapsedTick = 0
+    @State private var mergeOffer: MergeOffer?
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -126,6 +127,12 @@ struct WorkoutWhoopLiveBar: View {
                 recentHrSpark.append(Double(bpm))
                 if recentHrSpark.count > 24 { recentHrSpark.removeFirst() }
             }
+        }
+        .alert("Merge Split Workout?", isPresented: Binding(get: { mergeOffer != nil }, set: { if !$0 { mergeOffer = nil } }), presenting: mergeOffer) { offer in
+            Button("Merge") { mergeOffered(offer) }
+            Button("Keep Separate", role: .cancel) { editingSession = offer.second }
+        } message: { offer in
+            Text(offer.message)
         }
         .sheet(isPresented: $showingHiit) {
             WhoopHiitSheet(zones: zones, engine: $hiitEngine, hiitSummaryBadge: $hiitSummaryBadge)
@@ -537,7 +544,21 @@ struct WorkoutWhoopLiveBar: View {
             LiveWorkoutNotificationDispatcher.shared.clearLiveWorkoutCard()
             activeSession = nil
             reload()
-            editingSession = res.session
+            let all = (try? services.workoutSessions.sessions(on: res.session.performedOn)) ?? []
+            if let earlier = WorkoutSessionService.mergeCandidate(for: res.session, among: all) {
+                mergeOffer = MergeOffer(first: earlier.startTs <= res.session.startTs ? earlier : res.session,
+                                        second: earlier.startTs <= res.session.startTs ? res.session : earlier)
+            } else {
+                editingSession = res.session
+            }
+        }
+    }
+
+    private func mergeOffered(_ offer: MergeOffer) {
+        if let merged = try? WorkoutMergeActions.merge(offer, services: services, whoop: whoop, zones: zones) {
+            reload()
+            session.didChange()
+            editingSession = merged
         }
     }
 

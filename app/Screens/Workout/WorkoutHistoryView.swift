@@ -10,6 +10,8 @@ struct WorkoutHistoryView: View {
     @State private var availableDates: [ISODate] = []
     @State private var sessions: [DailyWorkoutHistorySession] = []
     @State private var didInitialize = false
+    @State private var mergeOffer: MergeOffer?
+    @State private var mergeError: String?
 
     private var today: ISODate { services.clock.today() }
 
@@ -54,7 +56,39 @@ struct WorkoutHistoryView: View {
         .onChange(of: selectedDay) { _ in
             reload(selectLatestIfTodayEmpty: false)
         }
+        .alert("Merge Split Workout?", isPresented: Binding(get: { mergeOffer != nil }, set: { if !$0 { mergeOffer = nil } }), presenting: mergeOffer) { offer in
+            Button("Merge") { merge(offer) }
+            Button("Cancel", role: .cancel) {}
+        } message: { offer in
+            Text(offer.message)
+        }
+        .errorAlert($mergeError)
         .accessibilityIdentifier("workout-history-screen")
+    }
+
+    private func adjacentOffer(for sess: DailyWorkoutHistorySession) -> MergeOffer? {
+        let all = (try? services.workoutSessions.sessions(on: selectedDay)) ?? []
+        guard let record = all.first(where: { $0.id == sess.id }),
+              let other = WorkoutSessionService.mergeCandidate(for: record, among: all) else { return nil }
+        return record.startTs >= other.startTs ? MergeOffer(first: other, second: record) : MergeOffer(first: record, second: other)
+    }
+
+    private func merge(_ offer: MergeOffer) {
+        do {
+            _ = try WorkoutMergeActions.merge(offer, services: services, whoop: whoop, zones: currentZones())
+            session.didChange()
+            reload(selectLatestIfTodayEmpty: false)
+        } catch {
+            mergeError = error.localizedDescription
+        }
+    }
+
+    private func currentZones() -> WhoopTrainingZones {
+        let snap = whoop.cachedDashboardSnapshot(for: selectedDay, fitnessRevision: session.revision)
+        let def = (try? services.appDefaults.load()) ?? AppDefaultsSnapshot()
+        return snap?.zones ?? WhoopReadinessAndStrainEngine.trainingZones(
+            ageYears: 28, manualBounds: def.manualHrZoneBounds, oneMileMaxHr: def.oneMileTrialMaxHr
+        )
     }
 
     private var daySelectorBar: some View {
@@ -211,6 +245,13 @@ struct WorkoutHistoryView: View {
                 TrendChart(points: cPts, height: 136, seriesColors: ["BPM": Theme.red], pins: pins)
             }
 
+            if let offer = adjacentOffer(for: sess) {
+                Divider().background(Theme.line)
+                Button("Merge with Adjacent Workout") { mergeOffer = offer }
+                    .buttonStyle(CompactButtonStyle(ghost: true))
+                    .accessibilityIdentifier("workout-history-merge-\(sess.id)")
+            }
+
             let trackedMin = sess.zoneRows.reduce(0) { $0 + $1.minutes }
             if trackedMin > 0 {
                 Divider().background(Theme.line)
@@ -246,12 +287,7 @@ struct WorkoutHistoryView: View {
             selectedDay = newest
             return
         }
-        let snap = whoop.cachedDashboardSnapshot(for: selectedDay, fitnessRevision: session.revision)
-        let def = (try? services.appDefaults.load()) ?? AppDefaultsSnapshot()
-        let zones = snap?.zones ?? WhoopReadinessAndStrainEngine.trainingZones(
-            ageYears: 28, manualBounds: def.manualHrZoneBounds, oneMileMaxHr: def.oneMileTrialMaxHr
-        )
-        sessions = (try? svc.sessions(on: selectedDay, whoopDb: whoop.db, zones: zones)) ?? []
+        sessions = (try? svc.sessions(on: selectedDay, whoopDb: whoop.db, zones: currentZones())) ?? []
     }
 
     private func hm(_ epochSec: Int64) -> String {

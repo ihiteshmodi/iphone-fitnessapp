@@ -100,6 +100,7 @@ let package = Package(
                 "whoop/longevity/whoop-longevity-and-steps.feature",
                 "whoop/coaching/whoop-coaching.feature",
                 "whoop/workout/whoop-workout-and-hiit.feature",
+                "whoop/workout/workout-merge.feature",
                 "whoop/presenter/whoop-dashboard-presenter.feature",
                 "insights/check-in/check-in.feature",
                 "insights/training-rules/training-rules.feature",
