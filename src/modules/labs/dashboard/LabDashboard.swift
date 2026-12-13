@@ -221,7 +221,8 @@ public struct LabLatestSnapshot: Equatable {
         let ctx = newestDate.flatMap { try? LabNonBloodContext.load(from: db, on: $0) }
         let activePatterns = LabPatternEvaluator.evaluateLatest(
             resultsByMarker: byMarker, drawsByID: drawsByID, fallbackDate: newestDate,
-            catalogue: catalogue, preferences: preferences, context: ctx)
+            catalogue: catalogue, preferences: preferences, context: ctx,
+            history: ["hs-crp": (try? draws.history(of: "hs-crp")) ?? []])
         let simplePatterns = LabPatternEvaluator.evaluateSimplePatterns(
             resultsByMarker: byMarker, drawsByID: drawsByID, catalogue: catalogue, preferences: preferences)
         let discordances = LabPatternEvaluator.discordances(in: latestValues, catalogue: catalogue, preferences: preferences)

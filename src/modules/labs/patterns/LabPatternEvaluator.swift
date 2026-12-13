@@ -78,15 +78,17 @@ public enum LabPatternEvaluator {
 
     public static func evaluateLatest(resultsByMarker byID: [String: LabResult], drawsByID: [Int: LabDrawDraft],
                                       fallbackDate: ISODate?, catalogue: LabCatalogue,
-                                      preferences: LabPreferences, context: LabNonBloodContext? = nil) -> [LabPatternMatch] {
+                                      preferences: LabPreferences, context: LabNonBloodContext? = nil,
+                                      history: [String: [LabResult]] = [:]) -> [LabPatternMatch] {
         guard let drawDate = byID.values.map(\.date).max() ?? fallbackDate else { return [] }
         var out: [LabPatternMatch] = []
+        let inputs = patternInputs(results: byID, history: history, drawsByID: drawsByID, catalogue: catalogue, preferences: preferences)
         for pattern in catalogue.patterns {
             guard let engine = pattern.engine else { continue }
-            guard matchesPrimarySignature(engine.primarySignature, results: byID, drawsByID: drawsByID,
-                                          catalogue: catalogue, preferences: preferences) else {
-                continue
-            }
+            let signatureHolds = LabPatternSignatureRules.matches(slug: engine.slug, inputs)
+                ?? matchesPrimarySignature(engine.primarySignature, results: byID, drawsByID: drawsByID,
+                                           catalogue: catalogue, preferences: preferences)
+            guard signatureHolds else { continue }
             let matchedPhenos = engine.phenotypes.filter { pheno in
                 !pheno.rules.isEmpty && pheno.rules.allSatisfy { rule in
                     matchesConditionText(target: rule.target, text: rule.condition, scale: rule.scaleFactor,
@@ -203,6 +205,22 @@ public enum LabPatternEvaluator {
 
     // MARK: - Private Signature Matching
 
+    private static func patternInputs(results: [String: LabResult], history: [String: [LabResult]], drawsByID: [Int: LabDrawDraft],
+                                      catalogue: LabCatalogue, preferences: LabPreferences) -> PatternInputs {
+        func reading(_ id: String) -> (LabReading, LabResult, LabMarker)? {
+            guard let result = results[id], let marker = catalogue.marker(id) else { return nil }
+            return (LabReader.read(result: result, marker: marker, preferences: preferences, draw: drawsByID[result.drawID]), result, marker)
+        }
+        return PatternInputs(
+            sex: preferences.sex, isSmoker: preferences.isSmoker, isEnduranceAthlete: preferences.isEnduranceAthlete,
+            results: results, history: history,
+            status: { reading($0)?.0.markerStatus },
+            standardRange: { id in
+                guard let (read, result, marker) = reading(id) else { return (nil, nil) }
+                return LabReader.clinicalBounds(reading: read, result: result, marker: marker, sex: preferences.sex)
+            })
+    }
+
     private static func holdsCondition(_ condition: LabCondition, _ sameDraw: [String: LabResult],
                                        drawsByID: [Int: LabDrawDraft], catalogue: LabCatalogue,
                                        preferences: LabPreferences) -> Bool {
@@ -293,15 +311,14 @@ public enum LabPatternEvaluator {
             if let lb = labBands.first, let bLo = lb.low, let bHi = lb.high { return val >= bLo && val <= bHi }
             return reading.status == .optimal || reading.status == .disputed
         }
+        // Suboptimal drift inside the lab range only counts when the text itself says "low-normal" or "high-normal".
         if lowText.contains("impaired") || lowText.contains("low or low-normal") || lowText.hasPrefix("low") {
-            if reading.status == .low { return true }
             if let (_, bound) = extractUnderBound(from: lowText, scale: scale) { return val < bound }
-            return false
+            return lowText.contains("low-normal") ? reading.markerStatus?.isLow == true : reading.markerStatus == .clinicallyLow
         }
         if lowText.contains("elevated") || lowText.contains("high-normal or elevated") || lowText.hasPrefix("high") {
-            if reading.status == .high { return true }
             if let (_, bound) = extractAboveBound(from: lowText, scale: scale) { return val > bound }
-            return false
+            return lowText.contains("high-normal") ? reading.markerStatus?.isHigh == true : reading.markerStatus == .clinicallyHigh
         }
         return false
     }

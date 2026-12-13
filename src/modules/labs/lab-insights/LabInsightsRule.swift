@@ -58,7 +58,8 @@ private struct Evaluation {
             }
             let ctx = try? LabNonBloodContext.load(from: db, on: refDate)
             for match in LabPatternEvaluator.evaluateLatest(resultsByMarker: latestByMarker, drawsByID: drawsByID, fallbackDate: refDate,
-                                                            catalogue: catalogue, preferences: prefs, context: ctx) {
+                                                            catalogue: catalogue, preferences: prefs, context: ctx,
+                                                            history: ["hs-crp": (try? draws.history(of: "hs-crp")) ?? []]) {
                 let phenoNames = match.matchedPhenotypes.map(\.name)
                 let header = phenoNames.isEmpty ? match.name : "\(match.name) (\(phenoNames.joined(separator: ", ")))"
                 let bullets = match.contextNotes + match.interventions.tier1Foundations.prefix(3)
