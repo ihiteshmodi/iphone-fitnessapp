@@ -106,6 +106,16 @@ final class PatternSignatureTests: XCTestCase {
         }
     }
 
+    func testSustainedMeansTheVaultsTwoToFourWeeksApart() {
+        let now = [Entry(id: "hs-crp", value: 2.0, unit: "mg/L"), Entry(id: "ferritin", value: 180, unit: "ng/mL"), Entry(id: "tsat", value: 30, unit: "%")]
+        let before = [Entry(id: "hs-crp", value: 1.8, unit: "mg/L")]
+
+        XCTAssertTrue(fired(now, earlier: before, earlierDaysAgo: 14).contains("inflammation-cascade"))
+        XCTAssertTrue(fired(now, earlier: before, earlierDaysAgo: 28).contains("inflammation-cascade"))
+        XCTAssertFalse(fired(now, earlier: before, earlierDaysAgo: 10).contains("inflammation-cascade"))
+        XCTAssertFalse(fired(now, earlier: before, earlierDaysAgo: 56).contains("inflammation-cascade"))
+    }
+
     func testIronAndInflammationNeedsLowOrElevatedFerritin() {
         let man = LabPreferences(sex: .male, isSexConfirmed: true)
         let athlete = LabPreferences(sex: .male, isSexConfirmed: true, isEnduranceAthlete: true)

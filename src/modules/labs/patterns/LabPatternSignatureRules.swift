@@ -87,13 +87,13 @@ enum LabPatternSignatureRules {
         return true
     }
 
-    /// A second hs-CRP above 1.0 mg/L taken 2 to 13 weeks before the latest one.
+    /// The vault's wording: sustained on 2 consecutive tests 2 - 4 weeks apart, so a second hs-CRP above 1.0 mg/L taken 14 to 28 days before the latest.
     private static func sustained(crp i: PatternInputs) -> Bool {
         guard let latest = i.results["hs-crp"] else { return false }
         return (i.history["hs-crp"] ?? []).contains { earlier in
             guard earlier.id != latest.id else { return false }
             let gap = latest.date.days(since: earlier.date)
-            return gap >= 14 && gap <= 91 && (earlier.defaultValue ?? earlier.value) > 1.0
+            return gap >= 14 && gap <= 28 && (earlier.defaultValue ?? earlier.value) > 1.0
         }
     }
 
