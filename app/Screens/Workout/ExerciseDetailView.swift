@@ -27,37 +27,36 @@ private struct ExerciseDetailContent: View {
     }
 
     var body: some View {
-        ScrollView {
-            if vm.detail != nil {
-                VStack(spacing: 12) {
-                    header
-                    if vm.isMaintenance {
-                        maintenanceToday
-                        howTo
-                        maintenanceLog
-                    } else {
-                        progressionBanner
-                        doToday
-                        progress
-                        howTo
-                        musclesWorked
-                        logSets
-                    }
-                    earlierSessions
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
-            }
-        }
-        .screenBackground()
-        // The same live HR and zone widget as the Workout screen, so the zone is visible between sets.
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // The same live HR and zone widget as the Workout screen sits above the scrolling content, so the zone is visible between sets.
+        VStack(spacing: 0) {
             WorkoutWhoopLiveBar(today: vm.today, heroOnly: true)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
-                .background(Theme.background)
                 .accessibilityIdentifier("exercise-live-hero")
+            ScrollView {
+                if vm.detail != nil {
+                    VStack(spacing: 12) {
+                        header
+                        if vm.isMaintenance {
+                            maintenanceToday
+                            howTo
+                            maintenanceLog
+                        } else {
+                            progressionBanner
+                            doToday
+                            progress
+                            howTo
+                            musclesWorked
+                            logSets
+                        }
+                        earlierSessions
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                }
+            }
         }
+        .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .task(id: session.revision) { vm.load() }
         .sheet(isPresented: $showingAddSet) {

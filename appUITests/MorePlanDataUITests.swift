@@ -18,7 +18,8 @@ final class MorePlanDataUITests: XCTestCase {
     private func scrollUntilHittable(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 12) {
         var swipes = 0
         while !(element.exists && element.isHittable) && swipes < maxSwipes {
-            app.swipeUp()
+            // A row that is drawn but sits above the middle of the screen is reached by scrolling back, not further down.
+            if element.exists && element.frame.minY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
             swipes += 1
         }
         XCTAssertTrue(element.exists && element.isHittable, "Could not scroll to \(element)")

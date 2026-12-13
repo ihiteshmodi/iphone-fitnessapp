@@ -57,7 +57,8 @@ final class PhaseIUITests: XCTestCase {
         let hold = element("hiit-mode-hold")
         XCTAssertTrue(hold.exists)
         hold.tap()
-        XCTAssertTrue(app.staticTexts["Get ready"].waitForExistence(timeout: 3))
+        let setPill = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Set '")).firstMatch
+        XCTAssertTrue(setPill.waitForExistence(timeout: 3), "Timed Hold counts sets, not rounds")
     }
 
     func testAiAnalysisExportScreenOffersRangeAndMarkerPickers() {

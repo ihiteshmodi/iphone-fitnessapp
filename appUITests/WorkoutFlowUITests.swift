@@ -95,14 +95,15 @@ final class WorkoutFlowUITests: XCTestCase {
         card.tap()
         let addSet = app.buttons["add-set-button"]
         XCTAssertTrue(addSet.waitForExistence(timeout: 10))
-        for _ in 0..<6 where !addSet.isHittable { app.swipeUp() }
+        for _ in 0..<10 where !addSet.isHittable { app.swipeUp() }
         // Chest Dips Machine has several main sets in the seed: log until its ring is full.
         for _ in 0..<3 {
-            guard addSet.exists, addSet.isHittable else { break }
+            // XCUITest scrolls a button into view when tapping it; isHittable is false for it while the live widget animates above.
+            guard addSet.exists else { break }
             addSet.tap()
             app.buttons["save-set-button"].tap()
             _ = app.descendants(matching: .any)["today-set-1"].waitForExistence(timeout: 5)
-            for _ in 0..<6 where !addSet.isHittable { app.swipeUp() }
+            for _ in 0..<10 where !addSet.isHittable { app.swipeUp() }
         }
         app.goBack()
 
