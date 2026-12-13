@@ -28,3 +28,7 @@ Feature: Centralized AppDefaultsStore, Meal Timestamps (ate_at), Check-In Cutoff
     Then warmupPercents defaults to 70%, 90% and drives ExerciseDetailService warm-up weights directly
     And calling applyAlarmToAllDays configures Monday through Sunday in one atomic update
 
+  Scenario: Pre-Workout has its own default meal time
+    Given Defaults & Rules lists Breakfast, Brunch, Lunch, Snack, Pre-Workout and Dinner
+    When I set Pre-Workout to 16:45 and log a pre-workout meal without a time
+    Then the meal is timed 16:45, and Snack keeps its own default

@@ -235,4 +235,13 @@ final class AppDefaultsAndEditabilityTests: XCTestCase {
         XCTAssertEqual(allAlarms.count, 7)
         XCTAssertTrue(allAlarms.allSatisfy { $0.hour == 6 && $0.minute == 30 && $0.enabled && $0.mode == .smart && $0.smartWindowMinutes == 20 })
     }
+
+    func testPreWorkoutHasItsOwnDefaultMealTimeSeparateFromSnack() throws {
+        let defaults = AppDefaultsStore(try Database.inMemory())
+
+        XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Pre-Workout"), "17:30")
+        try defaults.setDefaultMealTime("16:45", forMeal: "Pre-Workout")
+        XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Pre-Workout"), "16:45")
+        XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Snack"), "17:00")
+    }
 }

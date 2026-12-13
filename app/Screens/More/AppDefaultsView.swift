@@ -349,6 +349,7 @@ struct AppDefaultsView: View {
     @State private var brunchHm = "12:30"
     @State private var lunchHm = "13:30"
     @State private var snackHm = "17:00"
+    @State private var preWorkoutHm = "17:30"
     @State private var dinnerHm = "20:00"
     @State private var warmupSet1Pct: Int = 70
     @State private var warmupSet2Pct: Int = 90
@@ -590,6 +591,8 @@ struct AppDefaultsView: View {
                 HStack { Text("Brunch"); Spacer(); TextField("HH:MM", text: $brunchHm).multilineTextAlignment(.trailing) }
                 HStack { Text("Lunch"); Spacer(); TextField("HH:MM", text: $lunchHm).multilineTextAlignment(.trailing) }
                 HStack { Text("Snack"); Spacer(); TextField("HH:MM", text: $snackHm).multilineTextAlignment(.trailing) }
+                HStack { Text("Pre-Workout"); Spacer(); TextField("HH:MM", text: $preWorkoutHm).multilineTextAlignment(.trailing) }
+                    .accessibilityIdentifier("defaults-pre-workout-time")
                 HStack { Text("Dinner"); Spacer(); TextField("HH:MM", text: $dinnerHm).multilineTextAlignment(.trailing) }
                 Stepper("Meal-to-sleep warn: \(Format.number(snap.mealToSleepWarnHours, maxDecimals: 1))h (opt 4–6h)",
                         value: $snap.mealToSleepWarnHours, in: 1.5...5.0, step: 0.5)
@@ -675,6 +678,7 @@ struct AppDefaultsView: View {
             brunchHm = loaded.defaultMealTimes["Brunch"] ?? "12:30"
             lunchHm = loaded.defaultMealTimes["Lunch"] ?? "13:30"
             snackHm = loaded.defaultMealTimes["Snack"] ?? "17:00"
+            preWorkoutHm = loaded.defaultMealTimes["Pre-Workout"] ?? "17:30"
             dinnerHm = loaded.defaultMealTimes["Dinner"] ?? "20:00"
             oneMileMaxHrText = loaded.oneMileTrialMaxHr.map(String.init) ?? ""
             if let manual = loaded.manualHrZoneBounds, manual.count == 5 {
@@ -746,6 +750,7 @@ struct AppDefaultsView: View {
             copy.defaultMealTimes["Brunch"] = brunchHm
             copy.defaultMealTimes["Lunch"] = lunchHm
             copy.defaultMealTimes["Snack"] = snackHm
+            copy.defaultMealTimes["Pre-Workout"] = preWorkoutHm
             copy.defaultMealTimes["Dinner"] = dinnerHm
             let mileTrimmed = oneMileMaxHrText.trimmingCharacters(in: .whitespaces)
             copy.oneMileTrialMaxHr = mileTrimmed.isEmpty ? nil : Int(mileTrimmed)
