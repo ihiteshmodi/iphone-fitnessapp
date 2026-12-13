@@ -42,7 +42,10 @@ final class PhaseIUITests: XCTestCase {
         let alignment = element("cw-explorer-alignment")
         XCTAssertTrue(alignment.buttons["Same-Day (D)"].exists)
         alignment.buttons["Same-Day (D)"].tap()
-        XCTAssertTrue(element("cw-explorer-mode").buttons["Extra only"].exists)
+        let extra = element("cw-line-extra")
+        XCTAssertTrue(extra.exists)
+        extra.tap()
+        XCTAssertTrue(element("cw-line-planned").exists)
     }
 
     func testActivityTimerOffersTimedHold() {

@@ -18,7 +18,7 @@ final class CaloriesWeightExplorerTests: XCTestCase {
     }
 
     func testNextDayShowsTheFollowingMorningsWeightAndNothingAfterTheLastDay() {
-        let chart = CaloriesWeightChart(days: breakdowns(), weights: weights, alignment: .nextDay, mode: .totalPlannedExtra)
+        let chart = CaloriesWeightChart(days: breakdowns(), weights: weights, alignment: .nextDay)
 
         let tuesday = chart.points[1]
         XCTAssertEqual(tuesday.breakdown.total, 3_000)
@@ -27,14 +27,14 @@ final class CaloriesWeightExplorerTests: XCTestCase {
     }
 
     func testSameDayShowsTheWeightOfTheSameDay() {
-        let chart = CaloriesWeightChart(days: breakdowns(), weights: weights, alignment: .sameDay, mode: .totalPlannedExtra)
+        let chart = CaloriesWeightChart(days: breakdowns(), weights: weights, alignment: .sameDay)
 
         XCTAssertEqual(chart.points[1].weightKg, 80.40)
         XCTAssertEqual(chart.points[6].weightKg, 80.50)
     }
 
     func testWeightIsStretchedBetweenItsOwnLowestAndHighestValueWhateverTheCalories() {
-        let chart = CaloriesWeightChart(days: breakdowns(), weights: weights, alignment: .sameDay, mode: .totalPlannedExtra)
+        let chart = CaloriesWeightChart(days: breakdowns(), weights: weights, alignment: .sameDay)
 
         XCTAssertEqual(chart.line(.weight)[0], 0)
         XCTAssertEqual(chart.line(.weight)[3], 1)
@@ -43,13 +43,13 @@ final class CaloriesWeightExplorerTests: XCTestCase {
 
     func testALineWithNoSpreadSitsInTheMiddle() {
         let flat = Dictionary(uniqueKeysWithValues: days.map { ($0, 80.0) })
-        let chart = CaloriesWeightChart(days: breakdowns(), weights: flat, alignment: .sameDay, mode: .totalPlannedExtra)
+        let chart = CaloriesWeightChart(days: breakdowns(), weights: flat, alignment: .sameDay)
 
         XCTAssertEqual(chart.line(.weight), Array(repeating: 0.5, count: 7))
     }
 
     func testTotalPlannedAndExtraShareOneCalorieScale() {
-        let chart = CaloriesWeightChart(days: breakdowns(extras: [1: 300]), weights: weights, alignment: .sameDay, mode: .totalPlannedExtra)
+        let chart = CaloriesWeightChart(days: breakdowns(extras: [1: 300]), weights: weights, alignment: .sameDay)
 
         // Scale runs from the lowest of all three lines (0 extra) to the highest (3,000 total).
         XCTAssertEqual(try XCTUnwrap(chart.line(.extra)[1]), 0.1, accuracy: 0.0001)
@@ -59,7 +59,7 @@ final class CaloriesWeightExplorerTests: XCTestCase {
     }
 
     func testExtraOnlyScalesTheExtraLineOnItsOwnAndMarksDaysWithExtraFood() {
-        let chart = CaloriesWeightChart(days: breakdowns(extras: [1: 300, 3: 100]), weights: weights, alignment: .sameDay, mode: .extraOnly)
+        let chart = CaloriesWeightChart(days: breakdowns(extras: [1: 300, 3: 100]), weights: weights, alignment: .sameDay, lines: [.extra, .weight])
 
         XCTAssertEqual(chart.line(.extra)[1], 1)
         XCTAssertEqual(try XCTUnwrap(chart.line(.extra)[3]), 1.0 / 3.0, accuracy: 0.0001)
@@ -67,8 +67,17 @@ final class CaloriesWeightExplorerTests: XCTestCase {
         XCTAssertEqual(chart.visibleLines, [.extra, .weight])
     }
 
-    func testTheTotalPlannedExtraModeDrawsThreeCalorieLinesAndWeight() {
-        let chart = CaloriesWeightChart(days: breakdowns(), weights: weights, alignment: .sameDay, mode: .totalPlannedExtra)
+    func testOnlyTheLinesSwitchedOnAreDrawnAndTheCalorieScaleFollowsThem() {
+        let chart = CaloriesWeightChart(days: breakdowns(extras: [1: 300]), weights: weights, alignment: .sameDay, lines: [.total, .weight])
+
+        XCTAssertEqual(chart.visibleLines, [.total, .weight])
+        // Without Extra on, the calorie scale runs from the lowest to the highest Total.
+        XCTAssertEqual(chart.line(.total)[0], 0)
+        XCTAssertEqual(chart.line(.total)[1], 1)
+    }
+
+    func testAllFourLinesAreOnByDefaultInDrawingOrder() {
+        let chart = CaloriesWeightChart(days: breakdowns(), weights: weights, alignment: .sameDay)
 
         XCTAssertEqual(chart.visibleLines, [.total, .planned, .extra, .weight])
     }

@@ -18,14 +18,7 @@ public struct CalorieBreakdown: Equatable, Sendable {
 /// Which weigh-in goes with a day: the same day's, or the next morning's (food eaten on Tuesday shows up on Wednesday's scale).
 public enum WeightAlignment: Equatable, Sendable { case sameDay, nextDay }
 
-public enum CaloriesWeightMode: Equatable, Sendable {
-    /// Total, planned and extra calories, all on one calorie scale.
-    case totalPlannedExtra
-    /// Only the extra calories, scaled on their own, with a dot on each day extra food was logged.
-    case extraOnly
-}
-
-public enum CaloriesWeightLine: Equatable, Sendable { case total, planned, extra, weight }
+public enum CaloriesWeightLine: CaseIterable, Hashable, Sendable { case total, planned, extra, weight }
 
 public struct CaloriesWeightPoint: Identifiable, Equatable, Sendable {
     public let date: ISODate
@@ -35,22 +28,19 @@ public struct CaloriesWeightPoint: Identifiable, Equatable, Sendable {
     public var hasExtras: Bool { breakdown.extraCount > 0 }
 }
 
-/// The draggable calories-and-weight chart as numbers: each line is stretched between its own lowest and highest value (0...1),
-/// except the three calorie lines, which share one scale so that Extra stays small next to Total.
+/// The draggable calories-and-weight chart as numbers. Only the lines switched on are drawn. Weight is stretched between its own
+/// lowest and highest value (0...1); the calorie lines that are on share one scale, so Extra stays small next to Total.
 public struct CaloriesWeightChart: Equatable, Sendable {
     public let points: [CaloriesWeightPoint]
-    public let mode: CaloriesWeightMode
+    /// The lines switched on, in drawing order.
+    public let visibleLines: [CaloriesWeightLine]
 
-    public init(days: [(ISODate, CalorieBreakdown)], weights: [ISODate: Double], alignment: WeightAlignment, mode: CaloriesWeightMode) {
-        self.mode = mode
+    public init(days: [(ISODate, CalorieBreakdown)], weights: [ISODate: Double], alignment: WeightAlignment, lines: Set<CaloriesWeightLine> = Set(CaloriesWeightLine.allCases)) {
+        visibleLines = CaloriesWeightLine.allCases.filter(lines.contains)
         points = days.map { date, breakdown in
             let weightDay = alignment == .sameDay ? date : date.adding(days: 1)
             return CaloriesWeightPoint(date: date, breakdown: breakdown, weightKg: weights[weightDay])
         }
-    }
-
-    public var visibleLines: [CaloriesWeightLine] {
-        mode == .totalPlannedExtra ? [.total, .planned, .extra, .weight] : [.extra, .weight]
     }
 
     /// One value per day, 0...1; nil where the day has no number.
@@ -60,8 +50,8 @@ public struct CaloriesWeightChart: Equatable, Sendable {
         switch line {
         case .weight: basis = raw.compactMap { $0 }
         case .total, .planned, .extra:
-            let lines: [CaloriesWeightLine] = mode == .totalPlannedExtra ? [.total, .planned, .extra] : [.extra]
-            basis = lines.flatMap { kind in points.compactMap { value(of: kind, in: $0) } }
+            let lines = visibleLines.filter { $0 != .weight }
+            basis = (lines.contains(line) ? lines : [line]).flatMap { kind in points.compactMap { value(of: kind, in: $0) } }
         }
         guard let low = basis.min(), let high = basis.max() else { return raw.map { _ in nil } }
         return raw.map { value in

@@ -102,8 +102,7 @@ final class PhaseITourUITests: XCTestCase {
         if open("whoop-open-calories-weight", snap: "i15-calories-weight-explorer", swipes: 8) {
             let chart = element("cw-explorer-chart")
             if chart.exists { chart.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap(); sleep(1); snap("i16-calories-weight-selected-day") }
-            let mode = element("cw-explorer-mode")
-            if mode.buttons["Extra only"].exists { mode.buttons["Extra only"].tap(); sleep(1); snap("i17-calories-weight-extra-only") }
+            if element("cw-line-extra").exists { element("cw-line-extra").tap(); sleep(1); snap("i17-calories-weight-extra-switched-on") }
         }
     }
 

@@ -199,7 +199,7 @@ struct CaloriesWeightExplorerView: View {
     @EnvironmentObject private var services: Services
     @State private var spanDays = 30
     @State private var alignment: WeightAlignment = .nextDay
-    @State private var mode: CaloriesWeightMode = .totalPlannedExtra
+    @State private var lines: Set<CaloriesWeightLine> = [.total, .weight]
     @State private var chart: CaloriesWeightChart?
     @State private var selectedIndex: Int?
 
@@ -214,7 +214,7 @@ struct CaloriesWeightExplorerView: View {
         .screenBackground()
         .navigationTitle("Calories & Weight")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(spanDays)-\(alignment == .nextDay)-\(mode == .extraOnly)") { load() }
+        .task(id: "\(spanDays)-\(alignment == .nextDay)-\(lines.hashValue)") { load() }
         .accessibilityIdentifier("calories-weight-explorer")
     }
 
@@ -233,12 +233,25 @@ struct CaloriesWeightExplorerView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("cw-explorer-alignment")
-            Picker("Calories", selection: $mode) {
-                Text("Total · Planned · Extra").tag(CaloriesWeightMode.totalPlannedExtra)
-                Text("Extra only").tag(CaloriesWeightMode.extraOnly)
+            HStack(spacing: 8) {
+                ForEach(CaloriesWeightLine.allCases, id: \.self) { line in
+                    Button {
+                        if lines.contains(line) { lines.remove(line) } else { lines.insert(line) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: lines.contains(line) ? "checkmark.square.fill" : "square")
+                                .foregroundColor(lines.contains(line) ? color(line) : Theme.muted)
+                            Text(name(line)).font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(Theme.card)
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.line))
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("cw-line-\(line)")
+                }
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("cw-explorer-mode")
         }
     }
 
@@ -276,7 +289,7 @@ struct CaloriesWeightExplorerView: View {
                             }
                         }
                     }
-                    if mode == .extraOnly {
+                    if lines.contains(.extra) {
                         let extra = chart.line(.extra)
                         ForEach(Array(chart.points.enumerated()), id: \.offset) { index, point in
                             if point.hasExtras, let value = extra[index] {
@@ -338,14 +351,14 @@ struct CaloriesWeightExplorerView: View {
                     Text(Format.longDate(point.date)).font(.system(size: 13, weight: .bold)).foregroundColor(Theme.text)
                 }
                 HStack(spacing: 14) {
-                    if mode == .totalPlannedExtra {
-                        valueText(point.breakdown.total, unit: "kcal", line: .total)
-                        valueText(point.breakdown.planned, unit: "planned", line: .planned)
+                    if lines.contains(.total) { valueText(point.breakdown.total, unit: "kcal", line: .total) }
+                    if lines.contains(.planned) { valueText(point.breakdown.planned, unit: "planned", line: .planned) }
+                    if lines.contains(.extra) { valueText(point.breakdown.extra, unit: "extra", line: .extra) }
+                    if lines.contains(.weight) {
+                        Text(point.weightKg.map { String(format: "%.2f kg", $0) } ?? "no weigh-in")
+                            .font(.system(size: 13, weight: .bold)).foregroundColor(Theme.text)
+                            .accessibilityIdentifier("cw-selected-weight")
                     }
-                    valueText(point.breakdown.extra, unit: "extra", line: .extra)
-                    Text(point.weightKg.map { String(format: "%.2f kg", $0) } ?? "no weigh-in")
-                        .font(.system(size: 13, weight: .bold)).foregroundColor(Theme.text)
-                        .accessibilityIdentifier("cw-selected-weight")
                 }
                 Text(alignment == .nextDay ? "Weight is the next morning's." : "Weight is the same day's.")
                     .font(.system(size: 10.5)).foregroundColor(Theme.muted)
@@ -373,7 +386,7 @@ struct CaloriesWeightExplorerView: View {
             return (day, known ?? CalorieBreakdown(total: nil, planned: nil, extra: nil, extraCount: 0))
         }
         let weights = (try? services.logBody.morningWeights(from: start, to: today.adding(days: 1))) ?? [:]
-        chart = CaloriesWeightChart(days: days, weights: weights, alignment: alignment, mode: mode)
+        chart = CaloriesWeightChart(days: days, weights: weights, alignment: alignment, lines: lines)
         selectedIndex = nil
     }
 }
