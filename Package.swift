@@ -90,6 +90,7 @@ let package = Package(
                 "whoop/sleep-split/sleep-split.feature",
                 "whoop/step-zone-filter/step-zone-filter.feature",
                 "whoop/zone-alerts/zone-alerts.feature",
+                "whoop/alarm-reconciler/alarm-reconciler.feature",
                 "whoop/state-machine/whoop-state-machine.feature",
                 "whoop/substrate/whoop-substrate.feature",
                 "whoop/diagnostics/whoop-diagnostics.feature",

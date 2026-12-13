@@ -45,6 +45,7 @@ final class AppSession: ObservableObject {
             phase = .failed("Cannot create the app data folder: \(error.localizedDescription)")
         }
         whoop = WhoopBLEManager(location: resolvedLocation, clock: clock)
+        whoop.alarmScheduleProvider = { [weak self] in (try? self?.services?.appDefaults.alarmSchedules()) ?? [] }
     }
 
     func start() {

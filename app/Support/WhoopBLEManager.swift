@@ -549,6 +549,61 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         return false
     }
 
+    // MARK: Alarm reconciler
+
+    /// The owner's weekly alarm schedule, read when a reconcile runs. Set by the session that owns the database.
+    public var alarmScheduleProvider: (() -> [WhoopAlarmDaySchedule])?
+    private var alarmReconcileInFlight = false
+    private var alarmFollowUpWork: DispatchWorkItem?
+
+    /// `0x42` stores one absolute time in the strap's clock, so after a reconnect, reboot, clock reset or the alarm ringing it can point at the
+    /// wrong day. Reads `0x43`, compares it with the next scheduled occurrence in the strap's clock, and re-arms `0x42` when they differ.
+    public func reconcileStrapAlarm(reason: String) {
+        guard alarmScheduleProvider != nil, !alarmReconcileInFlight, cmdToStrapChar != nil, activePeripheral != nil else { return }
+        alarmReconcileInFlight = true
+        _ = readStrapAlarm()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.finishAlarmReconcile(reason: reason) }
+    }
+
+    private func finishAlarmReconcile(reason: String) {
+        defer { alarmReconcileInFlight = false }
+        guard let provider = alarmScheduleProvider, let coord = coordinator else { return }
+        let now = Int64(Date().timeIntervalSince1970)
+        let schedules = provider()
+        let decision = WhoopAlarmReconciler.decide(
+            schedules: schedules, nowWallSec: now, calendar: .current, strapClockDriftSec: strapClockDriftSec,
+            strapArmedEpochSec: coord.lastAlarmActive == true ? coord.lastAlarmEpoch.map(Int64.init) : nil,
+            strapAlarmActive: coord.lastAlarmActive)
+        switch decision {
+        case .needsRead, .nothingScheduled:
+            break
+        case .alreadyCorrect:
+            lastAlarmStatusText = "Alarm checked (\(reason)): strap already holds the next occurrence"
+        case .disarm:
+            _ = disableStrapAlarm()
+        case .rearm(let wall, let schedule):
+            guard let frame = try? WhoopSilentAlarmCommands.buildSetAlarmFrame(
+                wallAlarmEpochSec: wall, strapClockDriftSec: strapClockDriftSec, profile: activeBandProfile) else { break }
+            _ = sendRawCommandFrame(frame)
+            if schedule.mode == .smart,
+               let poll = try? WhoopSilentAlarmCommands.buildSmartWakePollFrame(smartWindowMinutes: schedule.smartWindowMinutes, profile: activeBandProfile) {
+                _ = sendRawCommandFrame(poll)
+            }
+            lastAlarmStatusText = "Alarm re-armed (\(reason)) for \(WhoopSyncProgressState.formatLocalTime(wall)) — reading back 0x43…"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in _ = self?.readStrapAlarm() }
+        }
+        scheduleAlarmFollowUp(after: schedules, now: now)
+    }
+
+    /// Checks again just after the next alarm should have rung, so a one-shot alarm that fired is re-armed for the following day.
+    private func scheduleAlarmFollowUp(after schedules: [WhoopAlarmDaySchedule], now: Int64) {
+        alarmFollowUpWork?.cancel()
+        guard let next = WhoopAlarmReconciler.nextOccurrence(schedules: schedules, afterWallSec: now, calendar: .current) else { return }
+        let work = DispatchWorkItem { [weak self] in self?.reconcileStrapAlarm(reason: "after alarm") }
+        alarmFollowUpWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(Int(next.wallEpochSec - now) + 120), execute: work)
+    }
+
     @discardableResult
     public func disableStrapAlarm() -> Bool {
         let frame = WhoopSilentAlarmCommands.buildDisableAlarmFrame(profile: activeBandProfile)
@@ -964,6 +1019,7 @@ extension WhoopBLEManager: CBPeripheralDelegate {
                 }
                 self.phase = .listening
                 self.lastSyncNote = "Connected · sent handshake"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.reconcileStrapAlarm(reason: "connect") }
             }
         }
     }
@@ -1072,6 +1128,7 @@ extension WhoopBLEManager: CBPeripheralDelegate {
                     }
 
                     if out.historyCompleted {
+                        self.reconcileStrapAlarm(reason: "sync")
                         if let refreshedSummary { self.substrateSummary = refreshedSummary }
                         if let refreshedInspection { self.sqliteInspection = refreshedInspection }
                         if let refreshedBattery { self.batteryHistoryRows = refreshedBattery }

@@ -218,17 +218,14 @@ struct WhoopSilentAlarmsSection: View {
     }
 
     private func pushNextAlarmToStrap() {
-        guard let enabledFirst = schedules.first(where: \.enabled) else {
+        let nowSec = Int64(Date().timeIntervalSince1970)
+        guard let next = WhoopAlarmReconciler.nextOccurrence(schedules: schedules, afterWallSec: nowSec, calendar: .current) else {
             _ = whoop.disableStrapAlarm()
             syncBanner = "All alarms off — sent 0x45 DISABLE_ALARM."
             return
         }
-        var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        comps.hour = enabledFirst.hour
-        comps.minute = enabledFirst.minute
-        comps.second = 0
-        var target = Calendar.current.date(from: comps) ?? Date().addingTimeInterval(28_800)
-        if target <= Date() { target = target.addingTimeInterval(86_400) }
+        let enabledFirst = next.schedule
+        let target = Date(timeIntervalSince1970: TimeInterval(next.wallEpochSec))
         if let frame = try? WhoopSilentAlarmCommands.buildSetAlarmFrame(
             wallAlarmEpochSec: Int64(target.timeIntervalSince1970),
             strapClockDriftSec: whoop.strapClockDriftSec,
