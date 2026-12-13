@@ -106,6 +106,11 @@ public struct WhoopDashboardSnapshot: Equatable, Sendable {
 /// Pure Swift presenter combining `whoop.sqlite` (`metric_series`, `day_result`, `decoded_onehz`, `sleep_override`,
 /// `sleep_nap`, `activity_suggestions`) with `fitness.sqlite` (`AppDefaultsStore`, `LastMealToSleepEvaluator`, `body_measurements`, `set_logs`).
 public enum WhoopDashboardPresenter {
+    /// The HR zones used to attribute steps to a zone (the same bounds as the Steps & Zones screen).
+    static func stepCountingZones(defaults: AppDefaultsSnapshot, ageYears: Double) -> WhoopTrainingZones {
+        WhoopReadinessAndStrainEngine.trainingZones(ageYears: ageYears, manualBounds: defaults.manualHrZoneBounds, oneMileMaxHr: defaults.oneMileTrialMaxHr)
+    }
+
     public static func build(whoopDb: Database?, fitnessDb: Database, on day: ISODate, calendar: Calendar = .current) throws -> WhoopDashboardSnapshot {
         let defaults = try AppDefaultsStore(fitnessDb).load()
         let prefs = try LabSettings(fitnessDb).load()
@@ -241,11 +246,20 @@ public enum WhoopDashboardPresenter {
         var liveSteps = Int((todayMetrics["steps"] ?? 0).rounded())
         var liveStrain = todayMetrics["strain"] ?? 0.0
         if let bounds = WhoopSubstrateGates.calendarDayBounds(for: day, calendar: calendar) {
-            let stepRes = try WhoopStepsEngine.countStepsFromDatabase(
-                whoopDb: whoopDb, startSec: bounds.dayStartSec, endSec: bounds.dayEndSec,
-                stepTicksPerStep: defaults.stepTicksPerStep
-            )
-            if stepRes.steps > liveSteps { liveSteps = stepRes.steps }
+            if defaults.stepZones == Set(0...5) {
+                let stepRes = try WhoopStepsEngine.countStepsFromDatabase(
+                    whoopDb: whoopDb, startSec: bounds.dayStartSec, endSec: bounds.dayEndSec,
+                    stepTicksPerStep: defaults.stepTicksPerStep
+                )
+                if stepRes.steps > liveSteps { liveSteps = stepRes.steps }
+            } else {
+                // Only the zones the owner chose count; the stored all-zone total is not used.
+                liveSteps = try WhoopStepsEngine.stepsForDay(
+                    whoopDb: whoopDb, startSec: bounds.dayStartSec, endSec: bounds.dayEndSec,
+                    zones: Self.stepCountingZones(defaults: defaults, ageYears: ageYears),
+                    selectedZones: defaults.stepZones, stepTicksPerStep: defaults.stepTicksPerStep, filterGaitOnly: defaults.stepFilterGaitOnly
+                )
+            }
 
             if todayMetrics["strain"] == nil {
                 let hrRows = try whoopDb.query(
@@ -573,6 +587,19 @@ public enum WhoopDashboardPresenter {
 
         // Weekly Longevity (last 7 calendar days up to scoredDayId)
         let anchorDate = ISODate(scoredDayId) ?? day
+        let stepZones = defaults.stepZones
+        func filteredHistorySteps(day: ISODate?, offset: Int, stored: Double?) -> Double? {
+            guard stepZones != Set(0...5), let day,
+                  let b = WhoopSubstrateGates.calendarDayBounds(for: day, calendar: calendar) else { return stored }
+            let zones = Self.stepCountingZones(defaults: defaults, ageYears: ageYears)
+            let steps = offset == 0
+                ? try? WhoopStepsEngine.stepsForDay(whoopDb: whoopDb, startSec: b.dayStartSec, endSec: b.dayEndSec, zones: zones, selectedZones: stepZones,
+                                                    stepTicksPerStep: defaults.stepTicksPerStep, filterGaitOnly: defaults.stepFilterGaitOnly)
+                : try? WhoopStepsEngine.cachedStepsForDay(whoopDb: whoopDb, day: day, startSec: b.dayStartSec, endSec: b.dayEndSec, zones: zones,
+                                                          selectedZones: stepZones, stepTicksPerStep: defaults.stepTicksPerStep,
+                                                          filterGaitOnly: defaults.stepFilterGaitOnly)
+            return steps.map(Double.init) ?? stored
+        }
         let days7: [WhoopLongevityDayInput] = (0..<7).reversed().map { off in
             let d = anchorDate.adding(days: -off).string
             let m = byDate[d] ?? [:]
@@ -582,7 +609,7 @@ public enum WhoopDashboardPresenter {
                 strain0To21: m["strain"],
                 sleepMinutes: m["tst_min"],
                 rmssdMs: m["rmssd"],
-                steps: m["steps"]
+                steps: filteredHistorySteps(day: ISODate(d), offset: off, stored: m["steps"])
             )
         }
         let fitAge = WhoopLongevityEngines.computeFitnessAge(

@@ -932,7 +932,9 @@ struct WhoopStepsDetailView: View {
 
     @State private var currentDay: ISODate
     @State private var detail: WhoopStepsDetailModel?
-    @State private var selectedZones: Set<Int> = [1, 2] // Default: Zone 1 & Zone 2 per owner preference, with checkmarks for all 0..5
+    /// The saved choice, shared with the dashboard, coaching targets and daily totals; every zone counts until the owner picks.
+    @State private var selectedZones: Set<Int> = Set(0...5)
+    @State private var loadedSavedZones = false
     @State private var resolution: WhoopStepsResolution = .h1
     @State private var comparisonMode: WhoopStepsComparisonMode = .selectedVsAll
     @State private var focusedHour: Int = 8
@@ -963,12 +965,25 @@ struct WhoopStepsDetailView: View {
         .toolbar(.visible, for: .navigationBar)
         .onAppear(perform: reload)
         .onChange(of: currentDay) { _ in reload() }
+        .onChange(of: selectedZones) { zones in
+            guard loadedSavedZones else { return }
+            if zones.isEmpty {
+                selectedZones = (try? services.appDefaults.load().stepZones) ?? Set(0...5)
+                return
+            }
+            try? services.appDefaults.setStepZones(zones)
+            whoop.invalidateDashboardCache()
+        }
         .accessibilityIdentifier("whoop-steps-detail-screen")
     }
 
     private func reload() {
         let def = (try? services.appDefaults.load()) ?? AppDefaultsSnapshot()
         stepDivisor = def.stepTicksPerStep
+        if !loadedSavedZones {
+            selectedZones = def.stepZones
+            loadedSavedZones = true
+        }
         let snap = try? WhoopDashboardPresenter.build(whoopDb: whoop.db, fitnessDb: services.db, on: currentDay)
         let zones = snap?.zones ?? WhoopReadinessAndStrainEngine.trainingZones(ageYears: 30)
         let targetDay = (snap?.steps ?? 0) > 0 ? currentDay : (snap.flatMap { ISODate($0.scoredRecoveryDayId) } ?? currentDay)

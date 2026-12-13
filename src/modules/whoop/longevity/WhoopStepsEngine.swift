@@ -161,6 +161,48 @@ public enum WhoopStepsEngine {
         return countSteps(samples: samples, stepTicksPerStep: stepTicksPerStep)
     }
 
+    /// The day's steps for the zones the owner chose. With every zone chosen this is the plain gait-filtered count, unchanged;
+    /// with fewer, only steps taken while heart rate sat in a chosen zone (Zone 0 = arm swing and rest) are added up.
+    public static func stepsForDay(
+        whoopDb: Database,
+        startSec: Int64,
+        endSec: Int64,
+        zones: WhoopTrainingZones,
+        selectedZones: Set<Int>,
+        stepTicksPerStep: Double = 1.0,
+        filterGaitOnly: Bool = true
+    ) throws -> Int {
+        guard selectedZones != Set(0...5), !selectedZones.isEmpty else {
+            return try countStepsFromDatabase(whoopDb: whoopDb, startSec: startSec, endSec: endSec, stepTicksPerStep: stepTicksPerStep).steps
+        }
+        let breakdown = try stepBreakdownFromDatabase(whoopDb: whoopDb, startSec: startSec, endSec: endSec, zones: zones,
+                                                      stepTicksPerStep: stepTicksPerStep, filterGaitOnly: filterGaitOnly)
+        return selectedZones.reduce(0) { $0 + ((0..<breakdown.zoneSteps.count).contains($1) ? breakdown.zoneSteps[$1] : 0) }
+    }
+
+    /// A past day's steps for the chosen zones, worked out once and kept in `metric_series` under a key that names the zones,
+    /// so changing the choice never rewrites the stored all-zone totals.
+    public static func cachedStepsForDay(
+        whoopDb: Database,
+        day: ISODate,
+        startSec: Int64,
+        endSec: Int64,
+        zones: WhoopTrainingZones,
+        selectedZones: Set<Int>,
+        stepTicksPerStep: Double = 1.0,
+        filterGaitOnly: Bool = true
+    ) throws -> Int {
+        let key = "steps_zones_" + selectedZones.sorted().map(String.init).joined()
+        if let stored = try whoopDb.query("SELECT value FROM metric_series WHERE date = ? AND key = ? AND value IS NOT NULL",
+                                          [.text(day.string), .text(key)]).first?.optionalDouble("value") {
+            return Int(stored.rounded())
+        }
+        let steps = try stepsForDay(whoopDb: whoopDb, startSec: startSec, endSec: endSec, zones: zones, selectedZones: selectedZones,
+                                    stepTicksPerStep: stepTicksPerStep, filterGaitOnly: filterGaitOnly)
+        try? whoopDb.execute("INSERT OR REPLACE INTO metric_series (date, key, value) VALUES (?, ?, ?)", [.text(day.string), .text(key), .double(Double(steps))])
+        return steps
+    }
+
     public struct StepBreakdown: Equatable, Sendable {
         public let walkSteps: Int
         public let runSteps: Int
