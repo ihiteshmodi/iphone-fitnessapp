@@ -102,3 +102,18 @@ final class LogBodyMetricsTests: XCTestCase {
         XCTAssertEqual(BodyWeightChartScale.build(entriesNewestFirst: entries).points.map(\.readout), ["65.80 kg", "65.75 kg", "66.00 kg"])
     }
 }
+
+final class MorningWeightTests: XCTestCase {
+    func testTheEarliestWeighInOfADayIsItsMorningWeightWithinTheRange() throws {
+        let db = try Database.inMemory()
+        let log = LogBodyMetrics(db)
+        try log.logWeight(kg: 80.1, on: date("2026-11-02"))
+        try log.logWeight(kg: 79.4, on: date("2026-11-02"))
+        try log.logWeight(kg: 80.6, on: date("2026-11-03"))
+        try log.logWeight(kg: 81.0, on: date("2026-11-09"))
+
+        let morning = try log.morningWeights(from: date("2026-11-02"), to: date("2026-11-08"))
+
+        XCTAssertEqual(morning, [date("2026-11-02"): 80.1, date("2026-11-03"): 80.6])
+    }
+}

@@ -130,6 +130,26 @@ struct WhoopBodyEntrySection: View {
         }
     }
 
+    private func halfTile<Destination: View>(icon: String, tint: Color, title: String, subtitle: String, id: String,
+                                             @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 20)).foregroundColor(tint)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(subtitle).font(.system(size: 10.5)).foregroundColor(Theme.muted).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .card(padding: 10)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+
     private func longevityGrid(_ snap: WhoopDashboardSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -249,51 +269,27 @@ struct WhoopBodyEntrySection: View {
                 .accessibilityIdentifier("whoop-open-metrics-explorer")
             }
 
-            NavigationLink {
-                WhoopStepsDetailView(initialDay: shownDay)
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "figure.walk.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundColor(Theme.greenSoft)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Steps & HR Zone 0–5 Calculator")
-                            .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
-                        Text("\(Format.grouped(Double(snap.steps))) steps · Hourly graph, zone checkmarks & stepTicksPerStep")
-                            .font(.system(size: 10.5)).foregroundColor(Theme.muted).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(Theme.muted)
+            HStack(spacing: 10) {
+                halfTile(icon: "figure.walk.circle.fill", tint: Theme.greenSoft, title: "Steps & Zones",
+                         subtitle: "\(Format.grouped(Double(snap.steps))) steps · hourly graph", id: "whoop-open-steps-detail") {
+                    WhoopStepsDetailView(initialDay: shownDay)
                 }
-                .card(padding: 10)
+                halfTile(icon: "flame.circle.fill", tint: Theme.red, title: "Waking & Post-Meal",
+                         subtitle: "HR / skin temp scrubber", id: "whoop-open-waking-postmeal") {
+                    WhoopWakingPostMealInspectorView(initialDay: shownDay)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("whoop-open-steps-detail")
 
-            NavigationLink {
-                WhoopWakingPostMealInspectorView(initialDay: shownDay)
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "flame.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundColor(Theme.red)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Waking & Post-Meal HR / Skin Temp")
-                            .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
-                        Text("24h dual-line scrubber · Wake, Meal & Workout +25m jump pills")
-                            .font(.system(size: 10.5)).foregroundColor(Theme.muted).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(Theme.muted)
+            HStack(spacing: 10) {
+                halfTile(icon: "heart.fill", tint: Theme.red, title: "Heart Rate",
+                         subtitle: "Today · 7D · 30D bins & normal band", id: "whoop-open-heart-rate") {
+                    HeartRateExplorerView()
                 }
-                .card(padding: 10)
+                halfTile(icon: "scalemass.fill", tint: Theme.amber, title: "Calories & Weight",
+                         subtitle: "Dual line, Same-/Next-Day weight", id: "whoop-open-calories-weight") {
+                    CaloriesWeightExplorerView()
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("whoop-open-waking-postmeal")
         }
     }
 }

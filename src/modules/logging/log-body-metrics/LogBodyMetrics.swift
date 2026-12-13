@@ -40,6 +40,17 @@ public final class LogBodyMetrics {
         try db.execute("DELETE FROM body_weights WHERE id = ?", [.int(Int64(id))])
     }
 
+    /// The first weigh-in of each day in the range (the morning weight), by day.
+    public func morningWeights(from start: ISODate, to end: ISODate) throws -> [ISODate: Double] {
+        var result: [ISODate: Double] = [:]
+        for row in try db.query("SELECT measured_on, weight_kg FROM body_weights WHERE measured_on BETWEEN ? AND ? ORDER BY measured_on, id",
+                                [.text(start.string), .text(end.string)]) {
+            guard let day = ISODate(row.text("measured_on")), result[day] == nil else { continue }
+            result[day] = row.double("weight_kg")
+        }
+        return result
+    }
+
     /// Newest first.
     public func recentWeights(limit: Int = 30) throws -> [BodyWeightEntry] {
         try db.query("SELECT id, measured_on, weight_kg FROM body_weights ORDER BY measured_on DESC, id DESC LIMIT ?",

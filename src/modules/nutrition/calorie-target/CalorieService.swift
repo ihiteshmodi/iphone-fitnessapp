@@ -175,6 +175,24 @@ public final class CalorieService {
         return CalorieDay(date: date, calories: nil, source: .none)
     }
 
+    /// What the day's calories were made of: the plan's ticked items (or the default) plus extras. A typed day is all total.
+    /// Nil when nothing is known for the day.
+    public func breakdown(on date: ISODate) throws -> CalorieBreakdown? {
+        if let typed = try db.query("SELECT calories FROM calorie_entries WHERE logged_on = ?", [.text(date.string)]).first {
+            return CalorieBreakdown(total: typed.double("calories"), planned: nil, extra: nil, extraCount: 0)
+        }
+        let eaten = try diet.day(date)
+        if eaten.hasPlan {
+            return CalorieBreakdown(total: eaten.total.calories, planned: eaten.eatenNutrition.calories, extra: eaten.extrasNutrition.calories,
+                                    extraCount: eaten.extras.count)
+        }
+        if let baseline = try defaultInForce(on: date) {
+            let extra = eaten.extrasNutrition.calories
+            return CalorieBreakdown(total: baseline.calories + extra, planned: baseline.calories, extra: extra, extraCount: eaten.extras.count)
+        }
+        return nil
+    }
+
     /// `count` days ending at `end`, newest first.
     public func days(endingOn end: ISODate, count: Int) throws -> [CalorieDay] {
         try (0..<max(count, 0)).map { try day(end.adding(days: -$0)) }
