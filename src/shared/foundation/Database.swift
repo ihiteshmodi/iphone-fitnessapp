@@ -73,6 +73,8 @@ public struct Row {
 public final class Database {
     private var handle: OpaquePointer?
     public let path: String
+    /// The profiler this connection reports to; the shared one by default (it records nothing unless switched on).
+    public var profiler: DbCallProfiler = .shared
 
     public init(path: String, readOnly: Bool = false) throws {
         self.path = path
@@ -109,12 +111,28 @@ public final class Database {
         }
     }
 
-    public func execute(_ sql: String, _ params: [SQLValue] = []) throws {
-        _ = try run(sql, params, collectRows: false)
+    public func execute(_ sql: String, _ params: [SQLValue] = [], file: String = #fileID, function: String = #function) throws {
+        _ = try profiled(sql, caller: "\(file) \(function)") { try run(sql, params, collectRows: false) }
     }
 
-    public func query(_ sql: String, _ params: [SQLValue] = []) throws -> [Row] {
-        try run(sql, params, collectRows: true)
+    public func query(_ sql: String, _ params: [SQLValue] = [], file: String = #fileID, function: String = #function) throws -> [Row] {
+        try profiled(sql, caller: "\(file) \(function)") { try run(sql, params, collectRows: true) }
+    }
+
+    /// Reports the call to the profiler when it is on; the call itself is unchanged.
+    private func profiled(_ sql: String, caller: String, _ body: () throws -> [Row]) throws -> [Row] {
+        guard profiler.isEnabled else { return try body() }
+        let token = profiler.begin(sql: sql, database: URL(fileURLWithPath: path).lastPathComponent, caller: caller)
+        let head = sql.drop(while: \.isWhitespace).prefix(8).uppercased()
+        let isRead = ["SELECT", "PRAGMA", "WITH", "EXPLAIN"].contains { head.hasPrefix($0) }
+        do {
+            let rows = try body()
+            profiler.end(token, kind: isRead ? .read : .write, rowCount: isRead ? rows.count : Int(sqlite3_changes(handle)), failed: false)
+            return rows
+        } catch {
+            profiler.end(token, kind: isRead ? .read : .write, rowCount: 0, failed: true)
+            throw error
+        }
     }
 
     public func transaction<T>(_ body: () throws -> T) throws -> T {

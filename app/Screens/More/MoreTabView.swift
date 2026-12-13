@@ -432,6 +432,15 @@ struct MoreTabView: View {
             .buttonStyle(.plain)
             .padding(.top, 4)
             .accessibilityIdentifier("sweaty-activity-row")
+            NavigationLink { DbProfilerView() } label: {
+                MoreRow(title: "DB Call Profiler", subtitle: "Recent and running database reads and writes: who asked, rows, milliseconds") {
+                    Image(systemName: "gauge.with.dots.needle.67percent").foregroundColor(Theme.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .accessibilityIdentifier("db-profiler-row")
             NavigationLink { WhoopDiagnosticView() } label: {
                 MoreRow(title: "WHOOP Diagnostic", subtitle: "Hardware verification console: 0x91 handshake, 0x28 live HR/RR, CRC/BurstStats, 0x17 verdict & SQLite WAL export") {
                     Image(systemName: "waveform.path.ecg.rectangle").foregroundColor(Theme.green)

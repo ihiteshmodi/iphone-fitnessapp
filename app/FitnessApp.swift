@@ -1,4 +1,5 @@
 import BackgroundTasks
+import FitnessCore
 import SwiftUI
 import UIKit
 
@@ -7,6 +8,7 @@ struct FitnessApp: App {
     @StateObject private var session = AppSession()
 
     init() {
+        DbCallProfiler.shared.isEnabled = UserDefaults.standard.bool(forKey: "dbProfilerEnabled")
         LiveWorkoutNotificationDispatcher.shared.installDelegate()
         let tabBar = UITabBarAppearance()
         tabBar.configureWithOpaqueBackground()

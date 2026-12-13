@@ -101,6 +101,7 @@ let package = Package(
                 "supplements/stopped-supplements/stopped-supplements.feature",
                 "search/global-search.feature",
                 "shared/search-debounce/search-debounce.feature",
+                "shared/db-profiler/db-profiler.feature",
             ]
         ),
     ]
