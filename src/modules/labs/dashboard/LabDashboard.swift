@@ -196,6 +196,9 @@ public struct LabLatestSnapshot: Equatable {
     public let epistaticMatches: [LabGeneticEpistaticMatch]
     public let cleanCompanionChecks: [LabCompanionCheckSummary]
 
+    /// The computed ratios of the latest results, each with its explanation to show on tap.
+    public var ratioRows: [LabTestedMarkerRow] { testedRows.filter { $0.marker.ratioInfo != nil } }
+
     public static let empty = LabLatestSnapshot(testedRows: [], activePatterns: [], simplePatterns: [],
                                                 discordances: [], epistaticMatches: [], cleanCompanionChecks: [])
 

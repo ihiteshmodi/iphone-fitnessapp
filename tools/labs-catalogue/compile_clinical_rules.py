@@ -12,8 +12,12 @@ Usage:
 import argparse
 import copy
 import json
+import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from clinical_ratios import apply_clinical_ratios  # noqa: E402
 
 # Standard medical analyte slug aliases connecting multi-source schemas.
 SLUG_ALIASES = {
@@ -1177,6 +1181,8 @@ def compile_catalogue(base, global_protocols, baseline_panels, markers, patterns
             continue
         out_panels.append(bp)
         seen_panel_ids.add(bp["id"])
+
+    apply_clinical_ratios(by_id, ordered_ids)
 
     # Compile Patterns: preserve computable mini-patterns from base + add the 6 deep Pattern Engines
     out_patterns = [copy.deepcopy(p) for p in ((base or {}).get("patterns") or []) if not p.get("engine")]

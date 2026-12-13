@@ -1,6 +1,6 @@
 import Foundation
 
-/// Evaluates the catalogue's formula text: numbers, {marker-id}, + - * /, parentheses and the comparisons > < >= <= (1 or 0).
+/// Evaluates the catalogue's formula text: numbers, {marker-id}, + - * /, parentheses, log10(…) and the comparisons > < >= <= (1 or 0).
 /// Ids sit in braces because marker ids contain hyphens. Any missing input, malformed text or division by zero gives nil.
 public enum LabExpression {
     public static func evaluate(_ text: String, values: [String: Double]) -> Double? {
@@ -10,7 +10,7 @@ public enum LabExpression {
     }
 
     fileprivate enum Token: Equatable {
-        case number(Double), id(String), symbol(String), invalid
+        case number(Double), id(String), symbol(String), function(String), invalid
     }
 
     private static func tokenize(_ text: String) -> [Token] {
@@ -33,6 +33,9 @@ public enum LabExpression {
             } else if char == ">" || char == "<", next < text.endIndex, text[next] == "=" {
                 tokens.append(.symbol("\(char)="))
                 index = text.index(after: next)
+            } else if char == "l", text[index...].hasPrefix("log10") {
+                tokens.append(.function("log10"))
+                index = text.index(index, offsetBy: 5)
             } else if "+-*/()<>".contains(char) {
                 tokens.append(.symbol(String(char)))
                 index = next
@@ -103,6 +106,9 @@ public enum LabExpression {
             switch token {
             case .number(let number): return number
             case .id(let id): return values[id]
+            case .function:
+                guard take(["("]) != nil, let inner = sum(), take([")"]) != nil, inner > 0 else { return nil }
+                return log10(inner)
             case .symbol("("):
                 guard let inner = sum(), take([")"]) != nil else { return nil }
                 return inner

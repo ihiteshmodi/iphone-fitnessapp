@@ -258,11 +258,12 @@ public struct LabMarker: Decodable, Equatable, Identifiable {
     public let specimens: [LabSpecimenAssay]
     public let interventions: LabInterventions?
     public let escalation: LabEscalation?
+    public let ratioInfo: LabRatioInfo?
 
     enum CodingKeys: String, CodingKey {
         case id, name, aliases, chapter, lesson, units, sample, needsLabRange, computed, what, howTested, pushesUp, pushesDown
         case nextTo, whatToDo, other, bands, doctor, retest, prep, disputes, links, formula
-        case lessonID, isOverview, coTests, discordance, strata, preAnalytic, specimens, interventions, escalation
+        case lessonID, isOverview, coTests, discordance, strata, preAnalytic, specimens, interventions, escalation, ratioInfo
     }
 
     public init(from decoder: Decoder) throws {
@@ -301,6 +302,7 @@ public struct LabMarker: Decodable, Equatable, Identifiable {
         specimens = try c.decodeIfPresent([LabSpecimenAssay].self, forKey: .specimens) ?? []
         interventions = try c.decodeIfPresent(LabInterventions.self, forKey: .interventions)
         escalation = try c.decodeIfPresent(LabEscalation.self, forKey: .escalation)
+        ratioInfo = try c.decodeIfPresent(LabRatioInfo.self, forKey: .ratioInfo)
     }
 
     /// Standard molecular-weight and metric unit factors where the analyte has one exact physical mass-to-molar ratio.
@@ -528,6 +530,19 @@ public struct LabPreAnalytic: Codable, Equatable {
     public let washouts: [LabWashout]
     public let sampleHandling: String?
     public let redrawTriggers: [String]
+}
+
+/// What a computed ratio says, shown when it is tapped. Every field is written to be shown as-is.
+public struct LabRatioInfo: Codable, Equatable {
+    public let name: String
+    public let formula: String
+    public let requiredMarkers: [String]
+    public let optimalBand: String
+    public let summary: String
+    public let whatItMeasures: String
+    public let highInterpretation: String
+    public let lowInterpretation: String
+    public let assayAndContextCaveats: String
 }
 
 public struct LabSpecimenAssay: Codable, Equatable {

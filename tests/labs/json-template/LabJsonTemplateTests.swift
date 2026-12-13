@@ -112,7 +112,7 @@ final class LabJsonTemplateTests: XCTestCase {
         XCTAssertEqual(results.first(where: { $0.markerID == "blood-pressure" })?.secondaryValue, 74.0)
     }
 
-    func testBlankTemplateExportsAll189MarkersWithIncludedFalseNullValuesAndFirstAttemptImportIntoChosenProfile() throws {
+    func testBlankTemplateExportsEveryMarkerWithIncludedFalseNullValuesAndFirstAttemptImportIntoChosenProfile() throws {
         let db = try Database.inMemory()
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -121,7 +121,7 @@ final class LabJsonTemplateTests: XCTestCase {
             .deletingLastPathComponent()
         let catalogueData = try Data(contentsOf: root.appendingPathComponent("output/labs-catalogue.json"))
         let catalogue = try LabCatalogue(data: catalogueData)
-        XCTAssertEqual(catalogue.markers.count, 189)
+        XCTAssertGreaterThanOrEqual(catalogue.markers.count, 193)
 
         let profiles = LabProfileService(db)
         let hitesh = try profiles.activeProfile()
@@ -141,8 +141,8 @@ final class LabJsonTemplateTests: XCTestCase {
         let templateDraws = try XCTUnwrap(templateObj["draws"] as? [[String: Any]])
         let templateResults = try XCTUnwrap(templateDraws.first?["results"] as? [[String: Any]])
 
-        // Must include ALL 189 markers with marker_id, name, unit, description, included=false, value=NSNull!
-        XCTAssertEqual(templateResults.count, 189)
+        // Must include every catalogue marker with marker_id, name, unit, description, included=false, value=NSNull!
+        XCTAssertEqual(templateResults.count, catalogue.markers.count)
         let apobRow = try XCTUnwrap(templateResults.first(where: { ($0["marker_id"] as? String) == "apob" }))
         XCTAssertEqual(apobRow["included"] as? Bool, false)
         XCTAssertTrue(apobRow["value"] is NSNull)

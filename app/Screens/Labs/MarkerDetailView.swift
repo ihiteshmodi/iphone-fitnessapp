@@ -403,6 +403,7 @@ struct MarkerDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 header
+                if let info = marker.ratioInfo { RatioExplanationCard(info: info, catalogue: model.catalogue) }
                 DrawMethodCard(marker: marker, context: model.assayContext)
                 if !markerCrossChecks.isEmpty {
                     crossChecksCard

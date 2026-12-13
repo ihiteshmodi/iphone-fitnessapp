@@ -27,6 +27,7 @@ struct BloodworkDashboardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 summaryCard
+                if !snapshot.ratioRows.isEmpty { RatiosCard(model: model, rows: snapshot.ratioRows) }
                 interpretationsHubCard
                 quickBucketsCard
                 systemsHubSection
