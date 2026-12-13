@@ -566,7 +566,7 @@ struct LabsView: View {
                                     if line.points.count == 1 { Text(Format.longDate(last.date)).font(.system(size: 11)).foregroundColor(Theme.muted) }
                                 }
                             }
-                            if line.points.count > 1 { LabTrendChart(points: line.points).frame(height: 90) }
+                            if line.points.count > 1 { LabTrendChart(points: line.points, bands: LabTrendBands.build(marker: line.marker, sex: model.sex, reading: nil)).frame(height: 110) }
                         }
                     }
                 }
@@ -774,7 +774,29 @@ struct Sparkline: View {
 
 struct LabTrendChart: View {
     let points: [TrendPoint]
+    /// Zones drawn behind the line: green optimal, amber inside the lab range but not optimal, red outside it.
+    var bands: [LabTrendBand] = []
     @State private var selectedIndex: Int?
+
+    /// The line's own range, widened to take in the optimal zone so the bands do not squash the line.
+    private var yDomain: ClosedRange<Double> {
+        var low = points.map(\.value).min() ?? 0
+        var high = points.map(\.value).max() ?? 1
+        for band in bands where band.kind == .optimal {
+            if let l = band.low { low = min(low, l) }
+            if let h = band.high { high = max(high, h) }
+        }
+        let pad = max((high - low) * 0.15, 0.0001)
+        return (low - pad)...(high + pad)
+    }
+
+    private func color(_ kind: LabTrendBand.Kind) -> Color {
+        switch kind {
+        case .optimal: return Theme.green
+        case .suboptimal: return Theme.amber
+        case .clinical: return Theme.red
+        }
+    }
 
     var body: some View {
         let active: TrendPoint? = {
@@ -817,13 +839,26 @@ struct LabTrendChart: View {
                         .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 }
             }
-            .chartYScale(domain: .automatic(includesZero: false))
+            .chartYScale(domain: yDomain)
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
                     AxisGridLine().foregroundStyle(Theme.line.opacity(0.75))
                 }
             }
             .chartXAxis(.hidden)
+            .chartBackground { proxy in
+                GeometryReader { geo in
+                    let frame = geo[proxy.plotAreaFrame]
+                    ForEach(Array(bands.enumerated()), id: \.offset) { _, band in
+                        if let top = proxy.position(forY: min(band.high ?? yDomain.upperBound, yDomain.upperBound)),
+                           let bottom = proxy.position(forY: max(band.low ?? yDomain.lowerBound, yDomain.lowerBound)), bottom > top {
+                            Rectangle().fill(color(band.kind).opacity(0.16))
+                                .frame(width: frame.width, height: bottom - top)
+                                .offset(x: frame.minX, y: frame.minY + top)
+                        }
+                    }
+                }
+            }
             .chartOverlay { _ in
                 GeometryReader { geo in
                     Rectangle()
@@ -840,6 +875,14 @@ struct LabTrendChart: View {
                 }
             }
 
+            if !bands.isEmpty {
+                HStack(spacing: 10) {
+                    legendDot(Theme.green, "Optimal")
+                    legendDot(Theme.amber, "Suboptimal")
+                    legendDot(Theme.red, "Outside lab range")
+                }
+                .accessibilityIdentifier("labs-trend-legend")
+            }
             if let first = points.first {
                 HStack {
                     Text(Format.shortDate(first.date))
@@ -853,6 +896,15 @@ struct LabTrendChart: View {
                     }
                 }
             }
+        }
+    }
+}
+
+extension LabTrendChart {
+    fileprivate func legendDot(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color.opacity(0.7)).frame(width: 8, height: 8)
+            Text(text).font(.system(size: 10)).foregroundColor(Theme.muted)
         }
     }
 }

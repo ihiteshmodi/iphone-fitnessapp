@@ -241,6 +241,10 @@ public enum LabReader {
 
     /// The lab's own range for this person, in the marker's default unit: the vault's stratum, then its lab bands, then what the lab printed.
     static func clinicalBounds(reading: LabReading, result: LabResult?, marker: LabMarker, sex: LabSex) -> (low: Double?, high: Double?) {
+        clinicalBounds(stratum: reading.activeStratum, result: result, marker: marker, sex: sex)
+    }
+
+    static func clinicalBounds(stratum: LabStratum?, result: LabResult?, marker: LabMarker, sex: LabSex) -> (low: Double?, high: Double?) {
         let labBands = marker.visibleBands(for: sex).filter { $0.kind == "lab" && $0.condition == nil }
         let toDefault = { (bound: Double?, unit: String?) -> Double? in
             guard let bound else { return nil }
@@ -251,10 +255,10 @@ public enum LabReader {
             guard let bound else { return nil }
             return result.flatMap { marker.toDefault(bound, unit: $0.unit) } ?? bound
         }
-        let low = reading.activeStratum?.standardLow
+        let low = stratum?.standardLow
             ?? labBands.compactMap { toDefault($0.low, $0.unit) }.min()
             ?? printed(result?.labLow)
-        let high = reading.activeStratum?.standardHigh
+        let high = stratum?.standardHigh
             ?? labBands.compactMap { toDefault($0.high, $0.unit) }.max()
             ?? printed(result?.labHigh)
         return (low, high)

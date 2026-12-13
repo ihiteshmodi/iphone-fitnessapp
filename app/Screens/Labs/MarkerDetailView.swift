@@ -709,7 +709,7 @@ struct MarkerDetailView: View {
             SectionLabel("Trend (\(marker.defaultUnit ?? "as typed"))")
             LabTrendChart(points: history.reversed().compactMap { result in
                 (result.defaultValue ?? (result.defaultUnit == nil ? result.value : nil)).map { TrendPoint(date: result.date, value: $0) }
-            })
+            }, bands: LabTrendBands.build(marker: marker, sex: model.sex, reading: reading))
             .frame(height: 140)
         }
         .card()
