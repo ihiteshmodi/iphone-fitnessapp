@@ -37,6 +37,7 @@ final class Services: ObservableObject {
     let markerOverrides: LabMarkerOverrideService
     /// The vault's supplement library, bundled from output/supplement-library.json when present.
     let supplementLibrary: SupplementLibrary?
+    let supplementStops: SupplementStops
     /// The bloodwork and genetics catalogue, bundled from output/labs-catalogue.json when present; Labs is hidden without it.
     let labCatalogue: LabCatalogue?
     let labSettings: LabSettings
@@ -70,6 +71,7 @@ final class Services: ObservableObject {
         let library = Bundle.main.url(forResource: "supplement-library", withExtension: "json")
             .flatMap { try? Data(contentsOf: $0) }.flatMap { try? SupplementLibrary(data: $0) }
         supplementLibrary = library
+        supplementStops = SupplementStops(db)
         let labs = Bundle.main.url(forResource: "labs-catalogue", withExtension: "json")
             .flatMap { try? Data(contentsOf: $0) }.flatMap { try? LabCatalogue(data: $0) }
         let supplementRules: [SetupRule] = [SupplementOnRampRule()] + (library.map { [SupplementCheckRule(library: $0, labs: labs)] } ?? [])

@@ -731,6 +731,14 @@ public struct DatabaseFileService {
                     PRIMARY KEY (day_id, item_key)
                 );
                 """)
+            // Version 27: supplements stopped, with the reason.
+            try db.runScript("""
+                CREATE TABLE IF NOT EXISTS supplement_stops (
+                    food_id    INTEGER PRIMARY KEY REFERENCES foods(id) ON DELETE CASCADE,
+                    stopped_on TEXT NOT NULL CHECK (stopped_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                    reason     TEXT NOT NULL DEFAULT ''
+                );
+                """)
             try db.execute("PRAGMA user_version = \(Schema.currentVersion)")
         }
     }

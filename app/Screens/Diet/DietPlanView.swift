@@ -282,6 +282,7 @@ struct DietPlanView: View {
                                     Text("\(Format.number(kcal, maxDecimals: 0)) kcal")
                                         .font(.system(size: 11.5)).foregroundColor(Theme.muted)
                                     if let cycle = model.cycleText(item) { Pill(text: "⟳ \(cycle)", tone: .green) }
+                                    PreviouslyStoppedBadge(foodID: item.foodID)
                                 }
                             }
                             Spacer()

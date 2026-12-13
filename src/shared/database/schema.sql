@@ -549,4 +549,11 @@ INSERT INTO settings (key, value) VALUES
     ('fat_floor_g_per_kg', '0.8'),
     ('labs_active_profile_id', 'hitesh');
 
-PRAGMA user_version = 26;
+-- Version 27: supplements the owner stopped, with why, flagged when they come up again.
+CREATE TABLE IF NOT EXISTS supplement_stops (
+    food_id    INTEGER PRIMARY KEY REFERENCES foods(id) ON DELETE CASCADE,
+    stopped_on TEXT NOT NULL CHECK (stopped_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    reason     TEXT NOT NULL DEFAULT ''
+);
+
+PRAGMA user_version = 27;

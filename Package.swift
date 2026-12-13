@@ -98,6 +98,7 @@ let package = Package(
                 "insights/check-in/check-in.feature",
                 "insights/training-rules/training-rules.feature",
                 "supplements/supplement-library/supplement-library.feature",
+                "supplements/stopped-supplements/stopped-supplements.feature",
                 "search/global-search.feature",
             ]
         ),

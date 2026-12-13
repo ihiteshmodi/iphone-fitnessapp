@@ -36,7 +36,10 @@ struct DietPlanItemSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let food {
-                        Text(food.name).font(.system(size: 20, weight: .bold)).foregroundColor(Theme.text)
+                        HStack(spacing: 8) {
+                            Text(food.name).font(.system(size: 20, weight: .bold)).foregroundColor(Theme.text)
+                            PreviouslyStoppedBadge(foodID: food.id)
+                        }
                         BodyField(label: "Quantity", text: $quantity, unit: food.unit, identifier: "plan-quantity-field")
                         mealField
                         CycleEditor(draft: $cycle, training: model.training, today: model.today)
@@ -140,8 +143,11 @@ struct DietPlanItemSheet: View {
                     food = result
                     quantity = Format.number(Portions.defaultValue(.amount, for: result) == 30 && result.draft.baseQuantity >= 100 ? 50 : 1)
                 } label: {
-                    Text(result.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 9)
+                    HStack(spacing: 6) {
+                        Text(result.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                        PreviouslyStoppedBadge(foodID: result.id)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 9)
                 }
                 .accessibilityIdentifier("plan-result-\(result.name)")
             }

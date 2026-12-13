@@ -228,6 +228,7 @@ struct DietFoodFormSheet: View {
                     FoodNutrientSections(model: model)
                     if let check = model.pieceCheck { pieceCheckCard(check) }
                     Button("Save food", action: save).buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("food-save-button")
+                    if let existing = model.existing { StopSupplementSection(foodID: existing.id) }
                     if model.existing != nil {
                         Button("Delete food") { confirmingDelete = true }
                             .buttonStyle(BodyDestructiveButtonStyle()).accessibilityIdentifier("food-delete-button")

@@ -406,6 +406,7 @@ struct DietLineRow: View {
                         Text(line.name).font(.system(size: 14, weight: .semibold))
                             .foregroundColor(isOff ? Theme.muted : Theme.text)
                         if let cycle = line.cycle { Pill(text: cycle.isOn ? "⟳ On" : "⟳ Off week", tone: cycle.isOn ? .green : .amber) }
+                        PreviouslyStoppedBadge(foodID: line.foodID)
                     }
                     Text(subtitle).font(.system(size: 12)).foregroundColor(Theme.muted)
                 }
