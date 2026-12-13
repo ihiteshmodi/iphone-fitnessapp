@@ -843,7 +843,7 @@ public final class WhoopStore {
         }
     }
 
-    private static func detectFirmwareSleepWindow(
+    static func detectFirmwareSleepWindow(
         tsSec: [Int64],
         worn: [Bool],
         bandStates: [Int?],
@@ -866,12 +866,13 @@ public final class WhoopStore {
         }
         guard !runs.isEmpty else { return nil }
 
-        // Bridge brief nocturnal awakenings / REM movement <= 45m when strap remains worn
+        // Bridge brief nocturnal awakenings / REM movement <= 45m when strap remains worn. The gap is measured between the
+        // last asleep and the first asleep sample, so it is one sample longer than the awake time; a full 45 min wake must still join.
         var merged: [(Int, Int)] = [runs[0]]
         for r in runs.dropFirst() {
             let prev = merged[merged.count - 1]
             let gapSec = tsSec[r.0] - tsSec[prev.1]
-            if gapSec <= 2700 {
+            if gapSec <= 2700 + 60 {
                 var mostlyWorn = 0
                 let spanCount = max(1, r.0 - prev.1)
                 for k in prev.1..<r.0 where worn[k] && hr[k] > 0 { mostlyWorn += 1 }

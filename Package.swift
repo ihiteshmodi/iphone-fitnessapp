@@ -87,6 +87,7 @@ let package = Package(
                 "labs/marker-filtering/marker-filtering.feature",
                 "labs/json-template/lab-json-template.feature",
                 "whoop/protocol/whoop-protocol.feature",
+                "whoop/sleep-split/sleep-split.feature",
                 "whoop/state-machine/whoop-state-machine.feature",
                 "whoop/substrate/whoop-substrate.feature",
                 "whoop/diagnostics/whoop-diagnostics.feature",
