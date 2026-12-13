@@ -247,4 +247,14 @@ final class WhoopSubstrateTests: XCTestCase {
         XCTAssertEqual(nov29 ?? 0, 74.0, accuracy: 0.01, "Live readiness on overlapping day must not be overwritten")
         XCTAssertEqual(dr26, 1)
     }
+
+    func testTheLatestRowInspectorsNeverScanOrSortTheWholeOneHzOrRRTable() throws {
+        let store = try WhoopStore.inMemory()
+
+        for sql in ["SELECT device_id, ts_ms, rec_ts, hr FROM decoded_onehz ORDER BY ts_ms DESC LIMIT 5",
+                    "SELECT * FROM decoded_rr ORDER BY ts_ms DESC, beat_index DESC LIMIT 5"] {
+            let plan = try store.db.query("EXPLAIN QUERY PLAN \(sql)").map { $0.text("detail") }.joined(separator: " | ")
+            XCTAssertFalse(plan.contains("TEMP B-TREE"), "\(sql) sorts the whole table: \(plan)")
+        }
+    }
 }

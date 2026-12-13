@@ -33,6 +33,8 @@ public enum WhoopSubstrateSchema {
             PRIMARY KEY (device_id, ts_ms)
         );
         CREATE INDEX IF NOT EXISTS idx_decoded_onehz_rects ON decoded_onehz(rec_ts, counter);
+        -- The diagnostics "newest rows" read sorts by ts_ms alone; without this it sorts the whole table.
+        CREATE INDEX IF NOT EXISTS idx_decoded_onehz_ts_ms ON decoded_onehz(ts_ms);
 
         CREATE TABLE IF NOT EXISTS decoded_rr (
             device_id TEXT NOT NULL DEFAULT '',
@@ -47,6 +49,7 @@ public enum WhoopSubstrateSchema {
             PRIMARY KEY (device_id, ts_ms, beat_index)
         );
         CREATE INDEX IF NOT EXISTS idx_decoded_rr_rects ON decoded_rr(rec_ts, beat_index);
+        CREATE INDEX IF NOT EXISTS idx_decoded_rr_ts_ms ON decoded_rr(ts_ms, beat_index);
 
         CREATE TABLE IF NOT EXISTS live_coverage (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

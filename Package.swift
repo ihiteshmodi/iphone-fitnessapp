@@ -100,6 +100,7 @@ let package = Package(
                 "supplements/supplement-library/supplement-library.feature",
                 "supplements/stopped-supplements/stopped-supplements.feature",
                 "search/global-search.feature",
+                "shared/search-debounce/search-debounce.feature",
             ]
         ),
     ]

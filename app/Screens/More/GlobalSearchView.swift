@@ -7,7 +7,7 @@ struct GlobalSearchSheet: View {
     @EnvironmentObject private var whoop: WhoopBLEManager
     @Environment(\.dismiss) private var dismiss
 
-    @State private var query = ""
+    @StateObject private var queryBox = DebouncedSearch()
     @State private var entries: [GlobalSearchEntry] = []
 
     var body: some View {
@@ -15,6 +15,7 @@ struct GlobalSearchSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     searchInputCard
+                    let query = queryBox.committed
                     let results = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? Array(entries.prefix(16))
                         : GlobalSearchIndex.search(query, in: entries, limit: 30)
@@ -58,14 +59,14 @@ struct GlobalSearchSheet: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(Theme.green)
-            TextField("Search stress, VO2, HRV, ferritin, alarm…", text: $query)
+            TextField("Search stress, VO2, HRV, ferritin, alarm…", text: $queryBox.text)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundColor(Theme.text)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("global-search-field")
-            if !query.isEmpty {
-                Button { query = "" } label: {
+            if !queryBox.text.isEmpty {
+                Button { queryBox.reset() } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundColor(Theme.muted)
                 }

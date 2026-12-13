@@ -155,7 +155,7 @@ struct GeneticsView: View {
     @ObservedObject var labsModel: LabsModel
     @State private var screenVM: GeneticsScreenViewModel?
     @State private var quickFilter: GeneticsQuickFilter = .all
-    @State private var search = ""
+    @StateObject private var searchBox = DebouncedSearch()
     @State private var editingContext = false
     @State private var customGenes: [CustomGeneEntry] = []
     @State private var addingCustomGene = false
@@ -239,7 +239,7 @@ struct GeneticsView: View {
                                 .font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
                             Button("Reset filters") {
                                 quickFilter = .all
-                                search = ""
+                                searchBox.reset()
                             }
                             .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.green)
                         }
@@ -306,9 +306,10 @@ struct GeneticsView: View {
         }
         .scrollContentBackground(.hidden)
         .screenBackground()
-        .searchable(text: $search, prompt: "Gene or variant")
+        .searchable(text: $searchBox.text, prompt: "Gene or variant")
+        .onSubmit(of: .search) { searchBox.submit() }
         .onChange(of: quickFilter) { _ in load() }
-        .onChange(of: search) { _ in load() }
+        .onChange(of: searchBox.committed) { _ in load() }
         .navigationTitle("Genetics")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -445,7 +446,7 @@ struct GeneticsView: View {
         do {
             screenVM = try GeneticsPresenter.screen(
                 catalogue: catalogue, db: services.db, today: services.clock.today(),
-                search: search, quickFilter: quickFilter)
+                search: searchBox.committed, quickFilter: quickFilter)
             customGenes = (try? services.genetics?.customGenes()) ?? []
         } catch {
             errorMessage = error.localizedDescription

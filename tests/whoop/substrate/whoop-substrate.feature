@@ -37,3 +37,7 @@ Feature: WHOOP SQLite substrate (whoop.sqlite), atomic pre-ACK commit, and OpenS
     When runAutomaticWakeDerivation runs
     Then 2026-11-29 populates tst_min (~5–6.5h, excluding daytime off-wrist stillness), rmssd, rhr, readiness, and day_result.window_json with real Unix onset_ms and offset_ms
 
+  Scenario: Diagnostics stay fast as the 1 Hz table grows
+    Given a database with millions of 1 Hz rows
+    When the More tab shows the newest rows and counts
+    Then no query sorts or scans a whole table to find the newest rows

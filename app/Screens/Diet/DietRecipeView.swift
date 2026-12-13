@@ -317,7 +317,7 @@ struct DietIngredientSheet: View {
     let onRemove: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
+    @StateObject private var queryBox = DebouncedSearch()
     @State private var selected: Food?
     @State private var quantity = ""
     @State private var results: [Food] = []
@@ -336,13 +336,13 @@ struct DietIngredientSheet: View {
                                 .accessibilityIdentifier("ingredient-remove-button")
                         }
                     } else {
-                        TextField("Search foods", text: $query)
+                        TextField("Search foods", text: $queryBox.text)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .padding(12).background(Theme.card)
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                             .accessibilityIdentifier("ingredient-search-field")
-                            .onChange(of: query) { _ in
+                            .onChange(of: queryBox.committed) { query in
                                 results = ((try? services.foods.foods(matching: query)) ?? []).filter { $0.id != recipeID }.prefix(8).map { $0 }
                             }
                         ForEach(results) { food in

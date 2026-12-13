@@ -324,7 +324,7 @@ struct TestedMarkersListView: View {
     @ObservedObject var model: LabsModel
     var fixedChapter: String? = nil
     @State private var filter: TestedDashboardFilter
-    @State private var search = ""
+    @StateObject private var searchBox = DebouncedSearch()
 
     init(model: LabsModel, fixedChapter: String? = nil, initialFilter: TestedDashboardFilter = .all) {
         self.model = model
@@ -339,10 +339,10 @@ struct TestedMarkersListView: View {
     private var filteredRows: [LabTestedMarkerRow] {
         snapshot.testedRows.filter { row in
             if let fixedChapter, row.marker.chapter != fixedChapter { return false }
-            let matchesSearch = search.trimmingCharacters(in: .whitespaces).isEmpty
-                || row.marker.name.localizedCaseInsensitiveContains(search)
-                || row.marker.chapter.localizedCaseInsensitiveContains(search)
-                || row.marker.aliases.contains { $0.localizedCaseInsensitiveContains(search) }
+            let matchesSearch = searchBox.committed.trimmingCharacters(in: .whitespaces).isEmpty
+                || row.marker.name.localizedCaseInsensitiveContains(searchBox.committed)
+                || row.marker.chapter.localizedCaseInsensitiveContains(searchBox.committed)
+                || row.marker.aliases.contains { $0.localizedCaseInsensitiveContains(searchBox.committed) }
             guard matchesSearch else { return false }
             switch filter {
             case .all:
@@ -400,7 +400,8 @@ struct TestedMarkersListView: View {
             .padding(16)
         }
         .screenBackground()
-        .searchable(text: $search, prompt: "Search tested markers")
+        .searchable(text: $searchBox.text, prompt: "Search tested markers")
+        .onSubmit(of: .search) { searchBox.submit() }
         .navigationTitle(fixedChapter ?? "Tested Markers")
         .navigationBarTitleDisplayMode(.inline)
     }

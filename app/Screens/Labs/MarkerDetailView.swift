@@ -4,7 +4,7 @@ import SwiftUI
 struct MarkerLibraryView: View {
     @ObservedObject var model: LabsModel
     var chapter: String?
-    @State private var search = ""
+    @StateObject private var searchBox = DebouncedSearch()
     @State private var quickFilter: MarkerQuickFilter = .all
     @State private var customFilter = MarkerCustomFilter()
     @State private var showingCustomSheet = false
@@ -14,7 +14,7 @@ struct MarkerLibraryView: View {
         return (try? MarkerLibraryPresenter.build(
             catalogue: model.catalogue, draws: model.draw, preferences: prefs,
             genotypes: model.genotypes, today: model.today, fixedChapter: chapter,
-            search: search, quickFilter: quickFilter,
+            search: searchBox.committed, quickFilter: quickFilter,
             customFilter: customFilter.isActive ? customFilter : nil))
             ?? .empty
     }
@@ -53,7 +53,8 @@ struct MarkerLibraryView: View {
         }
         .scrollContentBackground(.hidden)
         .screenBackground()
-        .searchable(text: $search, prompt: "Marker or alias")
+        .searchable(text: $searchBox.text, prompt: "Marker or alias")
+        .onSubmit(of: .search) { searchBox.submit() }
         .navigationTitle(chapter ?? "Markers (\(vm.totalMatched))")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -12,7 +12,7 @@ struct DietPlanItemSheet: View {
     @State private var meal: String
     /// Where a new meal goes: nil = after the last one.
     @State private var mealIndex: Int?
-    @State private var query = ""
+    @StateObject private var queryBox = DebouncedSearch()
     @State private var results: [Food] = []
     @State private var food: Food?
     @State private var quantity = ""
@@ -129,13 +129,13 @@ struct DietPlanItemSheet: View {
     private var searchSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             if asksForMealName { BodyField(label: "New meal name", text: $meal, identifier: "plan-meal-field", keyboard: .default) }
-            TextField("Search foods", text: $query)
+            TextField("Search foods", text: $queryBox.text)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(12).background(Theme.card)
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .accessibilityIdentifier("plan-search-field")
-                .onChange(of: query) { _ in
+                .onChange(of: queryBox.committed) { query in
                     results = Array(((try? services.foods.foods(matching: query)) ?? []).prefix(8))
                 }
             ForEach(results) { result in

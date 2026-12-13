@@ -249,12 +249,23 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         foundWhoopFiles = fileService.filesInDocuments()
         if store == nil, fileService.exists {
             openExistingStoreIfAvailable()
-        } else if let store {
-            substrateSummary = try? store.summary()
-            sqliteInspection = try? store.inspect(limit: 5)
-            batteryHistoryRows = (try? store.batteryHistory(limit: 40)) ?? []
-            if let latest = substrateSummary?.latestRecTs {
-                syncProgress.frontierTs = max(syncProgress.frontierTs ?? 0, Int64(latest))
+        } else if store != nil {
+            // Counting and sorting millions of 1 Hz rows must not hold the screen: read on the worker queue, publish on main.
+            worker.dbPath = fileService.databaseURL.path
+            workerQueue.async { [weak self] in
+                guard let self, let bg = self.worker.ensureStore() else { return }
+                let summary = try? bg.summary()
+                let inspection = try? bg.inspect(limit: 5)
+                let battery = (try? bg.batteryHistory(limit: 40)) ?? []
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.substrateSummary = summary
+                    self.sqliteInspection = inspection
+                    self.batteryHistoryRows = battery
+                    if let latest = summary?.latestRecTs {
+                        self.syncProgress.frontierTs = max(self.syncProgress.frontierTs ?? 0, Int64(latest))
+                    }
+                }
             }
         }
     }

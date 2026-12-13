@@ -525,9 +525,10 @@ struct MarkerPicker: View {
     let sex: LabSex
     let picked: (LabMarker) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
+    @StateObject private var searchBox = DebouncedSearch()
 
     var body: some View {
+        let search = searchBox.committed
         let pool = search.isEmpty ? catalogue.visibleMarkers(for: sex) : catalogue.search(search).filter { $0.applies(to: sex) }
         NavigationStack {
             List(pool.filter(Self.typeable)) { marker in
@@ -541,7 +542,8 @@ struct MarkerPicker: View {
                     }
                 }
             }
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Marker name")
+            .searchable(text: $searchBox.text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Marker name")
+            .onSubmit(of: .search) { searchBox.submit() }
             .navigationTitle("Pick a marker")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
