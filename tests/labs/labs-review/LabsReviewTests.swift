@@ -35,7 +35,7 @@ final class LabsReviewTests: XCTestCase {
 
         XCTAssertTrue(text.contains("## 3 May 2026"), text)
         XCTAssertTrue(text.contains("fasted 12 h"), text)
-        XCTAssertTrue(text.contains("Ferritin: 40 ng/mL, low (lab range 30–400)"), text)
+        XCTAssertTrue(text.contains("Ferritin: 40 ng/mL, suboptimal low (lab range 30–400)"), text)
         XCTAssertTrue(text.contains("C: 6 u (calculated)"), text)
     }
 

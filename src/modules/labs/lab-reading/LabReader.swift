@@ -233,8 +233,8 @@ public enum LabReader {
         let knowsStandard = standard.low != nil || standard.high != nil
         switch reading.status {
         case .optimal: return .optimal
-        case .low: return knowsStandard ? .suboptimalLow : statusFromTier(reading.tier)
-        case .high: return knowsStandard ? .suboptimalHigh : statusFromTier(reading.tier)
+        case .low: return knowsStandard ? .suboptimalLow : namedTier(reading)
+        case .high: return knowsStandard ? .suboptimalHigh : namedTier(reading)
         case .disputed, .noOptimalBand, .notComparable: return nil
         }
     }
@@ -258,6 +258,11 @@ public enum LabReader {
             ?? labBands.compactMap { toDefault($0.high, $0.unit) }.max()
             ?? printed(result?.labHigh)
         return (low, high)
+    }
+
+    /// A tier the vault actually named (stratum band, lab-range note); a bare low/high flag, or a genetic target shift, says nothing about the lab range.
+    private static func namedTier(_ reading: LabReading) -> MarkerStatus? {
+        (reading.activeStratum != nil || reading.tierLabel != nil) && reading.geneticNotes.isEmpty ? statusFromTier(reading.tier) : nil
     }
 
     private static func statusFromTier(_ tier: LabSeverityTier) -> MarkerStatus? {
