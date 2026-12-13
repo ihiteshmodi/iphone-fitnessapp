@@ -671,7 +671,7 @@ public struct DatabaseFileService {
             // Version 26: cycle-scoped coaching/deload banner dismissals + exercise_type ('weightlifting' | 'calisthenics') & Calisthenics Skill-Tree DAG tables.
             let exColsV26 = Set(try db.query("PRAGMA table_info(exercises)").map { $0.text("name") })
             if !exColsV26.contains("exercise_type") {
-                try db.execute("ALTER TABLE exercises ADD COLUMN exercise_type TEXT NOT NULL DEFAULT 'weightlifting' CHECK (exercise_type IN ('weightlifting', 'calisthenics'))")
+                try db.execute("ALTER TABLE exercises ADD COLUMN exercise_type TEXT NOT NULL DEFAULT 'weightlifting' CHECK (exercise_type IN ('weightlifting', 'calisthenics', 'maintenance'))")
             }
             try db.runScript("""
                 CREATE TABLE IF NOT EXISTS coaching_banner_dismissals (
@@ -746,7 +746,34 @@ public struct DatabaseFileService {
                     PRIMARY KEY (node_id, step)
                 );
                 """)
-            try db.execute("PRAGMA user_version = \(Schema.currentVersion)")
+        }
+        // Outside the transaction on purpose: SQLite only lets foreign keys be switched off between transactions.
+        try allowMaintenanceExercises(db)
+        try db.execute("PRAGMA user_version = \(Schema.currentVersion)")
+    }
+
+    /// Version 27: exercises may be 'maintenance' and carry a measure unit. SQLite cannot change a CHECK in place, so the table is rebuilt.
+    private static func allowMaintenanceExercises(_ db: Database) throws {
+        let definition = try db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'exercises'").first?.optionalText("sql") ?? ""
+        guard !definition.contains("'maintenance'") || !definition.contains("measure_unit") else { return }
+        try db.execute("PRAGMA foreign_keys = OFF")
+        defer { try? db.execute("PRAGMA foreign_keys = ON") }
+        try db.transaction {
+            try db.runScript("""
+                CREATE TABLE exercises_v27 (
+                    id            INTEGER PRIMARY KEY,
+                    name          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    muscle        TEXT,
+                    instructions  TEXT,
+                    source        TEXT NOT NULL DEFAULT 'library' CHECK (source IN ('library', 'log', 'user')),
+                    exercise_type TEXT NOT NULL DEFAULT 'weightlifting' CHECK (exercise_type IN ('weightlifting', 'calisthenics', 'maintenance')),
+                    measure_unit  TEXT NOT NULL DEFAULT 'min' CHECK (measure_unit IN ('min', 'sec'))
+                );
+                INSERT INTO exercises_v27 (id, name, muscle, instructions, source, exercise_type)
+                    SELECT id, name, muscle, instructions, source, exercise_type FROM exercises;
+                DROP TABLE exercises;
+                ALTER TABLE exercises_v27 RENAME TO exercises;
+                """)
         }
     }
 

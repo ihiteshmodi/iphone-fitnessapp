@@ -31,12 +31,18 @@ private struct ExerciseDetailContent: View {
             if vm.detail != nil {
                 VStack(spacing: 12) {
                     header
-                    progressionBanner
-                    doToday
-                    progress
-                    howTo
-                    musclesWorked
-                    logSets
+                    if vm.isMaintenance {
+                        maintenanceToday
+                        howTo
+                        maintenanceLog
+                    } else {
+                        progressionBanner
+                        doToday
+                        progress
+                        howTo
+                        musclesWorked
+                        logSets
+                    }
                     earlierSessions
                 }
                 .padding(.horizontal, 16)
@@ -185,6 +191,52 @@ private struct ExerciseDetailContent: View {
             }
         }
         .card(padding: 16)
+    }
+
+    // MARK: 2b. Maintenance: planned amount and tick-off (no weight, trend or PR)
+
+    private var maintenanceToday: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel("Do today")
+            Text(vm.detail?.aim.replacingOccurrences(of: "Maintain: ", with: "") ?? "")
+                .font(.system(size: 36, weight: .bold)).foregroundColor(Theme.text)
+                .accessibilityIdentifier("maintenance-plan")
+            Text("Cardio, mobility or stretches: tick it off when done. It is never trended or progressed.")
+                .font(.system(size: 13)).foregroundColor(Theme.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(padding: 16)
+    }
+
+    private var maintenanceLog: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionLabel("Done · today")
+                Spacer()
+                Text(vm.todayCountText).font(.system(size: 11, weight: .medium)).foregroundColor(Theme.green)
+            }
+            ForEach(Array(vm.todaySets.enumerated()), id: \.element.id) { index, set in
+                HStack(spacing: 12) {
+                    numberCircle(index + 1, done: true)
+                    Text("\(set.reps) \(vm.detail?.exercise.measureUnit.short ?? "") done")
+                        .font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.text)
+                    Spacer()
+                    Button {
+                        if vm.deleteSet(id: set.id) { session.didChange() }
+                    } label: {
+                        Image(systemName: "trash").font(.system(size: 14)).foregroundColor(Theme.red).frame(width: 36, height: 36)
+                    }
+                    .accessibilityLabel("Undo set \(index + 1)")
+                    .accessibilityIdentifier("undo-maintenance-\(index + 1)")
+                }
+            }
+            Button {
+                if vm.checkOffMaintenance() { session.didChange() }
+            } label: { Text("✓ Mark \(vm.maintenanceAmountText) done") }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("maintenance-done-button")
+        }
+        .card()
     }
 
     // MARK: 3. Best set per session
@@ -401,8 +453,13 @@ private struct ExerciseDetailContent: View {
     private func earlierSetRow(number: Int, set: LoggedSet) -> some View {
         HStack(spacing: 12) {
             numberCircle(number, done: true)
-            (Text("\(Format.number(set.weightKg)) kg ").font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text)
-                + Text("× \(set.reps) reps").font(.system(size: 14)).foregroundColor(Theme.muted))
+            if vm.isMaintenance {
+                Text("\(set.reps) \(vm.detail?.exercise.measureUnit.short ?? "") done")
+                    .font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.text)
+            } else {
+                (Text("\(Format.number(set.weightKg)) kg ").font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text)
+                    + Text("× \(set.reps) reps").font(.system(size: 14)).foregroundColor(Theme.muted))
+            }
             Spacer()
             Button {
                 editingSet = EditableSet(id: set.id, weightKg: set.weightKg, reps: set.reps, date: set.date)

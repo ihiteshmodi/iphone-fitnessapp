@@ -6,6 +6,8 @@ public struct ExerciseTrend: Equatable {
         case flat = "Flat"
         case declining = "Declining"
         case notEnoughData = "Not enough data"
+        /// Maintenance exercises are checked off, never trended.
+        case notTracked = "Not tracked"
     }
 
     public let status: Status

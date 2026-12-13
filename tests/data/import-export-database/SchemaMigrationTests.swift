@@ -289,8 +289,38 @@ final class SchemaMigrationTests: DatabaseFileTestCase {
         XCTAssertTrue(try columns(of: "calisthenics_logs", in: db).contains("graduated_step"))
     }
 
+    func testMigratingAnOlderDatabaseLetsExercisesBeMaintenanceAndKeepsEveryRow() throws {
+        let url = try makeFitnessDatabase(named: "v26-exercise-check.sqlite")
+        let raw = try Database(path: url.path)
+        let planned = try PlannedExercise.make(raw, name: "Chest Dips Machine")
+        try raw.addSet(exercise: planned.exerciseId, on: "2026-10-18", weight: 54, reps: 9)
+        try raw.execute("PRAGMA foreign_keys = OFF")
+        try raw.runScript("""
+            CREATE TABLE exercises_old (
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, muscle TEXT, instructions TEXT,
+                source TEXT NOT NULL DEFAULT 'library' CHECK (source IN ('library', 'log', 'user')),
+                exercise_type TEXT NOT NULL DEFAULT 'weightlifting' CHECK (exercise_type IN ('weightlifting', 'calisthenics')));
+            INSERT INTO exercises_old (id, name, muscle, instructions, source, exercise_type)
+                SELECT id, name, muscle, instructions, source, exercise_type FROM exercises;
+            DROP TABLE exercises;
+            ALTER TABLE exercises_old RENAME TO exercises;
+            PRAGMA user_version = 26;
+            """)
+        try FileManager.default.copyItem(at: url, to: location.databaseURL)
+
+        let db = try XCTUnwrap(try service.openLiveDatabase())
+
+        XCTAssertEqual(db.userVersion, Schema.currentVersion)
+        XCTAssertTrue(try columns(of: "exercises", in: db).contains("measure_unit"))
+        _ = try ExerciseRepository(db).add(name: "StairMaster", muscle: nil, instructions: nil, exerciseType: .maintenance, measureUnit: .minutes)
+        XCTAssertEqual(try ExerciseRepository(db).exercise(id: planned.exerciseId)?.name, "Chest Dips Machine")
+        XCTAssertEqual(try db.count("set_logs"), 1)
+        XCTAssertEqual(try db.count("plan_entries"), 1)
+        XCTAssertTrue(try db.query("PRAGMA foreign_key_check").isEmpty)
+    }
+
     func testRealOwnerDatabaseCopyMigratesCleanlyWhenPresentLocally() throws {
-        let localSource = URL(fileURLWithPath: "/Users/hitesh.modi/Downloads/fitness-2026-11-30.sqlite")
+        let localSource = URL(fileURLWithPath: "/Users/hitesh.modi/Downloads/fitness-2026-12-13.sqlite")
         guard FileManager.default.fileExists(atPath: localSource.path) else { return }
         try FileManager.default.copyItem(at: localSource, to: location.databaseURL)
 

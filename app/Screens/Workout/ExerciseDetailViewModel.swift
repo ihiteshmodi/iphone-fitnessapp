@@ -47,6 +47,23 @@ final class ExerciseDetailViewModel: ObservableObject {
         return perform { try services.logSets.logSet(.existing(id: exerciseId), weightKg: weight, reps: reps, on: day ?? today) }
     }
 
+    var isMaintenance: Bool { detail?.exercise.exerciseType == .maintenance }
+
+    /// "15 min" or "30 s": the planned amount of one maintenance set.
+    var maintenanceAmountText: String {
+        guard let detail else { return "" }
+        return "\(Int(detail.target.minReps)) \(detail.exercise.measureUnit.short)"
+    }
+
+    /// Ticks one maintenance set done, stamped with the time of day.
+    func checkOffMaintenance() -> Bool {
+        guard let detail else { return false }
+        return perform {
+            try services.logSets.checkOffMaintenance(exerciseId: exerciseId, amount: Int(detail.target.minReps), on: today,
+                                                     at: services.clock.nowEpochSec())
+        }
+    }
+
     func updateSet(id: Int, weightText: String, repsText: String, on day: ISODate) -> Bool {
         guard let (weight, reps) = parse(weightText: weightText, repsText: repsText) else { return false }
         return perform { try services.logSets.updateSet(id: id, weightKg: weight, reps: reps, on: day) }
@@ -104,6 +121,7 @@ final class ExerciseDetailViewModel: ObservableObject {
 
     var caption: String {
         guard let detail else { return "" }
+        if detail.exercise.exerciseType == .maintenance { return ["\(detail.target.sets) sets", maintenanceAmountText].joined(separator: " · ") }
         let reps = "\(Format.number(detail.target.minReps))–\(Format.number(detail.target.maxReps)) reps"
         let parts = [detail.exercise.muscle, "\(detail.target.sets) sets", reps].compactMap { $0 }.filter { !$0.isEmpty }
         return parts.joined(separator: " · ")
@@ -122,6 +140,7 @@ final class ExerciseDetailViewModel: ObservableObject {
         case .flat: return TrendBadge(text: "● \(trend.label)", tone: .amber)
         case .declining: return TrendBadge(text: "▼ \(trend.label)", tone: .red)
         case .notEnoughData: return TrendBadge(text: trend.label, tone: .grey)
+        case .notTracked: return TrendBadge(text: "Maintenance", tone: .grey)
         }
     }
 

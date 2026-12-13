@@ -95,6 +95,12 @@ public final class LogSets {
         try logSets(exercise, on: date.string, sets: sets, sessionId: sessionId)
     }
 
+    /// A maintenance exercise is checked off as a set of weight 0 and the planned amount (minutes or seconds), stamped with the time.
+    @discardableResult
+    public func checkOffMaintenance(exerciseId: Int, amount: Int, on date: ISODate, at ts: Int64? = nil) throws -> [Int] {
+        try logSets(.existing(id: exerciseId), on: date, sets: [SetEntry(weightKg: 0, reps: amount, loggedAtTs: ts)])
+    }
+
     public func deleteSet(id: Int) throws {
         try db.execute("DELETE FROM set_logs WHERE id = ?", [.int(Int64(id))])
     }

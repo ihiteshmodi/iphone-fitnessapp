@@ -17,13 +17,14 @@ public final class WorkoutPlanJsonService {
     }
 
     public func exportJSON(on day: ISODate) throws -> Data {
-        let exRows = try db.query("SELECT id, name, muscle, instructions, source, exercise_type FROM exercises ORDER BY name COLLATE NOCASE")
+        let exRows = try db.query("SELECT id, name, muscle, instructions, source, exercise_type, measure_unit FROM exercises ORDER BY name COLLATE NOCASE")
         let exercisesJson: [[String: Any]] = exRows.map { r in
             [
                 "name": r.text("name"),
                 "muscle": r.optionalText("muscle") ?? NSNull(),
                 "instructions": r.optionalText("instructions") ?? NSNull(),
                 "exercise_type": r.optionalText("exercise_type") ?? "weightlifting",
+                "measure_unit": r.optionalText("measure_unit") ?? "min",
             ]
         }
 
@@ -139,10 +140,11 @@ public final class WorkoutPlanJsonService {
             let repo = ExerciseRepository(db)
             var exCount = 0
 
-            func ensureExercise(name: String, muscle: String?, instructions: String? = nil, exerciseType: String? = nil) throws -> Int {
+            func ensureExercise(name: String, muscle: String?, instructions: String? = nil, exerciseType: String? = nil, measureUnit: String? = nil) throws -> Int {
                 let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { throw ValidationError("Exercise name cannot be empty") }
-                let normalizedType = (exerciseType == "calisthenics") ? "calisthenics" : "weightlifting"
+                let normalizedType = ExerciseKind(rawValue: exerciseType ?? "")?.rawValue ?? "weightlifting"
+                let normalizedUnit = MeasureUnit(rawValue: measureUnit ?? "")?.rawValue ?? "min"
                 if let existing = try repo.exercise(named: trimmed) {
                     if muscle != nil || instructions != nil {
                         try repo.update(
@@ -153,12 +155,12 @@ public final class WorkoutPlanJsonService {
                         )
                     }
                     if exerciseType != nil {
-                        try db.execute("UPDATE exercises SET exercise_type = ? WHERE id = ?", [.text(normalizedType), .int(Int64(existing.id))])
+                        try db.execute("UPDATE exercises SET exercise_type = ?, measure_unit = ? WHERE id = ?", [.text(normalizedType), .text(normalizedUnit), .int(Int64(existing.id))])
                     }
                     return existing.id
                 }
                 let created = try repo.add(name: trimmed, muscle: muscle, instructions: instructions)
-                try db.execute("UPDATE exercises SET exercise_type = ? WHERE id = ?", [.text(normalizedType), .int(Int64(created.id))])
+                try db.execute("UPDATE exercises SET exercise_type = ?, measure_unit = ? WHERE id = ?", [.text(normalizedType), .text(normalizedUnit), .int(Int64(created.id))])
                 exCount += 1
                 return created.id
             }
@@ -170,7 +172,8 @@ public final class WorkoutPlanJsonService {
                         name: name,
                         muscle: e["muscle"] as? String,
                         instructions: e["instructions"] as? String,
-                        exerciseType: e["exercise_type"] as? String
+                        exerciseType: e["exercise_type"] as? String,
+                        measureUnit: e["measure_unit"] as? String
                     )
                 }
             }

@@ -15,6 +15,7 @@ final class LibraryExerciseFormModel: ObservableObject {
     @Published var name = ""
     @Published var instructions = ""
     @Published var exerciseType: ExerciseKind = .weightlifting
+    @Published var measureUnit: MeasureUnit = .minutes
     @Published var selectedMuscle: String?
     @Published var isNewMuscle = false
     @Published var newMuscle = ""
@@ -31,6 +32,7 @@ final class LibraryExerciseFormModel: ObservableObject {
             instructions = exercise.instructions ?? ""
             selectedMuscle = exercise.muscle
             exerciseType = exercise.exerciseType
+            measureUnit = exercise.measureUnit
         }
     }
 
@@ -83,15 +85,15 @@ final class LibraryExerciseFormModel: ObservableObject {
         do {
             switch mode {
             case .create:
-                _ = try services.library.add(name: name, muscle: resolvedMuscle, instructions: instructions, exerciseType: exerciseType)
+                _ = try services.library.add(name: name, muscle: resolvedMuscle, instructions: instructions, exerciseType: exerciseType, measureUnit: measureUnit)
             case .edit(let exercise):
-                try services.library.update(id: exercise.id, name: name, muscle: resolvedMuscle, instructions: instructions, exerciseType: exerciseType)
+                try services.library.update(id: exercise.id, name: name, muscle: resolvedMuscle, instructions: instructions, exerciseType: exerciseType, measureUnit: measureUnit)
             case .createAndAdd(let dayId, _):
                 try services.planEditor.createExerciseAndAdd(dayId: dayId, name: name, muscle: resolvedMuscle, instructions: instructions,
-                                                             sets: scheme.sets, minReps: scheme.minReps, maxReps: scheme.maxReps,
+                                                             sets: scheme.sets, minReps: scheme.minReps, maxReps: exerciseType.tracksProgress ? scheme.maxReps : scheme.minReps,
                                                              warmupSets: scheme.warmupSets)
                 if let created = try? services.library.exercise(named: name) {
-                    try? services.library.update(id: created.id, name: created.name, muscle: created.muscle, instructions: created.instructions, exerciseType: exerciseType)
+                    try? services.library.update(id: created.id, name: created.name, muscle: created.muscle, instructions: created.instructions, exerciseType: exerciseType, measureUnit: measureUnit)
                 }
             }
             link.didChange()

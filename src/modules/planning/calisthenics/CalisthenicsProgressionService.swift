@@ -3,13 +3,28 @@ import Foundation
 public enum ExerciseKind: String, CaseIterable, Codable, Equatable, Sendable {
     case weightlifting = "weightlifting"
     case calisthenics = "calisthenics"
+    /// Cardio, mobility and stretches: done and checked off, never progressed.
+    case maintenance = "maintenance"
 
     public var title: String {
         switch self {
         case .weightlifting: return "Weightlifting"
         case .calisthenics: return "Calisthenics"
+        case .maintenance: return "Maintenance / Cardio / Mobility"
         }
     }
+
+    /// Maintenance work has no weight or rep progression, so it never raises trend, PR or stagnation messages.
+    public var tracksProgress: Bool { self != .maintenance }
+}
+
+/// What a maintenance exercise's planned number counts: 15 (min) on a StairMaster, 30 (s) per stretch.
+public enum MeasureUnit: String, CaseIterable, Codable, Equatable, Sendable {
+    case minutes = "min"
+    case seconds = "sec"
+
+    public var title: String { self == .minutes ? "Minutes" : "Seconds" }
+    public var short: String { self == .minutes ? "min" : "s" }
 }
 
 public enum CalisthenicsMetricKind: String, CaseIterable, Codable, Equatable, Sendable {

@@ -29,9 +29,19 @@ struct LibraryExerciseFormView: View {
                         Picker("Exercise Type", selection: $model.exerciseType) {
                             Text("Weightlifting").tag(ExerciseKind.weightlifting)
                             Text("Calisthenics").tag(ExerciseKind.calisthenics)
+                            Text("Maintenance").tag(ExerciseKind.maintenance)
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("exercise-type-picker")
+                        if model.exerciseType == .maintenance {
+                            Text("Cardio, mobility or stretches: checked off, never progressed. The planned number counts:")
+                                .font(.system(size: 12)).foregroundColor(Theme.muted)
+                            Picker("Measured in", selection: $model.measureUnit) {
+                                ForEach(MeasureUnit.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("measure-unit-picker")
+                        }
                     }
                     .card()
                     muscleField

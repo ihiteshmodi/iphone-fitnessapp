@@ -8,6 +8,8 @@ public struct Exercise: Equatable, Identifiable {
     /// library = from the original spreadsheet mapping, log = only seen in old logs, user = created in the app
     public var source: String
     public var exerciseType: ExerciseKind
+    /// What the planned number means for a maintenance exercise; ignored for the other types.
+    public var measureUnit: MeasureUnit
 
     public init(
         id: Int,
@@ -15,7 +17,8 @@ public struct Exercise: Equatable, Identifiable {
         muscle: String?,
         instructions: String?,
         source: String,
-        exerciseType: ExerciseKind = .weightlifting
+        exerciseType: ExerciseKind = .weightlifting,
+        measureUnit: MeasureUnit = .minutes
     ) {
         self.id = id
         self.name = name
@@ -23,6 +26,7 @@ public struct Exercise: Equatable, Identifiable {
         self.instructions = instructions
         self.source = source
         self.exerciseType = exerciseType
+        self.measureUnit = measureUnit
     }
 }
 
@@ -35,7 +39,7 @@ public final class ExerciseRepository {
     public func all() throws -> [Exercise] { try search("", muscle: nil) }
 
     public func search(_ text: String, muscle: String?) throws -> [Exercise] {
-        var sql = "SELECT id, name, muscle, instructions, source, exercise_type FROM exercises WHERE 1 = 1"
+        var sql = "SELECT id, name, muscle, instructions, source, exercise_type, measure_unit FROM exercises WHERE 1 = 1"
         var params: [SQLValue] = []
         let needle = text.trimmingCharacters(in: .whitespaces)
         if !needle.isEmpty {
@@ -51,12 +55,12 @@ public final class ExerciseRepository {
     }
 
     public func exercise(id: Int) throws -> Exercise? {
-        try db.query("SELECT id, name, muscle, instructions, source, exercise_type FROM exercises WHERE id = ?", [.int(Int64(id))]).first.map(Self.exercise)
+        try db.query("SELECT id, name, muscle, instructions, source, exercise_type, measure_unit FROM exercises WHERE id = ?", [.int(Int64(id))]).first.map(Self.exercise)
     }
 
     public func exercise(named name: String) throws -> Exercise? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return try db.query("SELECT id, name, muscle, instructions, source, exercise_type FROM exercises WHERE name = ? COLLATE NOCASE", [.text(trimmed)])
+        return try db.query("SELECT id, name, muscle, instructions, source, exercise_type, measure_unit FROM exercises WHERE name = ? COLLATE NOCASE", [.text(trimmed)])
             .first.map(Self.exercise)
     }
 
@@ -66,18 +70,22 @@ public final class ExerciseRepository {
     }
 
     @discardableResult
-    public func add(name: String, muscle: String?, instructions: String?, source: String = "user", exerciseType: ExerciseKind = .weightlifting) throws -> Exercise {
+    public func add(name: String, muscle: String?, instructions: String?, source: String = "user", exerciseType: ExerciseKind = .weightlifting,
+                     measureUnit: MeasureUnit = .minutes) throws -> Exercise {
         let cleaned = try validatedName(name, excluding: nil)
-        try db.execute("INSERT INTO exercises (name, muscle, instructions, source, exercise_type) VALUES (?, ?, ?, ?, ?)",
-                       [.text(cleaned), .optional(blankToNil(muscle)), .optional(blankToNil(instructions)), .text(source), .text(exerciseType.rawValue)])
+        try db.execute("INSERT INTO exercises (name, muscle, instructions, source, exercise_type, measure_unit) VALUES (?, ?, ?, ?, ?, ?)",
+                       [.text(cleaned), .optional(blankToNil(muscle)), .optional(blankToNil(instructions)), .text(source), .text(exerciseType.rawValue),
+                        .text(measureUnit.rawValue)])
         return try exercise(id: db.lastInsertRowID)!
     }
 
-    public func update(id: Int, name: String, muscle: String?, instructions: String?, exerciseType: ExerciseKind? = nil) throws {
+    public func update(id: Int, name: String, muscle: String?, instructions: String?, exerciseType: ExerciseKind? = nil,
+                       measureUnit: MeasureUnit? = nil) throws {
         let cleaned = try validatedName(name, excluding: id)
         if let exerciseType {
-            try db.execute("UPDATE exercises SET name = ?, muscle = ?, instructions = ?, exercise_type = ? WHERE id = ?",
-                           [.text(cleaned), .optional(blankToNil(muscle)), .optional(blankToNil(instructions)), .text(exerciseType.rawValue), .int(Int64(id))])
+            try db.execute("UPDATE exercises SET name = ?, muscle = ?, instructions = ?, exercise_type = ?, measure_unit = COALESCE(?, measure_unit) WHERE id = ?",
+                           [.text(cleaned), .optional(blankToNil(muscle)), .optional(blankToNil(instructions)), .text(exerciseType.rawValue),
+                            .optional(measureUnit?.rawValue), .int(Int64(id))])
         } else {
             try db.execute("UPDATE exercises SET name = ?, muscle = ?, instructions = ? WHERE id = ?",
                            [.text(cleaned), .optional(blankToNil(muscle)), .optional(blankToNil(instructions)), .int(Int64(id))])
@@ -112,7 +120,8 @@ public final class ExerciseRepository {
             muscle: row.optionalText("muscle"),
             instructions: row.optionalText("instructions"),
             source: row.text("source"),
-            exerciseType: kind
+            exerciseType: kind,
+            measureUnit: row.optionalText("measure_unit").flatMap(MeasureUnit.init(rawValue:)) ?? .minutes
         )
     }
 }

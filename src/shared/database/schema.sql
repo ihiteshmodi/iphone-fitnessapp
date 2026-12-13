@@ -10,7 +10,9 @@ CREATE TABLE exercises (
     instructions  TEXT,
     -- library = "Exercise to muscle & instruction" sheet, log = only seen in the Master Sheet, user = created in the app
     source        TEXT NOT NULL DEFAULT 'library' CHECK (source IN ('library', 'log', 'user')),
-    exercise_type TEXT NOT NULL DEFAULT 'weightlifting' CHECK (exercise_type IN ('weightlifting', 'calisthenics'))
+    exercise_type TEXT NOT NULL DEFAULT 'weightlifting' CHECK (exercise_type IN ('weightlifting', 'calisthenics', 'maintenance')),
+    -- maintenance exercises only: what the planned number counts (minutes or seconds)
+    measure_unit  TEXT NOT NULL DEFAULT 'min' CHECK (measure_unit IN ('min', 'sec'))
 );
 
 -- A training day in the plan. The user can add, remove and reorder days.

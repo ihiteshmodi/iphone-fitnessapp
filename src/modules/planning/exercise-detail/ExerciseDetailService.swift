@@ -150,6 +150,9 @@ public final class ExerciseDetailService {
         let history = SetHistoryReader(db: db)
         let today = clock.today()
         let allSets = try history.sets(exerciseId: exerciseId, since: settings.historyStartDate)
+        if !entry.exercise.exerciseType.tracksProgress {
+            return try maintenanceDetail(entry: entry, history: history, allSets: allSets)
+        }
         let sets = ProgressSets.filter(allSets, ignoreDeload: settings.ignoreDeloadSessions)
         let heaviest = HeaviestSet.of(sets)
         let target = WorkoutTargetCalculator.target(heaviest: heaviest, minReps: entry.minReps, maxReps: entry.maxReps,
@@ -204,6 +207,27 @@ public final class ExerciseDetailService {
             targetSets: entry.sets,
             prefill: SetFormPrefill(weightKg: shownWorking, reps: RepRange.middle(min: target.minReps, max: target.maxReps)),
             muscles: try ExerciseMuscleService(db).muscles(exerciseId: exerciseId))
+    }
+
+    /// Cardio and mobility: the aim is the planned amount, and there is no trend, PR, warm-up or clean-form question.
+    private func maintenanceDetail(entry: PlanEntryRow, history: SetHistoryReader, allSets: [PerformedSet]) throws -> ExerciseDetail {
+        let today = clock.today()
+        let unit = entry.exercise.measureUnit.short
+        let amount = String(entry.minReps)
+        let plan = entry.sets > 1 ? "\(entry.sets) × \(amount) \(unit)" : "\(amount) \(unit)"
+        let sessions = SessionHistory.sessions(from: allSets)
+        let todaySets = try history.sets(exerciseId: entry.exercise.id, on: today)
+        let loggedBefore = sessions.filter { $0.date < today }
+        return ExerciseDetail(
+            exercise: entry.exercise, hasHistory: !allSets.isEmpty, isDeload: false,
+            target: DetailTarget(sets: entry.sets, warmupSets: 0, warmups: [], minReps: Double(entry.minReps), maxReps: Double(entry.maxReps),
+                                 workingWeight: nil, warmup75: nil, warmup90: nil, recommendation: nil),
+            lastSession: loggedBefore.last, aim: "Maintain: \(plan)", sessions: [],
+            trend: ExerciseTrend(status: .notTracked, percentChange: nil),
+            history: Array(loggedBefore.reversed().prefix(Self.historySessions)),
+            todaySets: todaySets, todayOneRepMax: nil, todayCleanForm: nil, needsFormAnswer: false, sessionMarks: [:], progression: .none,
+            targetSets: entry.sets, prefill: SetFormPrefill(weightKg: 0, reps: entry.minReps),
+            muscles: try ExerciseMuscleService(db).muscles(exerciseId: entry.exercise.id))
     }
 
     /// Saves the how-to text in the library, so every day that uses the exercise shows it.
