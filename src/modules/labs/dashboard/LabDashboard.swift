@@ -383,6 +383,8 @@ public struct LabDashboard {
                 if !reading.doctorLines.isEmpty { counts.doctor += 1 }
                 if reading.markerStatus?.isClinical == true {
                     counts.outside += 1
+                } else if reading.markerStatus == .optimal {
+                    counts.optimal += 1
                 } else {
                     switch reading.status {
                     case .optimal: counts.optimal += 1

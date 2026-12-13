@@ -18,6 +18,7 @@ public struct LabTrendBand: Equatable {
 /// Green = optimal, amber = inside the lab range but outside optimal, red = outside the lab range (only when the lab range is known).
 public enum LabTrendBands {
     public static func build(marker: LabMarker, sex: LabSex, reading: LabReading?) -> [LabTrendBand] {
+        if let ratio = LabRatioCutoffs.trendBands(markerID: marker.id, sex: sex) { return ratio }
         let standard = LabReader.clinicalBounds(stratum: reading?.activeStratum, result: nil, marker: marker, sex: sex)
         let optimal = optimalBounds(marker: marker, sex: sex, stratum: reading?.activeStratum)
         guard standard.low != nil || standard.high != nil || optimal.low != nil || optimal.high != nil else { return [] }
@@ -33,7 +34,40 @@ public enum LabTrendBands {
         if hasOptimal { add(.optimal, optimal.low, optimal.high) }
         if hasOptimal, let optimalHigh = optimal.high { add(.suboptimal, optimalHigh, standard.high) }
         if let high = standard.high { add(.clinical, high, nil) }
-        return bands
+        return turningTaggedBandsGreen(bands, stratum: reading?.activeStratum)
+    }
+
+    /// Bands the vault itself tags optimal or acceptable are green even where they lie outside the optimal range; neighbouring green zones merge.
+    private static func turningTaggedBandsGreen(_ bands: [LabTrendBand], stratum: LabStratum?) -> [LabTrendBand] {
+        guard let stratum else { return bands }
+        let tagged = stratum.bands.filter { ["optimal", "acceptable"].contains($0.tier.lowercased()) && !($0.min == nil && $0.max == nil) }
+        guard !tagged.isEmpty else { return bands }
+        var result: [LabTrendBand] = []
+        for band in bands {
+            guard band.kind == .suboptimal else { result.append(band); continue }
+            // Cut the amber zone around each tagged interval.
+            var pieces: [(Double?, Double?, LabTrendBand.Kind)] = [(band.low, band.high, .suboptimal)]
+            for tag in tagged {
+                pieces = pieces.flatMap { piece -> [(Double?, Double?, LabTrendBand.Kind)] in
+                    guard piece.2 == .suboptimal else { return [piece] }
+                    let lo = [piece.0, tag.min].compactMap { $0 }.max(), hi = [piece.1, tag.max].compactMap { $0 }.min()
+                    if let lo, let hi, lo >= hi { return [piece] }
+                    var out: [(Double?, Double?, LabTrendBand.Kind)] = []
+                    if let tagMin = tag.min, piece.0 == nil || tagMin > piece.0! { out.append((piece.0, tagMin, .suboptimal)) }
+                    out.append((lo, hi, .optimal))
+                    if let tagMax = tag.max, piece.1 == nil || tagMax < piece.1! { out.append((tagMax, piece.1, .suboptimal)) }
+                    return out
+                }
+            }
+            result += pieces.map { LabTrendBand(kind: $0.2, low: $0.0, high: $0.1) }
+        }
+        var merged: [LabTrendBand] = []
+        for band in result {
+            if let last = merged.last, last.kind == .optimal, band.kind == .optimal, last.high == band.low {
+                merged[merged.count - 1] = LabTrendBand(kind: .optimal, low: last.low, high: band.high)
+            } else { merged.append(band) }
+        }
+        return merged
     }
 
     private static func optimalBounds(marker: LabMarker, sex: LabSex, stratum: LabStratum?) -> (low: Double?, high: Double?) {

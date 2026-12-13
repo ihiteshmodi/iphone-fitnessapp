@@ -18,6 +18,10 @@ final class TrendBandTests: XCTestCase {
       "bands": [
         {"label": "Optimal", "kind": "optimal", "low": 35, "high": 90, "unit": "u", "sex": "male"},
         {"label": "Optimal", "kind": "optimal", "low": 0.5, "high": 5, "unit": "u", "sex": "female"}]},
+     {"id": "alt", "name": "ALT", "units": [{"unit": "U/L", "default": true}],
+      "strata": [{"population": "Male", "sex": "male", "unit": "U/L", "standardLow": 7, "standardHigh": 56, "optimalLow": 17, "optimalHigh": 25, "bands": [
+        {"tier": "optimal", "min": null, "max": 17}, {"tier": "optimal", "min": 17, "max": 25},
+        {"tier": "borderline_high", "min": 25, "max": 40}, {"tier": "high", "min": 40, "max": 100}]}]},
      {"id": "no-ranges", "name": "No ranges", "units": [{"unit": "u", "default": true}], "bands": []}
     ]}
     """#
@@ -34,6 +38,15 @@ final class TrendBandTests: XCTestCase {
             LabTrendBand(kind: .clinical, low: nil, high: 30), LabTrendBand(kind: .suboptimal, low: 30, high: 60),
             LabTrendBand(kind: .optimal, low: 60, high: 140), LabTrendBand(kind: .suboptimal, low: 140, high: 400),
             LabTrendBand(kind: .clinical, low: 400, high: nil)])
+    }
+
+    func testBandsTheVaultTagsOptimalAreGreenToo() throws {
+        let marker = try XCTUnwrap(catalogue.marker("alt"))
+        let reading = LabReader.read(value: 20, unit: "U/L", marker: marker, sex: .male)
+
+        XCTAssertEqual(LabTrendBands.build(marker: marker, sex: .male, reading: reading), [
+            LabTrendBand(kind: .clinical, low: nil, high: 7), LabTrendBand(kind: .optimal, low: 7, high: 25),
+            LabTrendBand(kind: .suboptimal, low: 25, high: 56), LabTrendBand(kind: .clinical, low: 56, high: nil)])
     }
 
     func testAMarkerWithOnlyAnUpperLimit() {

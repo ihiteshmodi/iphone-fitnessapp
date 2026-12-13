@@ -220,6 +220,8 @@ public enum LabReader {
     private static func markerStatus(of reading: LabReading, result: LabResult?, marker: LabMarker, sex: LabSex) -> MarkerStatus? {
         if reading.status == .notComparable { return nil }
         guard let value = reading.value else { return statusFromTier(reading.tier) }
+        // The owner's own cutoffs for computed ratios decide before anything the vault says.
+        if let ratio = LabRatioCutoffs.status(markerID: marker.id, value: value, sex: sex) { return ratio }
         // The vault decides what is low or high: a band it names low / critical_low / high / critical_high is clinical, even inside the lab range.
         if let band = reading.activeStratum.flatMap({ numericBand(at: value, in: $0) }) {
             let mapped = mapTierName(band.tier)
@@ -236,6 +238,8 @@ public enum LabReader {
         let standard = clinicalBounds(reading: reading, result: result, marker: marker, sex: sex)
         if let low = standard.low, value < low { return .clinicallyLow }
         if let high = standard.high, value > high { return .clinicallyHigh }
+        // A value inside a band the vault itself tags optimal or acceptable reads as optimal, not as drift.
+        if vaultTagsOptimal(at: value, reading: reading) { return .optimal }
         let knowsStandard = standard.low != nil || standard.high != nil
         switch reading.status {
         case .optimal: return .optimal
@@ -243,6 +247,14 @@ public enum LabReader {
         case .high: return knowsStandard ? .suboptimalHigh : namedTier(reading)
         case .disputed, .noOptimalBand, .notComparable: return nil
         }
+    }
+
+    private static func vaultTagsOptimal(at value: Double, reading: LabReading) -> Bool {
+        if let band = reading.activeStratum.flatMap({ numericBand(at: value, in: $0) }) {
+            return ["optimal", "acceptable"].contains(band.tier.lowercased())
+        }
+        guard reading.activeStratum == nil else { return false }
+        return reading.bands.contains { $0.condition == nil && ($0.label.lowercased().contains("acceptable")) }
     }
 
     /// The lab's own range for this person, in the marker's default unit: the vault's stratum, then its lab bands, then what the lab printed.

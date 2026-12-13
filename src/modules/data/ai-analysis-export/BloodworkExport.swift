@@ -73,10 +73,15 @@ struct BloodworkExport {
             "vault_standard_range": range(vaultStandard.low, vaultStandard.high),
             "vault_optimal_range": range(optimal.0, optimal.1),
             "lab_printed_range": range(result.labLow, result.labHigh),
-            "range_used_for_status": hasVaultStandard ? "vault_standard_range" : (hasPrinted ? "lab_printed_range" : "none"),
+            "range_used_for_status": LabRatioCutoffs.hasCutoffs(markerID: marker.id) ? "owner_ratio_cutoffs"
+                : (hasVaultStandard ? "vault_standard_range" : (hasPrinted ? "lab_printed_range" : "none")),
             "vault_low_high_bands": lowHighBands(reading: reading),
         ]
         if hasPrinted { row["lab_printed_unit"] = result.unit }
+        if let limits = LabRatioCutoffs.limits(markerID: marker.id, sex: preferences.sex) {
+            // Each zone runs up to its limit (inclusive or not as the owner wrote them); the last has no upper limit.
+            row["owner_ratio_zones"] = limits.map { ["up_to": $0.upTo.isFinite ? $0.upTo as Any : NSNull(), "status": $0.status.rawValue] as [String: Any] }
+        }
         if let text = result.textValue { row["text_value"] = text }
         return row
     }

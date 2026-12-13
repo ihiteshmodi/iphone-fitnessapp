@@ -745,6 +745,15 @@ struct LabStatusPill: View {
     }
 
     var body: some View {
+        if let markerStatus {
+            Pill(text: markerStatus.title, tone: markerStatus == .optimal ? .green : (markerStatus.isClinical ? .red : .amber))
+        } else {
+            legacyPill
+        }
+    }
+
+    @ViewBuilder
+    private var legacyPill: some View {
         switch status {
         case .optimal: Pill(text: "Optimal", tone: .green)
         case .disputed: Pill(text: "Disputed zone", tone: .amber)

@@ -73,6 +73,7 @@ let package = Package(
                 "labs/pattern-signatures/pattern-signatures.feature",
                 "labs/draw-methods/draw-methods.feature",
                 "labs/ratios/ratios.feature",
+                "labs/ratio-cutoffs/ratio-cutoffs.feature",
                 "labs/trend-bands/trend-bands.feature",
                 "labs/lab-settings/lab-settings.feature",
                 "labs/validity-gate/validity-gate.feature",

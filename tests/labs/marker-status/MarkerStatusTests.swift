@@ -31,6 +31,23 @@ final class MarkerStatusTests: XCTestCase {
         {"tier": "borderline_high", "min": 7, "max": 10},
         {"tier": "high", "min": 10, "max": 15},
         {"tier": "critical_high", "min": 25, "max": null}]}]},
+     {"id": "alt", "name": "ALT", "units": [{"unit": "U/L", "default": true}],
+      "strata": [{"population": "Male", "sex": "male", "unit": "U/L", "standardLow": 7, "standardHigh": 56, "optimalLow": 17, "optimalHigh": 25, "bands": [
+        {"tier": "optimal", "min": null, "max": 17},
+        {"tier": "optimal", "min": 17, "max": 25},
+        {"tier": "borderline_high", "min": 25, "max": 40},
+        {"tier": "high", "min": 40, "max": 100}]}]},
+     {"id": "apob", "name": "ApoB", "units": [{"unit": "mg/dL", "default": true}],
+      "strata": [{"population": "Adult All", "sex": "any", "unit": "mg/dL", "standardLow": 40, "standardHigh": 130, "optimalLow": 60, "optimalHigh": 80, "bands": [
+        {"tier": "optimal", "min": 60, "max": 80},
+        {"tier": "acceptable", "min": 81, "max": 99},
+        {"tier": "high", "min": 100, "max": null}]}]},
+     {"id": "ferritin-legacy", "name": "Ferritin (legacy bands)", "units": [{"unit": "ng/mL", "default": true}],
+      "bands": [
+        {"label": "Lab", "kind": "lab", "low": 20, "high": 500, "unit": "ng/mL", "sex": "any"},
+        {"label": "Optimal", "kind": "optimal", "low": 80, "high": 150, "unit": "ng/mL", "sex": "any"},
+        {"label": "Acceptable", "kind": "watch", "low": 50, "high": 80, "unit": "ng/mL", "sex": "any"},
+        {"label": "Mild insufficiency", "kind": "watch", "low": 30, "high": 50, "unit": "ng/mL", "sex": "any"}]},
      {"id": "rf", "name": "Rheumatoid Factor", "needsLabRange": true, "units": [{"unit": "IU/mL", "default": true}]},
      {"id": "urine-nitrites", "name": "Urine nitrites", "units": [],
       "bands": [{"label": "Negative", "kind": "optimal", "values": ["Negative"]},
@@ -46,6 +63,16 @@ final class MarkerStatusTests: XCTestCase {
         let result = LabResult(id: 1, drawID: 1, date: date("2026-10-01"), markerID: marker, value: value, unit: unit,
                                labLow: labLow, labHigh: labHigh, defaultValue: value, defaultUnit: unit)
         return LabReader.read(result: result, marker: catalogue.marker(marker)!, preferences: prefs).markerStatus
+    }
+
+    func testAValueInsideABandTheVaultTagsOptimalOrAcceptableReadsAsOptimal() {
+        XCTAssertEqual(status("alt", 16.3, unit: "U/L"), .optimal, "the vault's 'Under 17' band is tagged optimal")
+        XCTAssertEqual(status("alt", 30, unit: "U/L"), .suboptimalHigh, "borderline is not optimal")
+        XCTAssertEqual(status("alt", 45, unit: "U/L"), .clinicallyHigh, "a band the vault names high still wins")
+        XCTAssertEqual(status("apob", 90, unit: "mg/dL"), .optimal, "acceptable counts")
+        XCTAssertEqual(status("apob", 110, unit: "mg/dL"), .clinicallyHigh)
+        XCTAssertEqual(status("ferritin-legacy", 56, unit: "ng/mL"), .optimal, "a band labelled Acceptable")
+        XCTAssertEqual(status("ferritin-legacy", 40, unit: "ng/mL"), .suboptimalLow, "mild insufficiency stays suboptimal")
     }
 
     func testFerritinFiveTiers() {

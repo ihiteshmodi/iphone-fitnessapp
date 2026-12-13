@@ -84,11 +84,12 @@ public struct AiAnalysisExportService {
     }
 
     private static let resultFieldGuide: [String: String] = [
-        "status": "How the vault places the value: clinicallyLow and clinicallyHigh (outside the vault's standard range, or inside a band the vault itself names low or high), suboptimalLow and suboptimalHigh (inside the standard range but outside the vault's optimal range), optimal. Null when no range is known.",
+        "status": "How the value is placed (by the vault, or for computed ratios by the owner's cutoffs): clinicallyLow and clinicallyHigh (outside the vault's standard range, or inside a band the vault itself names low or high), suboptimalLow and suboptimalHigh (inside the standard range but outside the vault's optimal range), optimal. Null when no range is known.",
         "vault_standard_range": "The vault's standard (laboratory-style) range for this person, in the result's unit. Null bounds are open-ended.",
         "vault_optimal_range": "The vault's optimal range for this person.",
         "lab_printed_range": "The range printed by the lab on this particular result, as the lab reported it (unit in lab_printed_unit). Used for the status only when the vault has no standard range.",
-        "range_used_for_status": "Which range decided clinicallyLow or clinicallyHigh: vault_standard_range, lab_printed_range or none.",
+        "range_used_for_status": "Which range decided the status: vault_standard_range, lab_printed_range, none, or owner_ratio_cutoffs (computed ratios use cutoffs the owner set, listed in owner_ratio_zones, not the vault's bands).",
+        "owner_ratio_zones": "For computed ratios only: the owner's zones, each running up to up_to (null for no upper limit) with the status of values in that zone.",
         "vault_low_high_bands": "Bands the vault names low, critical_low, high or critical_high, with their min and max. A value inside one counts as low or high even when it is inside the standard range.",
         "calculated": "True for ratios and other values computed from other results.",
     ]
