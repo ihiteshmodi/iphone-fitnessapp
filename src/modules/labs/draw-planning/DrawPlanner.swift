@@ -5,11 +5,14 @@ public struct OrderTest: Equatable {
     public let name: String
     public let markerID: String?
     public let drawNote: String?
+    /// The collection method(s) that fit this person, required ones first.
+    public let assay: [LabAssayAdvice]
 
-    public init(name: String, markerID: String?, drawNote: String? = nil) {
+    public init(name: String, markerID: String?, drawNote: String? = nil, assay: [LabAssayAdvice] = []) {
         self.name = name
         self.markerID = markerID
         self.drawNote = drawNote
+        self.assay = assay
     }
 }
 
@@ -43,14 +46,20 @@ public struct DrawPlanner {
     private let sex: LabSex
     private let genetics: GeneticsService?
     private let showDrugNotes: Bool
+    private let assayContext: LabAssayContext
 
-    public init(catalogue: LabCatalogue, draws: LabDrawService, sex: LabSex, genetics: GeneticsService? = nil, showDrugNotes: Bool = false) {
+    public init(catalogue: LabCatalogue, draws: LabDrawService, sex: LabSex, genetics: GeneticsService? = nil,
+                showDrugNotes: Bool = false, assayContext: LabAssayContext? = nil) {
         self.catalogue = catalogue
         self.draws = draws
         self.sex = sex
         self.genetics = genetics
         self.showDrugNotes = showDrugNotes
+        self.assayContext = assayContext ?? LabAssayContext(sex: sex)
     }
+
+    /// The named markers as order lines, each with the collection method that fits this person.
+    public func tests(for ids: [String]) -> [OrderTest] { resolve(ids, seen: []) }
 
     /// Every test named, panel by panel, so nothing hides inside a bundle name (uric acid on a CMP, for instance).
     public func order() throws -> [OrderItem] {
@@ -140,17 +149,22 @@ public struct DrawPlanner {
         return OrderItem(panel: panel, tests: added, reason: reason)
     }
 
+    private func orderTest(_ marker: LabMarker, drawNote: String?) -> OrderTest {
+        OrderTest(name: marker.name, markerID: marker.id, drawNote: drawNote,
+                  assay: LabAssayAdvisor.advice(for: marker, context: assayContext))
+    }
+
     /// A panel name expands into its tests; an alias finds its marker; anything else is still named.
     private func resolve(_ ids: [String], notes: [String: String]? = nil, seen: Set<String>) -> [OrderTest] {
         var tests: [OrderTest] = []
         for id in ids {
             let found: [OrderTest]
             if let marker = catalogue.marker(id) {
-                found = [OrderTest(name: marker.name, markerID: marker.id, drawNote: notes?[marker.id] ?? notes?[id])]
+                found = [orderTest(marker, drawNote: notes?[marker.id] ?? notes?[id])]
             } else if let panel = catalogue.panel(id), !seen.contains(id) {
                 found = resolve(panel.markers, notes: panel.drawNotes ?? notes, seen: seen.union([id]))
             } else if let marker = catalogue.markers.first(where: { ([$0.name] + $0.aliases).contains { $0.caseInsensitiveCompare(id) == .orderedSame } }) {
-                found = [OrderTest(name: marker.name, markerID: marker.id, drawNote: notes?[marker.id] ?? notes?[id])]
+                found = [orderTest(marker, drawNote: notes?[marker.id] ?? notes?[id])]
             } else {
                 let words = id.replacingOccurrences(of: "-", with: " ")
                 found = [OrderTest(name: words.prefix(1).uppercased() + words.dropFirst(), markerID: nil, drawNote: notes?[id])]

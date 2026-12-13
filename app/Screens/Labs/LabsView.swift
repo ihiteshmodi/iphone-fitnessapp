@@ -36,6 +36,7 @@ final class LabsModel: ObservableObject {
     var today: ISODate { services.clock.today() }
     var sex: LabSex { preferences?.sex ?? .male }
     var showDrugNotes: Bool { preferences?.showDrugNotes ?? false }
+    var assayContext: LabAssayContext { preferences.map { LabAssayContext(preferences: $0) } ?? LabAssayContext(sex: sex) }
 
     func selectProfile(_ id: String) {
         do {
@@ -415,7 +416,8 @@ struct LabsView: View {
             HStack(spacing: 8) {
                 NavigationLink("Plan draw") {
                     PlanDrawView(catalogue: model.catalogue, draws: model.draw, sex: model.sex,
-                                 genetics: model.services.genetics, showDrugNotes: model.showDrugNotes, today: model.today)
+                                 genetics: model.services.genetics, showDrugNotes: model.showDrugNotes,
+                                 assayContext: model.assayContext, today: model.today)
                 }
                 .accessibilityIdentifier("labs-plan-draw")
                 NavigationLink("Markers") { MarkerLibraryView(model: model) }

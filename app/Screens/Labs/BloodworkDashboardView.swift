@@ -433,6 +433,7 @@ struct TestedMarkersListView: View {
                     HStack(spacing: 6) {
                         Text(row.marker.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
                         if row.isCore { Pill(text: "★ Core", tone: .gold) }
+                        SpecialDrawPill(marker: row.marker, context: model.assayContext)
                     }
                     Text("\(Format.longDate(row.result.date))\(row.labName.map { " · \($0)" } ?? "")")
                         .font(.system(size: 11)).foregroundColor(Theme.muted)

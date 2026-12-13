@@ -8,6 +8,7 @@ struct PlanDrawView: View {
     let sex: LabSex
     let genetics: GeneticsService?
     var showDrugNotes = false
+    var assayContext: LabAssayContext?
     let today: ISODate
     @EnvironmentObject private var services: Services
     @State private var drawDate = Date()
@@ -23,7 +24,8 @@ struct PlanDrawView: View {
     @State private var errorMessage: String?
 
     private var planner: DrawPlanner {
-        DrawPlanner(catalogue: catalogue, draws: draws, sex: sex, genetics: genetics, showDrugNotes: showDrugNotes)
+        DrawPlanner(catalogue: catalogue, draws: draws, sex: sex, genetics: genetics, showDrugNotes: showDrugNotes,
+                    assayContext: assayContext)
     }
 
     private var timeline: [(date: ISODate, steps: [TimedPrepStep])] {
@@ -167,6 +169,16 @@ struct PlanDrawView: View {
             if let askFor = item.panel.askFor {
                 Text("Ask for: \(askFor)").font(.system(size: 12, weight: .regular)).foregroundColor(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(item.tests.filter { $0.assay.first.map { $0.level != .standard } ?? false }, id: \.name) { test in
+                if let method = test.assay.first {
+                    HStack(alignment: .top, spacing: 6) {
+                        Pill(text: method.level == .required ? "Required" : "Ask for", tone: method.level == .required ? .red : .amber)
+                        Text("\(test.name): \(method.preferredAssay)")
+                            .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityIdentifier("labs-plan-method-\(test.markerID ?? test.name)")
+                }
             }
             if !notedTests.isEmpty {
                 DisclosureGroup("Draw & assay notes (\(notedTests.count))") {
@@ -338,6 +350,7 @@ struct PlanDrawView: View {
                         HStack(spacing: 6) {
                             Text(item.marker.name).font(.system(size: 13, weight: .semibold))
                             if isCore { Pill(text: "★ Core", tone: .gold) }
+                            SpecialDrawPill(marker: item.marker, context: assayContext ?? LabAssayContext(sex: sex))
                         }
                         if let note = item.note ?? item.rule?.text {
                             Text(note).font(.system(size: 11)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)

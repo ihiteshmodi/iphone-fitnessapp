@@ -546,3 +546,41 @@ def test_enriches_analyte_molecular_weight_and_metric_conversions():
     assert next(u for u in lpa_units if u["unit"] == "mg/dL").get("toDefault") is None
 
 
+
+
+def _specimen(matrix, assay, population="Adult All", pitfall="Pitfall"):
+    return {"matrix": matrix, "preferred_assay": assay, "target_population": population, "assay_pitfall": pitfall}
+
+
+def _compiled_specimen(matrix, assay, population="Adult All", pitfall="Pitfall"):
+    return {"matrix": matrix, "preferredAssay": assay, "targetPopulation": population, "assayPitfall": pitfall}
+
+
+def test_compiles_every_specimen_entry_including_panel_overviews():
+    inputs = list(_fixture_inputs())
+    overview = next(m for m in inputs[3] if m["slug"] == "panel-overview")
+    overview["specimen_and_assay"] = [_specimen("Blood", "Automated panel"), _specimen("Urine", "Dipstick", "Adult Male")]
+
+    out = compile_catalogue(*inputs)
+
+    compiled = next(m for m in out["markers"] if m["id"] == "panel-overview")
+    assert compiled["specimens"] == [_compiled_specimen("Blood", "Automated panel"), _compiled_specimen("Urine", "Dipstick", "Adult Male")]
+    alpha = next(m for m in out["markers"] if m["id"] == "alpha")
+    assert alpha["specimens"] == [_compiled_specimen("Serum", "LC-MS/MS", pitfall="Immunoassay cross-reacts")]
+
+
+def test_keeps_the_lcms_cortisol_methods_on_cortisol():
+    base, gp, panels, markers, patterns = _fixture_inputs()
+    base["markers"].append({"id": "cortisol", "name": "Cortisol", "lesson": "99.04.01", "units": [{"unit": "ug/dL", "default": True}], "bands": []})
+    entry = {"units": {"primary": "ug/dL", "secondary": [], "conversion_formula": "NOT_STATED"}, "aliases": [],
+             "section": "Vol 02 - 04 Adrenal", "reference_strata": [], "interpretation_logic": {"co_tests": [], "discordance_and_masking": []}}
+    markers.append({**entry, "marker_id": "99.04.01", "slug": "cortisol", "name": "Cortisol",
+                    "specimen_and_assay": [_specimen("Serum", "Immunoassay")]})
+    markers.append({**entry, "marker_id": "99.04.02", "slug": "cortisol-am-lc-ms-ms", "name": "Cortisol AM (LC-MS/MS)",
+                    "specimen_and_assay": [_specimen("Serum", "LC-MS/MS", pitfall="Preferred at low levels")]})
+
+    out = compile_catalogue(base, gp, panels, markers, patterns)
+
+    cortisol = next(m for m in out["markers"] if m["id"] == "cortisol")
+    assert [s["preferredAssay"] for s in cortisol["specimens"]] == ["Immunoassay", "LC-MS/MS"]
+    assert "cortisol-am-lc-ms-ms" not in {m["id"] for m in out["markers"]}

@@ -848,6 +848,19 @@ def _compile_genetics(genetics_entries, base_genes, base_guide, by_id, resolve_r
     return genes_out, guide_out
 
 
+def _compile_specimens(entries):
+    """Every specimen_and_assay entry, with its four fields, as the app reads them."""
+    return [
+        {
+            "matrix": sp.get("matrix", ""),
+            "preferredAssay": sp.get("preferred_assay", ""),
+            "targetPopulation": sp.get("target_population", ""),
+            "assayPitfall": sp.get("assay_pitfall", ""),
+        }
+        for sp in (entries or [])
+    ]
+
+
 def compile_catalogue(base, global_protocols, baseline_panels, markers, patterns, genetics=None):
     base_markers = copy.deepcopy((base or {}).get("markers") or [])
     by_id = {m["id"]: m for m in base_markers}
@@ -898,6 +911,8 @@ def compile_catalogue(base, global_protocols, baseline_panels, markers, patterns
 
         is_overview = raw_slug.endswith("-overview") or raw_slug in BUNDLE_EXPANSIONS
         if is_overview:
+            if nm.get("specimen_and_assay"):
+                target["specimens"] = _compile_specimens(nm["specimen_and_assay"])
             target["isOverview"] = True
             target["bands"] = []
             target["strata"] = []
@@ -929,6 +944,7 @@ def compile_catalogue(base, global_protocols, baseline_panels, markers, patterns
                 lcms_strata.append(s_copy)
             built_lcms = _build_strata_for_record(lcms_strata, cort_def, cort.get("units", []))
             cort.setdefault("strata", []).extend(built_lcms)
+            cort["specimens"] = (cort.get("specimens") or []) + _compile_specimens(nm.get("specimen_and_assay"))
             if slug != "cortisol" and slug in ordered_ids and slug not in {m["id"] for m in base_markers}:
                 ordered_ids.remove(slug)
                 del by_id[slug]
@@ -1015,15 +1031,7 @@ def compile_catalogue(base, global_protocols, baseline_panels, markers, patterns
 
         specs = nm.get("specimen_and_assay") or []
         if specs:
-            target["specimens"] = [
-                {
-                    "matrix": sp.get("matrix", ""),
-                    "preferredAssay": sp.get("preferred_assay", ""),
-                    "targetPopulation": sp.get("target_population", ""),
-                    "assayPitfall": sp.get("assay_pitfall", ""),
-                }
-                for sp in specs
-            ]
+            target["specimens"] = _compile_specimens(specs)
 
         inter = nm.get("interventions")
         if inter:

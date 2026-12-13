@@ -121,6 +121,7 @@ struct MarkerLibraryView: View {
                 HStack(spacing: 6) {
                     Text(row.marker.name)
                     if row.isCore { Pill(text: "★ Core", tone: .gold) }
+                    SpecialDrawPill(marker: row.marker, context: model.assayContext)
                 }
                 if row.isRetestDue {
                     Text("Retest due").font(.system(size: 11)).foregroundColor(Theme.amber)
@@ -402,6 +403,7 @@ struct MarkerDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 header
+                DrawMethodCard(marker: marker, context: model.assayContext)
                 if !markerCrossChecks.isEmpty {
                     crossChecksCard
                 }
@@ -493,10 +495,9 @@ struct MarkerDetailView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(marker.chapter).font(.system(size: 12)).foregroundColor(Theme.muted)
-                if isCore {
-                    Spacer()
-                    Pill(text: "★ Mandatory Core", tone: .gold)
-                }
+                Spacer()
+                if isCore { Pill(text: "★ Mandatory Core", tone: .gold) }
+                SpecialDrawPill(marker: marker, context: model.assayContext)
             }
             if let latest, let reading {
                 HStack(alignment: .firstTextBaseline) {
