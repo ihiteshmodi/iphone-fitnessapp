@@ -580,23 +580,7 @@ struct WorkoutWhoopLiveBar: View {
     }
 
     private func loadHrSamples(from startTs: Int64, to endTs: Int64) -> [(tsSec: Int64, bpm: Int)] {
-        var samples: [(tsSec: Int64, bpm: Int)] = []
-        if let db = whoop.db {
-            let rows = (try? db.query(
-                "SELECT rec_ts, hr FROM decoded_onehz WHERE rec_ts BETWEEN ? AND ? AND hr IS NOT NULL ORDER BY rec_ts ASC",
-                [.int(startTs), .int(endTs)]
-            )) ?? []
-            samples = rows.compactMap { r in
-                guard let ts = r.optionalInt64("rec_ts") else { return nil }
-                let b = WhoopSubstrateGates.plausibleHrOrZero(r.optionalInt("hr"))
-                return b > 0 ? (ts, b) : nil
-            }
-        }
-        for live in whoop.liveSessionHrSamples where live.tsSec >= startTs && live.tsSec <= endTs {
-            samples.append(live)
-        }
-        samples.sort { $0.tsSec < $1.tsSec }
-        return samples
+        WorkoutHrSamples.load(whoop: whoop, from: startTs, to: endTs)
     }
 
     private func formatElapsed(_ sec: Int) -> String {
@@ -1448,23 +1432,7 @@ struct WorkoutSessionEditorSheet: View {
     }
 
     private func loadHrSamples(from startTs: Int64, to endTs: Int64) -> [(tsSec: Int64, bpm: Int)] {
-        var samples: [(tsSec: Int64, bpm: Int)] = []
-        if let db = whoop.db {
-            let rows = (try? db.query(
-                "SELECT rec_ts, hr FROM decoded_onehz WHERE rec_ts BETWEEN ? AND ? AND hr IS NOT NULL ORDER BY rec_ts ASC",
-                [.int(startTs), .int(endTs)]
-            )) ?? []
-            samples = rows.compactMap { r in
-                guard let ts = r.optionalInt64("rec_ts") else { return nil }
-                let b = WhoopSubstrateGates.plausibleHrOrZero(r.optionalInt("hr"))
-                return b > 0 ? (ts, b) : nil
-            }
-        }
-        for live in whoop.liveSessionHrSamples where live.tsSec >= startTs && live.tsSec <= endTs {
-            samples.append(live)
-        }
-        samples.sort { $0.tsSec < $1.tsSec }
-        return samples
+        WorkoutHrSamples.load(whoop: whoop, from: startTs, to: endTs)
     }
 
     private func hm(_ epochSec: Int64) -> String {
