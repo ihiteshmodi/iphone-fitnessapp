@@ -77,6 +77,14 @@ struct ChartPoint: Identifiable {
     var caption: String? = nil
 }
 
+/// A numbered circle drawn on a chart line, e.g. the moment exercise 3 of a workout was completed.
+struct ChartPin: Identifiable {
+    let number: Int
+    let label: String
+    let value: Double
+    var id: Int { number }
+}
+
 /// Interactive touch-scrubbable line chart showing only Start and End X-axis labels without cluttered Y-axis ticks.
 struct TrendChart: View {
     let points: [ChartPoint]
@@ -84,6 +92,7 @@ struct TrendChart: View {
     var height: CGFloat = 150
     var seriesColors: [String: Color] = [:]
     var yAxisUnit: String? = nil
+    var pins: [ChartPin] = []
 
     @State private var selectedLabel: String?
 
@@ -146,6 +155,17 @@ struct TrendChart: View {
                                 }
                             }
                     }
+                }
+                ForEach(pins) { pin in
+                    PointMark(x: .value("Date", pin.label), y: .value("Value", pin.value))
+                        .symbol {
+                            Text("\(pin.number)")
+                                .font(.system(size: 10, weight: .black))
+                                .foregroundColor(.black)
+                                .frame(width: 18, height: 18)
+                                .background(Theme.gold)
+                                .clipShape(Circle())
+                        }
                 }
                 if let sel = selectedLabel {
                     RuleMark(x: .value("Selected", sel))

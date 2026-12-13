@@ -169,6 +169,12 @@ struct WorkoutHistoryView: View {
                     ForEach(sess.exercises) { ex in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
+                                if let number = ex.number {
+                                    Text("\(number)")
+                                        .font(.system(size: 10, weight: .black)).foregroundColor(.black)
+                                        .frame(width: 18, height: 18).background(Theme.gold).clipShape(Circle())
+                                        .accessibilityIdentifier("history-exercise-number-\(number)")
+                                }
                                 Text(ex.exerciseName)
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundColor(Theme.text)
@@ -198,7 +204,11 @@ struct WorkoutHistoryView: View {
                 Divider().background(Theme.line)
                 SectionLabel("Session Heart Rate Curve")
                 let cPts = sess.hrPoints.map { ChartPoint(label: $0.label, value: $0.value, series: "BPM") }
-                TrendChart(points: cPts, height: 136, seriesColors: ["BPM": Theme.red])
+                let pins = sess.pins.compactMap { pin -> ChartPin? in
+                    guard let index = pin.pointIndex, index < sess.hrPoints.count else { return nil }
+                    return ChartPin(number: pin.number, label: sess.hrPoints[index].label, value: sess.hrPoints[index].value)
+                }
+                TrendChart(points: cPts, height: 136, seriesColors: ["BPM": Theme.red], pins: pins)
             }
 
             let trackedMin = sess.zoneRows.reduce(0) { $0 + $1.minutes }

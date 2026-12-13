@@ -250,6 +250,46 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
         XCTAssertTrue(try historySvc.sessions(on: emptyDay, whoopDb: whoopDb, zones: zones).isEmpty)
     }
 
+    func testHistoryNumbersEachExerciseByCompletionTimeAndPinsItOnTheHrCurve() throws {
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+        let day = try XCTUnwrap(ISODate("2026-11-26"))
+        let base: Int64 = 1_795_650_000
+        let logger = LogSets(fitnessDb)
+        // Bench starts first but its last set (+900) lands after Row's only set (+300), so Row is exercise 1.
+        _ = try logger.logSets(.named("Bench", muscle: "Chest"), on: day, sets: [SetEntry(weightKg: 80, reps: 10, loggedAtTs: base + 10)])
+        _ = try logger.logSets(.named("Row", muscle: "Back"), on: day, sets: [SetEntry(weightKg: 70, reps: 12, loggedAtTs: base + 300)])
+        _ = try logger.logSets(.named("Bench", muscle: "Chest"), on: day, sets: [SetEntry(weightKg: 80, reps: 8, loggedAtTs: base + 900)])
+        for s in 0...1_000 {
+            let ts = base - 50 + Int64(s)
+            try whoopDb.execute("INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr) VALUES ('', ?, ?, ?, 140)",
+                                [.int(ts * 1000), .int(ts), .int(Int64(s + 1))])
+        }
+        let zones = WhoopTrainingZones(source: "manual", boundsBpm: [105, 125, 145, 160, 178], maxHrBpm: 192)
+
+        let session = try XCTUnwrap(try DailyWorkoutHistoryService(fitnessDb: fitnessDb).sessions(on: day, whoopDb: whoopDb, zones: zones).first)
+
+        XCTAssertEqual(session.exercises.map(\.exerciseName), ["Row", "Bench"])
+        XCTAssertEqual(session.exercises.map(\.number), [1, 2])
+        XCTAssertEqual(session.pins.map(\.number), [1, 2])
+        XCTAssertEqual(session.pins.map(\.tsSec), [base + 300, base + 900])
+        let indexes = session.pins.compactMap(\.pointIndex)
+        XCTAssertEqual(indexes.count, 2)
+        XCTAssertLessThan(indexes[0], indexes[1])
+    }
+
+    func testOldWorkoutsWithoutTimestampsShowNoPinsAndNoNumbers() throws {
+        let fitnessDb = try Database.inMemory()
+        let day = try XCTUnwrap(ISODate("2025-03-04"))
+        _ = try LogSets(fitnessDb).logSets(.named("Bench", muscle: "Chest"), on: day, sets: [SetEntry(weightKg: 80, reps: 10)])
+
+        let session = try XCTUnwrap(try DailyWorkoutHistoryService(fitnessDb: fitnessDb).sessions(on: day, whoopDb: nil, zones: WhoopTrainingZones(source: "manual", boundsBpm: [105, 125, 145, 160, 178], maxHrBpm: 192)).first)
+
+        XCTAssertTrue(session.pins.isEmpty)
+        XCTAssertEqual(session.exercises.map(\.number), [nil])
+    }
+
     func testLastUsedHiitSettingsPersistAcrossReopenAndEditingPresetUpdatesInPlace() throws {
         let db = try Database.inMemory()
         let store = AppDefaultsStore(db)

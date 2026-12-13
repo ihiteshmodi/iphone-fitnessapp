@@ -693,6 +693,18 @@ public struct DailyWorkoutExerciseItem: Identifiable, Equatable, Sendable {
     public let lastLoggedTs: Int64?
     public let avgHr: Int?
     public let peakHr: Int?
+    /// 1, 2, 3... by the time the exercise was completed (its last set). Nil for old workouts logged without a time.
+    public let number: Int?
+}
+
+/// A numbered circle on the heart-rate curve at the moment an exercise was completed.
+public struct DailyWorkoutExercisePin: Identifiable, Equatable, Sendable {
+    public var id: Int { number }
+    public let number: Int
+    public let exerciseName: String
+    public let tsSec: Int64
+    /// Index of the nearest point on the session's heart-rate curve; nil when there is no curve.
+    public let pointIndex: Int?
 }
 
 public struct DailyWorkoutHistorySession: Identifiable, Equatable, Sendable {
@@ -702,6 +714,7 @@ public struct DailyWorkoutHistorySession: Identifiable, Equatable, Sendable {
     public let startTs: Int64?
     public let endTs: Int64?
     public let exercises: [DailyWorkoutExerciseItem]
+    public let pins: [DailyWorkoutExercisePin]
     public let hrPoints: [WhoopIntradayPoint]
     public let zoneRows: [WhoopZoneDurationRow]
     public let avgHr: Int?
@@ -765,7 +778,18 @@ public final class DailyWorkoutHistoryService {
                 if byId[s.exerciseId] == nil { order.append(s.exerciseId) }
                 byId[s.exerciseId, default: []].append(s)
             }
-            return order.compactMap { exId -> DailyWorkoutExerciseItem? in
+            // Completion order (last set), so the list, the numbers and the pins on the curve all agree.
+            let lastTs: (Int) -> Int64? = { id in byId[id]?.compactMap(\.loggedAtTs).max() }
+            let completionOrder = order.enumerated().sorted { a, b in
+                switch (lastTs(a.element), lastTs(b.element)) {
+                case let (x?, y?): return x != y ? x < y : a.offset < b.offset
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil): return a.offset < b.offset
+                }
+            }.map(\.element)
+            var nextNumber = 0
+            return completionOrder.compactMap { exId -> DailyWorkoutExerciseItem? in
                 guard let group = byId[exId], let first = group.first else { return nil }
                 let summaries = group.map { s -> String in
                     let wTxt = s.weightKg == s.weightKg.rounded() ? "\(Int(s.weightKg))" : String(format: "%.1f", s.weightKg)
@@ -783,6 +807,7 @@ public final class DailyWorkoutHistoryService {
                         peakHr = slice.max()
                     }
                 }
+                if maxTs != nil { nextNumber += 1 }
                 return DailyWorkoutExerciseItem(
                     id: exId,
                     exerciseName: first.exerciseName,
@@ -790,7 +815,8 @@ public final class DailyWorkoutHistoryService {
                     firstLoggedTs: minTs,
                     lastLoggedTs: maxTs,
                     avgHr: avgHr,
-                    peakHr: peakHr
+                    peakHr: peakHr,
+                    number: maxTs == nil ? nil : nextNumber
                 )
             }
         }
@@ -800,7 +826,8 @@ public final class DailyWorkoutHistoryService {
             points: [WhoopIntradayPoint],
             zones: [WhoopZoneDurationRow],
             avg: Int?,
-            peak: Int?
+            peak: Int?,
+            pointTs: [Int64]
         ) {
             var samples: [(tsSec: Int64, bpm: Int)] = []
             if let whoopDb, let s0 = startTs, let s1 = endTs, s1 > s0 {
@@ -844,6 +871,7 @@ public final class DailyWorkoutHistoryService {
 
             // Downsample 1 Hz samples into ~60 crisp curve points
             var pts: [WhoopIntradayPoint] = []
+            var pointTs: [Int64] = []
             if !samples.isEmpty {
                 let strideStep = max(1, samples.count / 60)
                 let f = DateFormatter()
@@ -857,6 +885,7 @@ public final class DailyWorkoutHistoryService {
                     let avgBpm = Double(chunk.reduce(0) { $0 + $1.bpm }) / Double(chunk.count)
                     let lbl = f.string(from: Date(timeIntervalSince1970: TimeInterval(chunk.first!.tsSec)))
                     pts.append(WhoopIntradayPoint(id: idx, label: lbl, value: avgBpm, detail: "\(lbl) · \(Int(avgBpm.rounded())) bpm"))
+                    pointTs.append(chunk.first!.tsSec)
                     idx += 1
                     i += strideStep
                 }
@@ -865,7 +894,15 @@ public final class DailyWorkoutHistoryService {
             let bpms = samples.map(\.bpm)
             let avg = bpms.isEmpty ? nil : Int((Double(bpms.reduce(0, +)) / Double(bpms.count)).rounded())
             let peak = bpms.max()
-            return (samples, pts, zoneRows, avg, peak)
+            return (samples, pts, zoneRows, avg, peak, pointTs)
+        }
+
+        func buildPins(from items: [DailyWorkoutExerciseItem], pointTs: [Int64]) -> [DailyWorkoutExercisePin] {
+            items.compactMap { item in
+                guard let number = item.number, let ts = item.lastLoggedTs else { return nil }
+                let nearest = pointTs.enumerated().min { abs($0.element - ts) < abs($1.element - ts) }?.offset
+                return DailyWorkoutExercisePin(number: number, exerciseName: item.exerciseName, tsSec: ts, pointIndex: nearest)
+            }
         }
 
         var result: [DailyWorkoutHistorySession] = []
@@ -893,6 +930,7 @@ public final class DailyWorkoutHistoryService {
                 startTs: exp.startTs,
                 endTs: exp.endTs,
                 exercises: exItems,
+                pins: buildPins(from: exItems, pointTs: hrBundle.pointTs),
                 hrPoints: hrBundle.points,
                 zoneRows: hrBundle.zones,
                 avgHr: exp.avgHr ?? hrBundle.avg,
@@ -915,6 +953,7 @@ public final class DailyWorkoutHistoryService {
                 startTs: sStart,
                 endTs: sEnd,
                 exercises: exItems,
+                pins: buildPins(from: exItems, pointTs: hrBundle.pointTs),
                 hrPoints: hrBundle.points,
                 zoneRows: hrBundle.zones,
                 avgHr: hrBundle.avg,

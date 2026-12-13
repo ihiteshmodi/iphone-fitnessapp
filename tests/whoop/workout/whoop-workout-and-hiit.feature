@@ -33,3 +33,8 @@ Feature: Live Workout Session, Set Timestamps, Dual-Mode HIIT Haptics, and AutoW
     And the Lock-Screen notification is suppressed at t=1006, fires immediately on the Zone 4 transition at t=1008 ("🟠 162 BPM — ZONE 4 (THRESHOLD)"), and refreshes again 15 seconds later at t=1023
 
 
+
+  Scenario: Numbered exercise pins on the history heart-rate curve
+    Given a workout where Bench's last set is at +900 s and Row's only set at +300 s
+    Then the list and the curve number Row 1 and Bench 2, each pin at the exercise's last set
+    And an old workout logged without times shows no pins and no numbers
