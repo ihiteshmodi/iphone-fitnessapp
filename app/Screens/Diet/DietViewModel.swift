@@ -187,8 +187,8 @@ final class DietViewModel: ObservableObject {
     var macroRows: [DietMacroRow] {
         guard let day else { return [] }
         let t = day.targets
-        // Until more than the plan is eaten, show the range to aim for, not the range of what has been eaten so far.
-        let range = day.total.calories < day.planned.calories ? day.planTargets : t
+        // The range to aim for is the plan's, however much extra is eaten.
+        let range = day.planned.calories > 0 ? day.planTargets : t
         let protein = day.total.protein, fat = day.total.fat
         let floorText = range.fatMinimumSource == .bodyWeight ? "floor \(Format.number(rules.fatFloorGramsPerKg)) g/kg" : "\(Format.number(rules.fatMinPercent))–\(Format.number(rules.fatMaxPercent))% of cal"
         let fatRatio = range.fatMaximumGrams > 0 ? fat / range.fatMaximumGrams : 0

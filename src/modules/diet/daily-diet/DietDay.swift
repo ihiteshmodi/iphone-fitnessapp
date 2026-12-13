@@ -205,7 +205,10 @@ public struct DietTargets: Equatable {
     public let fatUnder: Bool
     public let fatOver: Bool
 
-    public static func evaluate(calories: Double, protein: Double, fat: Double, rules: DietRules, averageWeightKg: Double?) -> DietTargets {
+    /// `rangeCalories` sets the fat range (the plan's baseline); `calories` is what was eaten when it is not given.
+    public static func evaluate(calories: Double, rangeCalories: Double? = nil, protein: Double, fat: Double, rules: DietRules,
+                                averageWeightKg: Double?) -> DietTargets {
+        let calories = rangeCalories ?? calories
         let share = rules.fatMinPercent / 100 * calories / 9
         let floor = averageWeightKg.map { $0 * rules.fatFloorGramsPerKg }
         let floorWins = floor.map { $0 > share } ?? false

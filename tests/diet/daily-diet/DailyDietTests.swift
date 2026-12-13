@@ -354,7 +354,30 @@ final class DailyDietTests: XCTestCase {
 
         XCTAssertEqual(planned.planTargets.fatMinimumGrams, 1000 * 0.20 / 9, accuracy: 0.001)
         XCTAssertEqual(planned.planTargets.fatMaximumGrams, 1000 * 0.35 / 9, accuracy: 0.001)
-        XCTAssertEqual(planned.targets.fatMaximumGrams, 0, accuracy: 0.001, "what was eaten is still judged on what was eaten")
+        XCTAssertEqual(planned.targets.fatMaximumGrams, 1000 * 0.35 / 9, accuracy: 0.001, "the judged range is the plan's, even before anything is ticked")
+        XCTAssertEqual(planned.total.calories, 0, accuracy: 0.001)
+    }
+
+    func testExtraFoodRaisesWhatWasEatenButNeverMovesTheFatRange() throws {
+        try eatEverything(on: "2026-10-05")
+        let before = try day("2026-10-05").targets
+        try diet.addExtra(foodID: biscuits, .pieces(10), on: date("2026-10-05"))
+
+        let after = try day("2026-10-05")
+
+        XCTAssertGreaterThan(after.total.calories, 1000)
+        XCTAssertEqual(after.targets.fatMinimumGrams, before.fatMinimumGrams, accuracy: 0.001)
+        XCTAssertEqual(after.targets.fatMaximumGrams, before.fatMaximumGrams, accuracy: 0.001)
+        XCTAssertEqual(after.targets.fatMaximumGrams, 1000 * 0.35 / 9, accuracy: 0.001)
+    }
+
+    func testWithNoPlannedCaloriesTheRangeFallsBackToWhatWasEaten() throws {
+        try diet.addExtra(foodID: biscuits, .pieces(10), on: date("2026-09-20"))
+
+        let d = try day("2026-09-20")
+
+        XCTAssertEqual(d.planned.calories, 0, accuracy: 0.001)
+        XCTAssertEqual(d.targets.fatMaximumGrams, d.total.calories * 0.35 / 9, accuracy: 0.001)
     }
 
     func testFatUnderOrOverTheRangeIsFlagged() {

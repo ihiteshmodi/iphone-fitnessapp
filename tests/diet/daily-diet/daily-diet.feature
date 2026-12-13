@@ -125,3 +125,7 @@ Feature: What I ate on a day
     Then a meal-time prompt offers keeping 18:45, using default 20:00, or picking a custom time
     And ticking Dinner at 19:20 logs silently without prompting
 
+  Scenario: The fat range belongs to the plan
+    Given the plan's baseline is 1000 kcal, so fat is 22 - 39 g
+    When I log extra food worth 300 kcal
+    Then what I ate goes up, but the fat range stays 22 - 39 g

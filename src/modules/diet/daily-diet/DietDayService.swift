@@ -101,7 +101,9 @@ public final class DietDayService {
         let total = eatenNutrition + extrasNutrition
         let weight = try averageWeightKg(on: date)
         let planned = isOn.reduce(Nutrition.zero) { $0 + $1.nutrition }
-        let targets = DietTargets.evaluate(calories: total.calories, protein: total.protein, fat: total.fat, rules: rules, averageWeightKg: weight)
+        // Fat is judged against the plan's own baseline, so extras raise what was eaten without moving the range.
+        let targets = DietTargets.evaluate(calories: total.calories, rangeCalories: planned.calories > 0 ? planned.calories : nil,
+                                           protein: total.protein, fat: total.fat, rules: rules, averageWeightKg: weight)
         let planTargets = DietTargets.evaluate(calories: planned.calories, protein: planned.protein, fat: planned.fat, rules: rules, averageWeightKg: weight)
         return DietDay(date: date, hasPlan: plan != nil, meals: meals, extras: extras,
                        planned: planned,
