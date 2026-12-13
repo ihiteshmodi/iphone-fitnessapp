@@ -28,3 +28,7 @@ Feature: Log body weight and body measurements
     Then the X-axis start and end labels read "30 Oct" and "12 Nov"
     And the Y-axis produces 3 ascending "kg" tick labels spanning the weight range without clipping or flat-line collapse
 
+  Scenario: The weight chart reads out the exact weight
+    Given weigh-ins of 65.75 kg and 66 kg
+    When I drag along the Body Weight chart
+    Then the readout says "65.75 kg" and "66.00 kg", never rounded to one decimal

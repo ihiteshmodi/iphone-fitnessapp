@@ -4,6 +4,8 @@ public struct BodyWeightChartPoint: Equatable, Sendable {
     public let date: ISODate
     public let dateLabel: String
     public let kg: Double
+    /// The exact weight for the scrubber readout, two decimals ("65.75 kg").
+    public var readout: String { String(format: "%.2f kg", kg) }
 }
 
 public struct BodyWeightAxisTick: Equatable, Sendable {

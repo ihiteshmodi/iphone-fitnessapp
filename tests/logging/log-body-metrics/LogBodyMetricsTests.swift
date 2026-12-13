@@ -94,4 +94,11 @@ final class LogBodyMetricsTests: XCTestCase {
         XCTAssertEqual(flatScale.yDomain.upperBound, 75.5, accuracy: 0.01)
         XCTAssertEqual(flatScale.yTicks.map(\.label), ["74.5 kg", "75.0 kg", "75.5 kg"])
     }
+
+    func testTheScrubberReadoutShowsTheExactTwoDecimalWeight() {
+        let entries = [BodyWeightEntry(id: 3, date: date("2026-11-12"), kg: 66.0), BodyWeightEntry(id: 2, date: date("2026-11-10"), kg: 65.75),
+                       BodyWeightEntry(id: 1, date: date("2026-11-08"), kg: 65.8)]
+
+        XCTAssertEqual(BodyWeightChartScale.build(entriesNewestFirst: entries).points.map(\.readout), ["65.80 kg", "65.75 kg", "66.00 kg"])
+    }
 }

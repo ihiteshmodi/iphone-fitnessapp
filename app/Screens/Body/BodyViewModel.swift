@@ -233,7 +233,7 @@ final class BodyViewModel: ObservableObject {
     /// Month-aware short dates ("30 Oct" ... "12 Nov") so Start/End X-axis labels match every other chart in the app.
     var chartPoints: [ChartPoint] {
         BodyWeightChartScale.build(entriesNewestFirst: weights).points.map { pt in
-            ChartPoint(label: pt.dateLabel, value: pt.kg, caption: "\(Format.number(pt.kg, maxDecimals: 1)) kg")
+            ChartPoint(label: pt.dateLabel, value: pt.kg, caption: pt.readout)
         }
     }
 
