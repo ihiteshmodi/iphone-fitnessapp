@@ -33,6 +33,8 @@ public enum Vo2LimiterMode: String, CaseIterable, Codable, Equatable, Sendable {
 public enum HiitTriggerMode: String, CaseIterable, Codable, Equatable, Sendable {
     case time = "time"
     case hrThreshold = "hr_threshold"
+    /// Stretch or isometric hold: a get-ready countdown, a hold, repeated for each side or set.
+    case hold = "hold"
 }
 
 public enum HiitHrGoalMode: String, CaseIterable, Codable, Equatable, Sendable {
@@ -61,6 +63,29 @@ public struct HiitPreset: Identifiable, Codable, Equatable, Sendable {
     public var highBpm: Int
     public var lowBpm: Int
     public var position: Int
+    /// Timed Hold only: the get-ready countdown before each hold. The hold itself is `workSec` and the sides/sets are `rounds`.
+    public var prepSec: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, mode, hrGoalMode, workSec, restSec, rounds, totalDurationSec, highBpm, lowBpm, position, prepSec
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        mode = try c.decode(HiitTriggerMode.self, forKey: .mode)
+        hrGoalMode = try c.decode(HiitHrGoalMode.self, forKey: .hrGoalMode)
+        workSec = try c.decode(Int.self, forKey: .workSec)
+        restSec = try c.decode(Int.self, forKey: .restSec)
+        rounds = try c.decode(Int.self, forKey: .rounds)
+        totalDurationSec = try c.decode(Int.self, forKey: .totalDurationSec)
+        highBpm = try c.decode(Int.self, forKey: .highBpm)
+        lowBpm = try c.decode(Int.self, forKey: .lowBpm)
+        position = try c.decode(Int.self, forKey: .position)
+        // Presets saved before Timed Hold existed have no prep time.
+        prepSec = try c.decodeIfPresent(Int.self, forKey: .prepSec) ?? 20
+    }
 
     public init(
         id: String,
@@ -73,7 +98,8 @@ public struct HiitPreset: Identifiable, Codable, Equatable, Sendable {
         totalDurationSec: Int = 1200,
         highBpm: Int = 170,
         lowBpm: Int = 130,
-        position: Int = 1
+        position: Int = 1,
+        prepSec: Int = 20
     ) {
         self.id = id
         self.name = name
@@ -86,6 +112,7 @@ public struct HiitPreset: Identifiable, Codable, Equatable, Sendable {
         self.highBpm = max(60, highBpm)
         self.lowBpm = max(40, lowBpm)
         self.position = position
+        self.prepSec = max(5, prepSec)
     }
 }
 

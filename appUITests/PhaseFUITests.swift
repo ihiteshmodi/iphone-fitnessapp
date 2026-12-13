@@ -83,7 +83,7 @@ final class PhaseFUITests: XCTestCase {
         app.buttons["day-1"].tap()
         XCTAssertTrue(element("workout-open-hiit-button").waitForExistence(timeout: 10))
         element("workout-open-hiit-button").tap()
-        XCTAssertTrue(app.navigationBars["HIIT Timer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Activity Timer"].waitForExistence(timeout: 5))
         XCTAssertTrue(element("hiit-mode-time").exists)
         element("hiit-mode-time").tap()
         element("hiit-done-button").tap()

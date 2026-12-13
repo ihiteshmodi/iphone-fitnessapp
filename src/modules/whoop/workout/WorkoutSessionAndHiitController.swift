@@ -631,6 +631,8 @@ public final class WorkoutSessionService {
 // MARK: - Non-Blocking Dual-Mode HIIT Engine (`0x13` Gen5 / `0x4F` Gen4 Haptics + `10 s` Hysteresis)
 
 public enum DualModeHiitPhase: String, Equatable, Sendable {
+    /// Timed Hold only: the get-ready countdown before a hold.
+    case prep = "prep"
     case workOrPushUpper = "work_or_push_upper"
     case restOrRecoverLower = "rest_or_recover_lower"
     case completed = "completed"
@@ -652,7 +654,7 @@ public struct DualModeHiitEngine: Equatable, Sendable {
         self.preset = preset
         self.profile = profile
         self.sessionStartedSec = startSec
-        self.phase = .workOrPushUpper
+        self.phase = preset.mode == .hold ? .prep : .workOrPushUpper
         self.currentRound = 1
         self.phaseStartedSec = startSec
         self.lastBuzzSec = nil
@@ -660,8 +662,9 @@ public struct DualModeHiitEngine: Equatable, Sendable {
 
     /// Time-interval tick (`mode == .time`): transitions work <-> rest and returns haptic frame(s) (`0x13` Gen5 / `0x4F` Gen4).
     public mutating func tick(nowSec: Int64) -> [[UInt8]] {
-        guard preset.mode == .time, phase != .completed else { return [] }
+        guard preset.mode == .time || preset.mode == .hold, phase != .completed else { return [] }
         let elapsed = nowSec - phaseStartedSec
+        if preset.mode == .hold { return tickHold(elapsed: elapsed, nowSec: nowSec) }
         switch phase {
         case .workOrPushUpper:
             guard elapsed >= Int64(preset.workSec) else { return [] }
@@ -679,7 +682,30 @@ public struct DualModeHiitEngine: Equatable, Sendable {
                 phaseStartedSec = nowSec
                 return [emitBuzz(pattern: 1, loop: 1, nowSec: nowSec)]
             }
-        case .completed:
+        case .completed, .prep:
+            return []
+        }
+    }
+
+    /// Timed Hold: prep, then hold, for each side or set. The strap buzzes at every change; the last hold ends with the long buzz.
+    private mutating func tickHold(elapsed: Int64, nowSec: Int64) -> [[UInt8]] {
+        switch phase {
+        case .prep:
+            guard elapsed >= Int64(preset.prepSec) else { return [] }
+            phase = .workOrPushUpper
+            phaseStartedSec = nowSec
+            return [emitBuzz(pattern: 1, loop: 1, nowSec: nowSec)]
+        case .workOrPushUpper:
+            guard elapsed >= Int64(preset.workSec) else { return [] }
+            phaseStartedSec = nowSec
+            if currentRound >= preset.rounds {
+                phase = .completed
+                return [emitBuzz(pattern: 3, loop: 3, nowSec: nowSec)]
+            }
+            currentRound += 1
+            phase = .prep
+            return [emitBuzz(pattern: 2, loop: 2, nowSec: nowSec)]
+        case .restOrRecoverLower, .completed:
             return []
         }
     }
@@ -734,7 +760,7 @@ public struct DualModeHiitEngine: Equatable, Sendable {
                 phaseStartedSec = tsSec
                 return [emitBuzz(pattern: 1, loop: 1, nowSec: tsSec)]
             }
-        case .completed:
+        case .completed, .prep:
             return []
         }
     }

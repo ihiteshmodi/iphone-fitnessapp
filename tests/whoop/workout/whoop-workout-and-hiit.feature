@@ -38,3 +38,9 @@ Feature: Live Workout Session, Set Timestamps, Dual-Mode HIIT Haptics, and AutoW
     Given a workout where Bench's last set is at +900 s and Row's only set at +300 s
     Then the list and the curve number Row 1 and Bench 2, each pin at the exercise's last set
     And an old workout logged without times shows no pins and no numbers
+
+  Scenario: Timed Hold in the Activity timer
+    Given the HIIT button is now called Activity and offers HIIT Time, HIIT HR and Timed Hold
+    When I start a Timed Hold of 4 sets with a 20 s get-ready and a 30 s hold
+    Then the strap buzzes when the countdown starts, when each hold begins, when each hold ends and (long) when the last set ends
+    And presets saved before Timed Hold still load with a 20 s get-ready

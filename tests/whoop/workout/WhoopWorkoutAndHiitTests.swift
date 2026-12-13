@@ -290,6 +290,41 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
         XCTAssertEqual(session.exercises.map(\.number), [nil])
     }
 
+    func testTimedHoldRunsPrepThenHoldForEachSetWithAStrapBuzzAtEveryTransition() throws {
+        let preset = HiitPreset(id: "hold", name: "Cobra 4 × 30", mode: .hold, workSec: 30, rounds: 4, prepSec: 20)
+        var engine = DualModeHiitEngine(preset: preset, profile: .gen5, startSec: 5_000)
+        XCTAssertEqual(engine.phase, .prep)
+
+        XCTAssertTrue(engine.tick(nowSec: 5_019).isEmpty)
+        XCTAssertEqual(engine.tick(nowSec: 5_020).count, 1)
+        XCTAssertEqual(engine.phase, .workOrPushUpper)
+        XCTAssertTrue(engine.tick(nowSec: 5_049).isEmpty)
+        XCTAssertEqual(engine.tick(nowSec: 5_050).count, 1)
+        XCTAssertEqual(engine.phase, .prep)
+        XCTAssertEqual(engine.currentRound, 2)
+
+        var buzzes = 2
+        var now: Int64 = 5_050
+        while engine.phase != .completed {
+            now += 1
+            buzzes += engine.tick(nowSec: now).count
+        }
+        XCTAssertEqual(engine.currentRound, 4)
+        // prep -> hold 4 times, hold -> next prep 3 times, final hold end once
+        XCTAssertEqual(buzzes, 8)
+        XCTAssertTrue(engine.tick(nowSec: now + 100).isEmpty)
+    }
+
+    func testHiitPresetsSavedBeforeTimedHoldStillLoadWithTheDefaultPrep() throws {
+        let old = #"{"id":"x","name":"Old","mode":"time","hrGoalMode":"fixed_rounds","workSec":30,"restSec":30,"rounds":4,"totalDurationSec":1200,"highBpm":170,"lowBpm":130,"position":1}"#
+        let preset = try JSONDecoder().decode(HiitPreset.self, from: Data(old.utf8))
+
+        XCTAssertEqual(preset.prepSec, 20)
+        XCTAssertEqual(preset.mode, .time)
+        let hold = HiitPreset(id: "h", name: "Hold", mode: .hold, workSec: 30, rounds: 4, prepSec: 15)
+        XCTAssertEqual(try JSONDecoder().decode(HiitPreset.self, from: JSONEncoder().encode(hold)), hold)
+    }
+
     func testLastUsedHiitSettingsPersistAcrossReopenAndEditingPresetUpdatesInPlace() throws {
         let db = try Database.inMemory()
         let store = AppDefaultsStore(db)

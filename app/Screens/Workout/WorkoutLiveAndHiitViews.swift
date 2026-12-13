@@ -266,7 +266,7 @@ struct WorkoutWhoopLiveBar: View {
                         .foregroundColor(Theme.muted)
                     Spacer(minLength: 4)
                     if !heroOnly {
-                        Button("HIIT") { showingHiit = true }
+                        Button("Activity") { showingHiit = true }
                             .buttonStyle(CompactButtonStyle(ghost: true))
                             .accessibilityIdentifier("workout-open-hiit-button")
                     }
@@ -299,14 +299,14 @@ struct WorkoutWhoopLiveBar: View {
                     color: Theme.green
                 )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("WHOOP Session & HIIT")
+                    Text("WHOOP Session & Activity")
                         .font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
                     Text(hiitSummaryBadge ?? "Live 0x03 zones, wrist haptics & set BPM")
                         .font(.system(size: 11.5)).foregroundColor(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 if !heroOnly {
-                    Button("HIIT") { showingHiit = true }
+                    Button("Activity") { showingHiit = true }
                         .buttonStyle(CompactButtonStyle(ghost: true))
                         .accessibilityIdentifier("workout-open-hiit-button")
                 }
@@ -453,7 +453,7 @@ struct WorkoutWhoopLiveBar: View {
         guard var eng = hiitEngine else { return }
         let prevPhase = eng.phase
         let prevRound = eng.currentRound
-        if eng.preset.mode == .time {
+        if eng.preset.mode == .time || eng.preset.mode == .hold {
             _ = eng.tick(nowSec: nowSec)
         } else {
             _ = eng.checkHrDurationCap(nowSec: nowSec)
@@ -470,11 +470,17 @@ struct WorkoutWhoopLiveBar: View {
                 _ = whoop.triggerStrapBuzz(pattern: 2, loops: 2)
             case .workOrPushUpper:
                 _ = whoop.triggerStrapBuzz(pattern: 1, loops: 1)
+            case .prep:
+                _ = whoop.triggerStrapBuzz(pattern: 2, loops: 2)
             }
         }
         hiitEngine = eng
         if eng.phase == .completed {
             hiitSummaryBadge = "HIIT Complete ✓"
+        } else if eng.preset.mode == .hold {
+            let dur = eng.phase == .prep ? eng.preset.prepSec : eng.preset.workSec
+            let rem = max(0, dur - Int(nowSec - eng.phaseStartedSec))
+            hiitSummaryBadge = String(format: "Hold %d/%d · %@ %02d:%02d", eng.currentRound, eng.preset.rounds, eng.phase == .prep ? "Get ready" : "Hold", rem / 60, rem % 60)
         } else if eng.preset.mode == .time {
             let dur = eng.phase == .workOrPushUpper ? eng.preset.workSec : eng.preset.restSec
             let rem = max(0, dur - Int(nowSec - eng.phaseStartedSec))
@@ -624,6 +630,7 @@ struct WhoopHiitSheet: View {
     @State private var workSec: Int = 60
     @State private var restSec: Int = 60
     @State private var rounds: Int = 4
+    @State private var prepSec: Int = 20
     @State private var totalDurationMin: Int = 20
     @State private var highBpm: Int = 168
     @State private var lowBpm: Int = 128
@@ -636,6 +643,7 @@ struct WhoopHiitSheet: View {
 
     private var headerGoalPillText: String {
         let curRound = engine?.currentRound ?? 1
+        if mode == .hold { return "Set \(curRound) / \(rounds)" }
         if mode == .time || hrGoalMode == .fixedRounds {
             return "Round \(curRound) / \(rounds)"
         }
@@ -660,7 +668,7 @@ struct WhoopHiitSheet: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             SectionLabel("WHOOP Strap Haptics Only · Opcode \(whoop.activeBandProfile.isGen5 ? "0x13" : "0x4F")")
-                            Text("Dual-Mode HIIT").font(.system(size: 20, weight: .bold)).foregroundColor(Theme.text)
+                            Text("Activity Timer").font(.system(size: 20, weight: .bold)).foregroundColor(Theme.text)
                         }
                         Spacer()
                         Pill(text: headerGoalPillText, tone: .green)
@@ -673,7 +681,7 @@ struct WhoopHiitSheet: View {
 
                     HStack(spacing: 10) {
                         if engine == nil || engine?.phase == .completed {
-                            Button("Start HIIT") { startEngine() }
+                            Button("Start") { startEngine() }
                                 .buttonStyle(PrimaryButtonStyle())
                                 .accessibilityIdentifier("hiit-start-button")
                         } else {
@@ -681,7 +689,7 @@ struct WhoopHiitSheet: View {
                                 dismiss()
                             }
                             .buttonStyle(PrimaryButtonStyle(ghost: true))
-                            Button("End HIIT") {
+                            Button("End") {
                                 engine = nil
                                 hiitSummaryBadge = nil
                             }
@@ -692,7 +700,7 @@ struct WhoopHiitSheet: View {
                 .padding(16)
             }
             .screenBackground()
-            .navigationTitle("HIIT Timer")
+            .navigationTitle("Activity Timer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -732,8 +740,9 @@ struct WhoopHiitSheet: View {
 
     private var modeSwitcher: some View {
         HStack(spacing: 0) {
-            modeOption("Time Intervals", .time, id: "hiit-mode-time")
-            modeOption("HR Threshold", .hrThreshold, id: "hiit-mode-hr")
+            modeOption("HIIT Time", .time, id: "hiit-mode-time")
+            modeOption("HIIT HR", .hrThreshold, id: "hiit-mode-hr")
+            modeOption("Timed Hold", .hold, id: "hiit-mode-hold")
         }
         .padding(3)
         .background(Theme.card)
@@ -803,6 +812,7 @@ struct WhoopHiitSheet: View {
         workSec = p.workSec
         restSec = p.restSec
         rounds = p.rounds
+        prepSec = p.prepSec
         totalDurationMin = max(2, p.totalDurationSec / 60)
         highBpm = p.highBpm
         lowBpm = p.lowBpm
@@ -848,13 +858,17 @@ struct WhoopHiitSheet: View {
         } else {
             let outerProg = Double(engine?.currentRound ?? 1) / Double(max(1, rounds))
             let phase = engine?.phase ?? .workOrPushUpper
-            let targetDur = phase == .workOrPushUpper ? (engine?.preset.workSec ?? workSec) : (engine?.preset.restSec ?? restSec)
+            let targetDur: Int = {
+                if mode == .hold { return phase == .prep ? (engine?.preset.prepSec ?? prepSec) : (engine?.preset.workSec ?? workSec) }
+                return phase == .workOrPushUpper ? (engine?.preset.workSec ?? workSec) : (engine?.preset.restSec ?? restSec)
+            }()
             let elapsed = engine.map { max(0, Int(nowSec - $0.phaseStartedSec)) } ?? 0
             let rem = engine?.phase == .completed ? 0 : max(0, targetDur - elapsed)
             let innerProg = Double(rem) / Double(max(1, targetDur))
             let mainTxt = engine?.phase == .completed ? "DONE" : String(format: "%02d:%02d", rem / 60, rem % 60)
             let subTxt: String = {
                 if engine?.phase == .completed { return "COMPLETED ✓" }
+                if mode == .hold { return engine == nil || phase == .prep ? "GET READY" : "HOLD · \(bpm > 0 ? "\(bpm) bpm" : "steady")" }
                 return phase == .workOrPushUpper ? "WORK · \(bpm > 0 ? "\(bpm) bpm" : "go")" : "REST · \(bpm > 0 ? "\(bpm) bpm" : "recover")"
             }()
             return VStack(spacing: 8) {
@@ -865,7 +879,8 @@ struct WhoopHiitSheet: View {
                     subLabel: subTxt,
                     innerColor: phase == .workOrPushUpper ? Theme.green : Theme.amber
                 )
-                Text("WHOOP wrist strap vibrates at start and every work/rest transition (zero phone vibration).")
+                Text(mode == .hold ? "WHOOP wrist strap vibrates when the countdown starts, when each hold begins and when it ends (zero phone vibration)."
+                                    : "WHOOP wrist strap vibrates at start and every work/rest transition (zero phone vibration).")
                     .font(.system(size: 11.5)).foregroundColor(Theme.muted).multilineTextAlignment(.center)
             }
         }
@@ -945,7 +960,7 @@ struct WhoopHiitSheet: View {
                     HStack {
                         Image(systemName: "infinity.circle.fill")
                             .foregroundColor(Theme.green)
-                        Text("Open rounds — push ≥\(highBpm) / recover ≤\(lowBpm) bpm continuously until you tap End HIIT.")
+                        Text("Open rounds — push ≥\(highBpm) / recover ≤\(lowBpm) bpm continuously until you tap End.")
                             .font(.system(size: 12))
                             .foregroundColor(Theme.muted)
                     }
@@ -956,6 +971,27 @@ struct WhoopHiitSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .accessibilityIdentifier("hiit-hr-open-banner")
                 }
+            } else if mode == .hold {
+                HStack(spacing: 10) {
+                    editableNumberCard(
+                        title: "Get ready",
+                        value: Binding(get: { prepSec }, set: { prepSec = min(300, max(5, $0)); persistLastUsedSettings() }),
+                        unit: "s",
+                        step: 5
+                    )
+                    editableNumberCard(
+                        title: "Hold",
+                        value: Binding(get: { workSec }, set: { workSec = min(3600, max(5, $0)); persistLastUsedSettings() }),
+                        unit: "s",
+                        step: 5
+                    )
+                }
+                editableNumberCard(
+                    title: "Sides / sets",
+                    value: Binding(get: { rounds }, set: { rounds = min(50, max(1, $0)); persistLastUsedSettings() }),
+                    unit: "sets",
+                    step: 1
+                )
             } else {
                 HStack(spacing: 10) {
                     editableNumberCard(
@@ -1001,6 +1037,7 @@ struct WhoopHiitSheet: View {
                 HiitPreset(id: "norwegian-4x4", name: "Norwegian 4×4", mode: .time, workSec: 240, restSec: 180, rounds: 4, highBpm: 168, lowBpm: 128, position: 1),
                 HiitPreset(id: "vo2-hr", name: "Peak 168 / Rec 128", mode: .hrThreshold, hrGoalMode: .fixedRounds, workSec: 60, restSec: 60, rounds: 4, highBpm: 168, lowBpm: 128, position: 2),
                 HiitPreset(id: "vo2-hr-20m", name: "20m HR 168/128", mode: .hrThreshold, hrGoalMode: .totalDuration, rounds: 4, totalDurationSec: 1200, highBpm: 168, lowBpm: 128, position: 3),
+                HiitPreset(id: "hold-4x30", name: "Hold 4 × 30s", mode: .hold, workSec: 30, rounds: 4, position: 4, prepSec: 20),
             ]
             for p in defaults { try? services.appDefaults.upsertHiitPreset(p) }
             loaded = defaults
@@ -1015,6 +1052,7 @@ struct WhoopHiitSheet: View {
                 workSec = existing.preset.workSec
                 restSec = existing.preset.restSec
                 rounds = existing.preset.rounds
+                prepSec = existing.preset.prepSec
                 totalDurationMin = max(1, existing.preset.totalDurationSec / 60)
                 highBpm = existing.preset.highBpm
                 lowBpm = existing.preset.lowBpm
@@ -1024,6 +1062,7 @@ struct WhoopHiitSheet: View {
                 workSec = saved.workSec
                 restSec = saved.restSec
                 rounds = saved.rounds
+                prepSec = saved.prepSec
                 totalDurationMin = max(1, saved.totalDurationSec / 60)
                 highBpm = saved.highBpm
                 lowBpm = saved.lowBpm
@@ -1042,7 +1081,8 @@ struct WhoopHiitSheet: View {
             rounds: rounds,
             totalDurationSec: totalDurationMin * 60,
             highBpm: highBpm,
-            lowBpm: lowBpm
+            lowBpm: lowBpm,
+            prepSec: prepSec
         )
         try? services.appDefaults.saveLastUsedHiitSettings(p)
     }
@@ -1055,6 +1095,8 @@ struct WhoopHiitSheet: View {
             case .totalDuration: name = "HR \(highBpm)/\(lowBpm) · \(totalDurationMin)m"
             case .openUnlimited: name = "HR \(highBpm)/\(lowBpm) ∞"
             }
+        } else if mode == .hold {
+            name = "Hold \(rounds) × \(workSec)s"
         } else {
             name = "\(workSec)s/\(restSec)s ×\(rounds)"
         }
@@ -1069,7 +1111,8 @@ struct WhoopHiitSheet: View {
             totalDurationSec: totalDurationMin * 60,
             highBpm: highBpm,
             lowBpm: lowBpm,
-            position: presets.count + 1
+            position: presets.count + 1,
+            prepSec: prepSec
         )
         try? services.appDefaults.upsertHiitPreset(p)
         presets = (try? services.appDefaults.hiitPresets()) ?? presets
@@ -1090,12 +1133,13 @@ struct WhoopHiitSheet: View {
             rounds: rounds,
             totalDurationSec: totalDurationMin * 60,
             highBpm: highBpm,
-            lowBpm: lowBpm
+            lowBpm: lowBpm,
+            prepSec: prepSec
         )
         engine = DualModeHiitEngine(preset: preset, profile: whoop.activeBandProfile, startSec: start)
         // Buzz WHOOP wrist strap once on start (never vibrates iPhone)
         _ = whoop.triggerStrapBuzz(pattern: 1, loops: 1)
-        hiitSummaryBadge = "HIIT R1/\(rounds)"
+        hiitSummaryBadge = mode == .hold ? "Hold: get ready" : "HIIT R1/\(rounds)"
     }
 }
 
@@ -1185,6 +1229,7 @@ struct HiitPresetEditorSheet: View {
     @State private var workSecText: String
     @State private var restSecText: String
     @State private var roundsText: String
+    @State private var prepSecText: String
     @State private var highBpmText: String
     @State private var lowBpmText: String
     @State private var confirmDelete = false
@@ -1199,6 +1244,7 @@ struct HiitPresetEditorSheet: View {
         _workSecText = State(initialValue: "\(preset.workSec)")
         _restSecText = State(initialValue: "\(preset.restSec)")
         _roundsText = State(initialValue: "\(preset.rounds)")
+        _prepSecText = State(initialValue: "\(preset.prepSec)")
         _highBpmText = State(initialValue: "\(preset.highBpm)")
         _lowBpmText = State(initialValue: "\(preset.lowBpm)")
     }
@@ -1209,8 +1255,9 @@ struct HiitPresetEditorSheet: View {
                 Section("Preset Name & Mode") {
                     TextField("Preset name", text: $name)
                     Picker("Mode", selection: $mode) {
-                        Text("Time Intervals").tag(HiitTriggerMode.time)
-                        Text("HR Threshold").tag(HiitTriggerMode.hrThreshold)
+                        Text("HIIT Time").tag(HiitTriggerMode.time)
+                        Text("HIIT HR").tag(HiitTriggerMode.hrThreshold)
+                        Text("Timed Hold").tag(HiitTriggerMode.hold)
                     }
                     .pickerStyle(.segmented)
                 }
@@ -1220,6 +1267,12 @@ struct HiitPresetEditorSheet: View {
                         HStack { Text("Work (sec)"); Spacer(); TextField("60", text: $workSecText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
                         HStack { Text("Rest (sec)"); Spacer(); TextField("60", text: $restSecText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
                         HStack { Text("Rounds"); Spacer(); TextField("4", text: $roundsText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                    }
+                } else if mode == .hold {
+                    Section("Timed Hold (seconds)") {
+                        HStack { Text("Get ready (sec)"); Spacer(); TextField("20", text: $prepSecText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                        HStack { Text("Hold (sec)"); Spacer(); TextField("30", text: $workSecText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
+                        HStack { Text("Sides / sets"); Spacer(); TextField("4", text: $roundsText).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
                     }
                 } else {
                     Section("Heart Rate Thresholds (BPM)") {
@@ -1235,7 +1288,7 @@ struct HiitPresetEditorSheet: View {
                     }
                 }
             }
-            .navigationTitle("Edit HIIT Preset")
+            .navigationTitle("Edit Activity Preset")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -1258,7 +1311,8 @@ struct HiitPresetEditorSheet: View {
                             totalDurationSec: preset.totalDurationSec,
                             highBpm: hi,
                             lowBpm: lo,
-                            position: preset.position
+                            position: preset.position,
+                            prepSec: max(5, Int(prepSecText) ?? preset.prepSec)
                         )
                         onSave(updated)
                         dismiss()
