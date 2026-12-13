@@ -320,14 +320,15 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
 
         // Throttler: immediate on first sample, suppressed <15s in same zone, immediate on zone transition, refreshed at +15s
         var throttler = LiveWorkoutLockScreenThrottler(refreshIntervalSec: 15)
-        let first = throttler.evaluate(tsSec: 1_000, zoneIndex: 2)
+        let both = ZoneChangeAlerts(vibrate: true, wakeScreen: true)
+        let first = throttler.evaluate(tsSec: 1_000, zoneIndex: 2, alerts: both)
         XCTAssertTrue(first.shouldPublish)
         XCTAssertFalse(first.playAlertSound)
 
-        let sixSecSameZone = throttler.evaluate(tsSec: 1_006, zoneIndex: 2)
+        let sixSecSameZone = throttler.evaluate(tsSec: 1_006, zoneIndex: 2, alerts: both)
         XCTAssertFalse(sixSecSameZone.shouldPublish)
 
-        let eightSecZoneShift = throttler.evaluate(tsSec: 1_008, zoneIndex: 4)
+        let eightSecZoneShift = throttler.evaluate(tsSec: 1_008, zoneIndex: 4, alerts: both)
         XCTAssertTrue(eightSecZoneShift.shouldPublish)
         XCTAssertTrue(eightSecZoneShift.playAlertSound)
 

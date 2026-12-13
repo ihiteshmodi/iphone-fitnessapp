@@ -89,6 +89,7 @@ let package = Package(
                 "whoop/protocol/whoop-protocol.feature",
                 "whoop/sleep-split/sleep-split.feature",
                 "whoop/step-zone-filter/step-zone-filter.feature",
+                "whoop/zone-alerts/zone-alerts.feature",
                 "whoop/state-machine/whoop-state-machine.feature",
                 "whoop/substrate/whoop-substrate.feature",
                 "whoop/diagnostics/whoop-diagnostics.feature",

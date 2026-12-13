@@ -54,6 +54,19 @@ public enum LiveWorkoutZoneThemeRole: String, Equatable, Sendable {
     case crimson
 }
 
+/// What a heart-rate zone change may do during a workout. Both are off unless the owner turns them on.
+public struct ZoneChangeAlerts: Equatable, Sendable {
+    public var vibrate: Bool
+    public var wakeScreen: Bool
+
+    public init(vibrate: Bool = false, wakeScreen: Bool = false) {
+        self.vibrate = vibrate
+        self.wakeScreen = wakeScreen
+    }
+
+    public static let silent = ZoneChangeAlerts()
+}
+
 public struct LiveWorkoutLockScreenDecision: Equatable, Sendable {
     public let shouldPublish: Bool
     public let playAlertSound: Bool
@@ -74,16 +87,19 @@ public struct LiveWorkoutLockScreenThrottler: Equatable, Sendable {
         lastZoneIndex = nil
     }
 
-    public mutating func evaluate(tsSec: Int64, zoneIndex: Int) -> LiveWorkoutLockScreenDecision {
+    /// A zone change is announced on the lock screen only when the owner switched that on (`alerts`); otherwise it is silent
+    /// and the in-app display simply follows. Periodic refreshes and the first sample are unaffected.
+    public mutating func evaluate(tsSec: Int64, zoneIndex: Int, alerts: ZoneChangeAlerts = .silent) -> LiveWorkoutLockScreenDecision {
         guard let prevSec = lastPublishedSec, let prevZone = lastZoneIndex else {
             lastPublishedSec = tsSec
             lastZoneIndex = zoneIndex
             return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: false)
         }
         if zoneIndex != prevZone {
-            lastPublishedSec = tsSec
             lastZoneIndex = zoneIndex
-            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: true)
+            guard alerts.vibrate || alerts.wakeScreen else { return LiveWorkoutLockScreenDecision(shouldPublish: false, playAlertSound: false) }
+            lastPublishedSec = tsSec
+            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: alerts.vibrate)
         }
         if (tsSec - prevSec) >= refreshIntervalSec {
             lastPublishedSec = tsSec

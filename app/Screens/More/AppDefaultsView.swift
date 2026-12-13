@@ -516,6 +516,15 @@ struct AppDefaultsView: View {
                 }
             }
 
+            Section("Workout alerts on HR zone change") {
+                Toggle("Vibrate on HR Zone Change", isOn: $snap.zoneChangeAlerts.vibrate)
+                    .accessibilityIdentifier("defaults-zone-vibrate")
+                Toggle("Wake Screen / Banner on HR Zone Change", isOn: $snap.zoneChangeAlerts.wakeScreen)
+                    .accessibilityIdentifier("defaults-zone-wake")
+                Text("Both off: crossing between zones (for example Z1 ↔ Z2) only changes the in-app display. HIIT and Hold timer buzzes always stay on.")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted)
+            }
+
             Section("Gen5 Step Filter, Divisor & Category Breakdown") {
                 Toggle("Strict walk/run gait filter (ignore class 0)", isOn: $snap.stepFilterGaitOnly)
                 Stepper("stepTicksPerStep: \(String(format: "%.2f", snap.stepTicksPerStep))",

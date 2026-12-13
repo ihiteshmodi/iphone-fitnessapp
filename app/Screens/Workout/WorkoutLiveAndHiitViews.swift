@@ -68,6 +68,7 @@ struct WorkoutWhoopLiveBar: View {
     @State private var recentHrSpark: [Double] = []
     @State private var zones = WhoopTrainingZones(source: "tanaka", boundsBpm: [100, 120, 140, 160, 175], maxHrBpm: 190)
     @State private var lockScreenThrottler = LiveWorkoutLockScreenThrottler(refreshIntervalSec: 15)
+    @State private var zoneAlerts = ZoneChangeAlerts.silent
     @State private var pendingProposals: [WhoopActivityProposal] = []
     @State private var showingHiit = false
     @State private var hiitEngine: DualModeHiitEngine?
@@ -109,7 +110,7 @@ struct WorkoutWhoopLiveBar: View {
                     if z >= 4 { liveZ45Sec += 1 }
                 }
                 let hero = currentHeroPresentation(active: active, bpm: bpm, nowSec: nowSec)
-                let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex)
+                let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
                 if decision.shouldPublish {
                     LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
                         hero: hero,
@@ -407,7 +408,7 @@ struct WorkoutWhoopLiveBar: View {
             tickHiitEngineIfActive(nowSec: tsSec, latestBpm: bpm)
             guard let active = activeSession else { return }
             let hero = currentHeroPresentation(active: active, bpm: bpm, nowSec: tsSec)
-            let decision = lockScreenThrottler.evaluate(tsSec: tsSec, zoneIndex: hero.zoneIndex)
+            let decision = lockScreenThrottler.evaluate(tsSec: tsSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
             if decision.shouldPublish {
                 LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
                     hero: hero,
@@ -462,6 +463,7 @@ struct WorkoutWhoopLiveBar: View {
     }
 
     private func reload() {
+        zoneAlerts = (try? services.appDefaults.load().zoneChangeAlerts) ?? .silent
         let allOnDay = (try? services.workoutSessions.sessions(on: today)) ?? []
         activeSession = allOnDay.first(where: { $0.endTs == nil })
         completedToday = allOnDay.filter { $0.endTs != nil }
@@ -496,6 +498,7 @@ struct WorkoutWhoopLiveBar: View {
         liveZ2Sec = 0
         liveZ45Sec = 0
         lockScreenThrottler.reset()
+        zoneAlerts = (try? services.appDefaults.load().zoneChangeAlerts) ?? .silent
         LiveWorkoutNotificationDispatcher.shared.requestAuthorizationIfNeeded()
         attachBackgroundLiveHrHook()
         if let res = try? services.workoutSessions.startSession(
@@ -505,7 +508,7 @@ struct WorkoutWhoopLiveBar: View {
             whoop.toggleLiveHeartRate(true)
             activeSession = res.session
             let hero = currentHeroPresentation(active: res.session, bpm: whoop.liveHrBpm, nowSec: nowSec)
-            let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex)
+            let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
             if decision.shouldPublish {
                 LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
                     hero: hero, playAlertSound: false

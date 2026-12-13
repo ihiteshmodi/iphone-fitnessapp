@@ -218,6 +218,8 @@ public struct AppDefaultsSnapshot: Equatable, Sendable {
     public var stepFilterGaitOnly: Bool
     /// The HR zones (0...5) whose steps count everywhere: Strain screen totals, the dashboard, coaching targets and stored daily totals.
     public var stepZones: Set<Int> = Set(0...5)
+    /// Whether crossing from one HR zone to another vibrates the phone and/or wakes the lock screen (both off by default).
+    public var zoneChangeAlerts: ZoneChangeAlerts = .silent
     public var defaultMealTimes: [String: String]
     public var fallbackMealTimeHm: String
     public var mealToSleepWarnHours: Double
@@ -344,6 +346,8 @@ public final class AppDefaultsStore {
         if let v = rows["app_default.temp_unit"].flatMap(TemperatureUnitPreference.init(rawValue:)) { snap.temperatureUnit = v }
         if let v = rows["app_default.coaching_mode_activated_on"], !v.isEmpty { snap.coachingModeActivatedOn = v }
         if let v = rows["app_default.step_filter_gait_only"] { snap.stepFilterGaitOnly = (v == "1") }
+        if let v = rows["app_default.zone_change_vibrate"] { snap.zoneChangeAlerts.vibrate = (v == "1") }
+        if let v = rows["app_default.zone_change_wake"] { snap.zoneChangeAlerts.wakeScreen = (v == "1") }
         if let v = rows["app_default.step_zones"] {
             let parsed = Set(v.split(separator: ",").compactMap { Int($0) }.filter { (0...5).contains($0) })
             if !parsed.isEmpty { snap.stepZones = parsed }
@@ -422,6 +426,8 @@ public final class AppDefaultsStore {
                 try put("app_default.coaching_mode_activated_on", act)
             }
             try put("app_default.step_filter_gait_only", snap.stepFilterGaitOnly ? "1" : "0")
+            try put("app_default.zone_change_vibrate", snap.zoneChangeAlerts.vibrate ? "1" : "0")
+            try put("app_default.zone_change_wake", snap.zoneChangeAlerts.wakeScreen ? "1" : "0")
             try put("app_default.step_zones", snap.stepZones.filter { (0...5).contains($0) }.sorted().map(String.init).joined(separator: ","))
             for (meal, hm) in snap.defaultMealTimes {
                 let valid = try Self.validHm(hm)
@@ -457,6 +463,11 @@ public final class AppDefaultsStore {
             try put("app_default.weekly_window_start_weekday", String(min(7, max(1, snap.weeklyWindow.startWeekday))))
             try put("app_default.weekly_window_rolling_days", String(min(28, max(3, snap.weeklyWindow.rollingDays))))
         }
+    }
+
+    public func setZoneChangeAlerts(_ alerts: ZoneChangeAlerts) throws {
+        try put("app_default.zone_change_vibrate", alerts.vibrate ? "1" : "0")
+        try put("app_default.zone_change_wake", alerts.wakeScreen ? "1" : "0")
     }
 
     public func setStepZones(_ zones: Set<Int>) throws {
