@@ -22,3 +22,9 @@ Feature: WHOOP Dashboard, Recovery/Sleep, Longevity & Coaching Presenter
     When WhoopDashboardPresenter builds the snapshot for 2026-11-26
     Then sleep.onsetSec equals 1795622820 (a valid 2026 Unix epoch, never negative)
 
+
+  Scenario: Tapping the Zone 2 or Zone 4–5 weekly card lists where the minutes came from
+    Given a walk outside workouts, a Cycling ride and a Rowing session logged without strap data this week
+    When I tap the Zone 2 card
+    Then I see each date, workout name (or "Outside workouts"), average and peak heart rate and minutes in the zone
+    And the minutes add up to exactly the number on the card

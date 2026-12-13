@@ -79,6 +79,7 @@ struct WorkoutWhoopLiveBar: View {
     @State private var hiitSummaryBadge: String?
     @State private var elapsedTick = 0
     @State private var mergeOffer: MergeOffer?
+    @State private var zoneBreakdown: WeeklyZoneFocus?
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -133,6 +134,12 @@ struct WorkoutWhoopLiveBar: View {
             Button("Keep Separate", role: .cancel) { editingSession = offer.second }
         } message: { offer in
             Text(offer.message)
+        }
+        .sheet(item: $zoneBreakdown) { focus in
+            WeeklyZoneBreakdownSheet(focus: focus, zones: zones, today: today)
+                .environmentObject(services)
+                .environmentObject(whoop)
+                .preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showingHiit) {
             WhoopHiitSheet(zones: zones, engine: $hiitEngine, hiitSummaryBadge: $hiitSummaryBadge)
@@ -364,6 +371,10 @@ struct WorkoutWhoopLiveBar: View {
                 .background(Theme.card)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
+                .onTapGesture { zoneBreakdown = .zone2 }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("workout-zone2-card")
 
                 HStack(spacing: 8) {
                     RingView(
@@ -385,6 +396,10 @@ struct WorkoutWhoopLiveBar: View {
                 .background(Theme.card)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
+                .onTapGesture { zoneBreakdown = .zone4And5 }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("workout-zone45-card")
             }
         }
         .accessibilityElement(children: .contain)

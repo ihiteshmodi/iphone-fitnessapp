@@ -31,6 +31,48 @@ final class WhoopDetailPresentersTests: XCTestCase {
         XCTAssertEqual(wk.zone4And5Minutes, 10)
     }
 
+    func testWeeklyZoneBreakdownListsEveryContributingSessionAndMatchesTheCardTotals() throws {
+        let store = try WhoopStore.inMemory()
+        let fitnessDb = try Database.inMemory()
+        let walkDay = ISODate("2026-11-24")!
+        let rowerDay = ISODate("2026-11-25")!
+        let rideDay = ISODate("2026-11-26")!
+        func seed(_ day: ISODate, offset: Int64, seconds: Int, bpm: Int) throws -> Int64 {
+            let start = try XCTUnwrap(WhoopSubstrateGates.calendarDayBounds(for: day)).dayStartSec + offset
+            for s in 0..<seconds {
+                let ts = start + Int64(s)
+                try store.db.execute("INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr) VALUES ('', ?, ?, ?, ?)",
+                                     [.int(ts * 1000), .int(ts), .int(ts), .int(Int64(bpm))])
+            }
+            return start
+        }
+        // 20 min Zone 2 walk outside any workout; a ride with 20 min Zone 2 then 10 min Zone 4.
+        _ = try seed(walkDay, offset: 30_000, seconds: 1_200, bpm: 124)
+        let rideStart = try seed(rideDay, offset: 36_000, seconds: 1_200, bpm: 124)
+        _ = try seed(rideDay, offset: 37_200, seconds: 600, bpm: 168)
+        let sessions = WorkoutSessionService(fitnessDb: fitnessDb)
+        try sessions.startSession(id: "ride", performedOn: rideDay, kind: .easyCardio, sport: "Cycling", startTs: rideStart)
+        try sessions.finishSession(id: "ride", endTs: rideStart + 1_800)
+        // A rower session with no strap data at all: only its stored zone time counts.
+        try sessions.startSession(id: "rower", performedOn: rowerDay, kind: .easyCardio, sport: "Rowing", startTs: 1_000)
+        try sessions.finishSession(id: "rower", endTs: 2_800)
+        try fitnessDb.execute("UPDATE workout_sessions SET zone2_sec = 1500, avg_hr = 121, max_hr = 133 WHERE id = 'rower'")
+        let zones = WhoopTrainingZones(source: "manual", boundsBpm: [100, 115, 140, 160, 178], maxHrBpm: 190)
+
+        let breakdown = try WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: store.db, fitnessDb: fitnessDb, endingOn: rideDay, zones: zones)
+        let totals = try WhoopDetailPresenters.trueWeeklyZoneMinutes(whoopDb: store.db, fitnessDb: fitnessDb, endingOn: rideDay, zones: zones)
+
+        XCTAssertEqual(breakdown.zone2.map(\.name), ["Outside workouts", "Rowing", "Cycling"])
+        XCTAssertEqual(breakdown.zone2.map(\.date), [walkDay, rowerDay, rideDay])
+        XCTAssertEqual(breakdown.zone2.map(\.minutes), [20, 25, 20])
+        XCTAssertEqual(breakdown.zone2.map(\.avgHr), [124, 121, 124])
+        XCTAssertEqual(breakdown.zone2.map(\.peakHr), [124, 133, 124])
+        XCTAssertEqual(breakdown.zone4And5.map(\.name), ["Cycling"])
+        XCTAssertEqual(breakdown.zone4And5.map(\.minutes), [10])
+        XCTAssertEqual(breakdown.zone2.reduce(0) { $0 + $1.minutes }, totals.zone2Minutes)
+        XCTAssertEqual(breakdown.zone4And5.reduce(0) { $0 + $1.minutes }, totals.zone4And5Minutes)
+    }
+
     func testSleepDetailBuildsHypnogramConfidenceRangesAgainstUsualAndFourOvernightSignals() throws {
         let store = try WhoopStore.inMemory()
         let day = ISODate("2026-11-26")!

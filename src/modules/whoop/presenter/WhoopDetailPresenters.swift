@@ -292,6 +292,16 @@ public struct WhoopStepsDetailModel: Equatable, Sendable {
     }
 }
 
+/// One line of the Zone 2 / Zone 4–5 breakdown: a workout (or the time outside workouts on one day) and its minutes in the zone.
+public struct WeeklyZoneContribution: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let date: ISODate
+    public let name: String
+    public let avgHr: Int?
+    public let peakHr: Int?
+    public let minutes: Int
+}
+
 public enum WhoopDetailPresenters {
     // MARK: - True Weekly Heart-Rate Zone Minutes (`decoded_onehz` + non-overlapping `workout_sessions`)
 
@@ -303,13 +313,27 @@ public enum WhoopDetailPresenters {
         window: WeeklyWindowConfig = WeeklyWindowConfig(),
         calendar: Calendar = .current
     ) throws -> (zone2Minutes: Int, zone4And5Minutes: Int, windowLabel: String) {
+        let breakdown = try weeklyZoneBreakdown(whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: day, zones: zones, window: window, calendar: calendar)
+        return (breakdown.zone2.reduce(0) { $0 + $1.minutes }, breakdown.zone4And5.reduce(0) { $0 + $1.minutes }, breakdown.windowLabel)
+    }
+
+    /// Where the weekly Zone 2 and Zone 4–5 minutes came from: one row per workout (or per day of time outside workouts).
+    /// The rows add up to exactly the numbers on the weekly cards.
+    public static func weeklyZoneBreakdown(
+        whoopDb: Database?,
+        fitnessDb: Database?,
+        endingOn day: ISODate,
+        zones: WhoopTrainingZones,
+        window: WeeklyWindowConfig = WeeklyWindowConfig(),
+        calendar: Calendar = .current
+    ) throws -> (zone2: [WeeklyZoneContribution], zone4And5: [WeeklyZoneContribution], windowLabel: String) {
         let span = window.resolve(asOf: day)
         let startDay = span.startDay
         let endQueryDay = span.effectiveEndDay
-        let windowLabel = span.windowLabel
 
-        var z2MinutesSet: Set<Int64> = []
-        var z45MinutesSet: Set<Int64> = []
+        struct Minute { let key: Int64; let avg: Double; let peak: Int }
+        var z2Minutes: [Minute] = []
+        var z45Minutes: [Minute] = []
 
         if let whoopDb,
            let startBounds = WhoopSubstrateGates.calendarDayBounds(for: startDay, calendar: calendar),
@@ -331,47 +355,71 @@ public enum WhoopDetailPresenters {
 
             let z2MinBpm = Double(zones.boundsBpm.count > 1 ? zones.boundsBpm[1] : 100)
             let hrRows = try whoopDb.query("""
-                SELECT (rec_ts / 60) AS min_key, AVG(hr) AS avg_hr
+                SELECT (rec_ts / 60) AS min_key, AVG(hr) AS avg_hr, MAX(hr) AS max_hr
                 FROM decoded_onehz
                 WHERE rec_ts >= ? AND rec_ts < ? AND hr >= 25 AND hr <= 230
                 GROUP BY (rec_ts / 60)
                 HAVING COUNT(*) >= 15 AND AVG(hr) >= ?
+                ORDER BY min_key
                 """, [.int(startBounds.dayStartSec), .int(endBounds.dayEndSec), .double(z2MinBpm - 0.5)])
 
             for r in hrRows {
                 guard let avgHr = r.optionalDouble("avg_hr") else { continue }
                 let minKey = Int64(r.int("min_key"))
                 let secMid = minKey * 60 + 30
-                let isAsleep = sleepSpans.contains { secMid >= $0.0 && secMid < $0.1 }
-                guard !isAsleep else { continue }
-
-                let bpm = Int(avgHr.rounded())
-                let z = WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones)
-                if z == 2 { z2MinutesSet.insert(minKey) }
-                else if z >= 4 { z45MinutesSet.insert(minKey) }
+                guard !sleepSpans.contains(where: { secMid >= $0.0 && secMid < $0.1 }) else { continue }
+                let minute = Minute(key: minKey, avg: avgHr, peak: r.optionalInt("max_hr") ?? Int(avgHr.rounded()))
+                let z = WorkoutSessionService.zoneIndex(forBpm: Int(avgHr.rounded()), zones: zones)
+                if z == 2 { z2Minutes.append(minute) }
+                else if z >= 4 { z45Minutes.append(minute) }
             }
         }
 
-        var extraSessionZ2 = 0
-        var extraSessionZ45 = 0
-        if let fitnessDb {
-            let sessions = try WorkoutSessionService(fitnessDb: fitnessDb).sessions().filter {
-                $0.performedOn >= startDay && $0.performedOn <= endQueryDay && $0.endTs != nil && $0.kind != .lifting
+        let sessions = try fitnessDb.map { db in
+            try WorkoutSessionService(fitnessDb: db).sessions().filter {
+                $0.performedOn >= startDay && $0.performedOn <= endQueryDay && $0.endTs != nil
             }
-            for s in sessions {
-                let sMinStart = s.startTs / 60
-                let sMinEnd = (s.endTs ?? s.startTs) / 60
-                let alreadyCovered = (sMinStart...max(sMinStart, sMinEnd)).contains {
-                    z2MinutesSet.contains($0) || z45MinutesSet.contains($0)
-                }
-                if !alreadyCovered {
-                    extraSessionZ2 += s.zoneSeconds[2] / 60
-                    extraSessionZ45 += (s.zoneSeconds[4] + s.zoneSeconds[5]) / 60
-                }
+        } ?? []
+
+        struct Accumulator { var date: ISODate; var name: String; var minutes = 0; var avgSum = 0.0; var peak: Int? }
+        func rows(for minutes: [Minute]) -> [String: Accumulator] {
+            var out: [String: Accumulator] = [:]
+            for minute in minutes {
+                let owner = sessions.first { minute.key >= $0.startTs / 60 && minute.key <= ($0.endTs ?? $0.startTs) / 60 }
+                let date = owner?.performedOn ?? ISODate(date: Date(timeIntervalSince1970: TimeInterval(minute.key * 60)), timeZone: calendar.timeZone)
+                let key = owner.map { "s-\($0.id)" } ?? "o-\(date.string)"
+                var acc = out[key] ?? Accumulator(date: date, name: owner.map { $0.sport.isEmpty ? $0.kind.rawValue.capitalized : $0.sport } ?? "Outside workouts")
+                acc.minutes += 1
+                acc.avgSum += minute.avg
+                acc.peak = max(acc.peak ?? 0, minute.peak)
+                out[key] = acc
             }
+            return out
+        }
+        var z2Rows = rows(for: z2Minutes)
+        var z45Rows = rows(for: z45Minutes)
+
+        // A logged cardio session the strap has no minutes for still counts, from the zone time stored on the session.
+        let covered = Set((z2Minutes + z45Minutes).map(\.key))
+        for s in sessions where s.kind != .lifting {
+            let first = s.startTs / 60
+            let last = max(first, (s.endTs ?? s.startTs) / 60)
+            guard !(first...last).contains(where: covered.contains) else { continue }
+            let name = s.sport.isEmpty ? s.kind.rawValue.capitalized : s.sport
+            let z2 = s.zoneSeconds[2] / 60
+            let z45 = (s.zoneSeconds[4] + s.zoneSeconds[5]) / 60
+            if z2 > 0 { z2Rows["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, minutes: z2, avgSum: Double(s.avgHr ?? 0) * Double(z2), peak: s.maxHr) }
+            if z45 > 0 { z45Rows["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, minutes: z45, avgSum: Double(s.avgHr ?? 0) * Double(z45), peak: s.maxHr) }
         }
 
-        return (z2MinutesSet.count + extraSessionZ2, z45MinutesSet.count + extraSessionZ45, windowLabel)
+        func contributions(_ rows: [String: Accumulator]) -> [WeeklyZoneContribution] {
+            rows.map { key, acc in
+                let avg = acc.avgSum > 0 ? Int((acc.avgSum / Double(acc.minutes)).rounded()) : nil
+                return WeeklyZoneContribution(id: key, date: acc.date, name: acc.name, avgHr: avg, peakHr: acc.peak, minutes: acc.minutes)
+            }
+            .sorted { ($0.date.string, $0.id) < ($1.date.string, $1.id) }
+        }
+        return (contributions(z2Rows), contributions(z45Rows), span.windowLabel)
     }
 
     // MARK: - 1. Recovery 31-Day Rated Bars
