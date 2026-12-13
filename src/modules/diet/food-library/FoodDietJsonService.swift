@@ -50,75 +50,78 @@ public final class FoodDietJsonService {
         return pyRound((netCarbs * gi) / 100.0, 2)
     }
 
+    /// One food as the JSON object used by every export: macros, all nutrient groups, glycemic load, cost and recipe ingredients.
+    private func foodObject(_ food: Food, book: FoodBook) -> [String: Any] {
+        let d = food.draft
+        let baseNutrition = (try? book.nutrition(of: food.id, quantity: d.baseQuantity)) ?? food.perBase
+        let gl = Self.glycemicLoadPerBase(food: food, book: book)
+        let costObj = try? book.cost(of: food.id, quantity: d.baseQuantity)
+
+        func groupDict(_ group: NutrientGroup) -> [String: Any] {
+            var out: [String: Any] = [:]
+            for n in Nutrient.allCases where n.group == group {
+                out[n.rawValue] = d.nutrients[n] ?? NSNull()
+            }
+            return out
+        }
+
+        var flatNutrients: [String: Double] = [:]
+        for (n, v) in d.nutrients {
+            flatNutrients[n.rawValue] = v
+        }
+
+        var row: [String: Any] = [
+            "name": d.name,
+            "kind": d.kind.rawValue,
+            "unit": d.unit,
+            "base_qty": d.baseQuantity,
+            "calories_per_base_qty": pyRound(baseNutrition.calories, 2),
+            "label_calories": d.labelCalories ?? NSNull(),
+            "protein": d.protein,
+            "carbs": d.carbs,
+            "fat": d.fat,
+            "fiber": d.fiber,
+            "sat_fat": d.satFat,
+            "sodium": d.sodium,
+            "glycemic_index": d.glycemicIndex ?? NSNull(),
+            "glycemic_load_per_base_qty": gl ?? NSNull(),
+            "price": d.price ?? NSNull(),
+            "pack_size": d.packSize ?? NSNull(),
+            "cost_per_base_qty": (costObj?.isComplete == true) ? pyRound(costObj!.amount, 2) : NSNull(),
+            "pieces_per_pack": d.piecesPerPack ?? NSNull(),
+            "piece_weight": d.pieceWeight ?? NSNull(),
+            "recipe_makes": d.recipeMakes ?? NSNull(),
+            "estimate_grams": d.estimateGrams ?? NSNull(),
+            "omega3_form": d.omega3Form?.rawValue ?? NSNull(),
+            "notes": d.notes ?? NSNull(),
+            "amino_acids": groupDict(.aminoAcids),
+            "fatty_acids_and_other": groupDict(.fatTypes).merging(groupDict(.omega)) { a, _ in a }.merging(groupDict(.alcoholCaffeine)) { a, _ in a },
+            "vitamins": groupDict(.vitamins),
+            "minerals": groupDict(.minerals),
+            "compounds": groupDict(.compounds),
+            "nutrients": flatNutrients,
+        ]
+
+        if food.isRecipe {
+            let lines = book.lines[food.id] ?? []
+            row["recipe_ingredients"] = lines.compactMap { line -> [String: Any]? in
+                guard let ing = book.food(line.foodID) else { return nil }
+                return [
+                    "food_name": ing.name,
+                    "quantity": line.quantity,
+                    "unit": ing.unit,
+                ]
+            }
+        }
+        return row
+    }
+
     public func exportJSON(on day: ISODate) throws -> Data {
         let lib = FoodLibrary(db)
         let book = try lib.book()
         let allFoods = try lib.foods()
 
-        let foodsJson: [[String: Any]] = allFoods.map { food in
-            let d = food.draft
-            let baseNutrition = (try? book.nutrition(of: food.id, quantity: d.baseQuantity)) ?? food.perBase
-            let gl = Self.glycemicLoadPerBase(food: food, book: book)
-            let costObj = try? book.cost(of: food.id, quantity: d.baseQuantity)
-
-            func groupDict(_ group: NutrientGroup) -> [String: Any] {
-                var out: [String: Any] = [:]
-                for n in Nutrient.allCases where n.group == group {
-                    out[n.rawValue] = d.nutrients[n] ?? NSNull()
-                }
-                return out
-            }
-
-            var flatNutrients: [String: Double] = [:]
-            for (n, v) in d.nutrients {
-                flatNutrients[n.rawValue] = v
-            }
-
-            var row: [String: Any] = [
-                "name": d.name,
-                "kind": d.kind.rawValue,
-                "unit": d.unit,
-                "base_qty": d.baseQuantity,
-                "calories_per_base_qty": pyRound(baseNutrition.calories, 2),
-                "label_calories": d.labelCalories ?? NSNull(),
-                "protein": d.protein,
-                "carbs": d.carbs,
-                "fat": d.fat,
-                "fiber": d.fiber,
-                "sat_fat": d.satFat,
-                "sodium": d.sodium,
-                "glycemic_index": d.glycemicIndex ?? NSNull(),
-                "glycemic_load_per_base_qty": gl ?? NSNull(),
-                "price": d.price ?? NSNull(),
-                "pack_size": d.packSize ?? NSNull(),
-                "cost_per_base_qty": (costObj?.isComplete == true) ? pyRound(costObj!.amount, 2) : NSNull(),
-                "pieces_per_pack": d.piecesPerPack ?? NSNull(),
-                "piece_weight": d.pieceWeight ?? NSNull(),
-                "recipe_makes": d.recipeMakes ?? NSNull(),
-                "estimate_grams": d.estimateGrams ?? NSNull(),
-                "omega3_form": d.omega3Form?.rawValue ?? NSNull(),
-                "notes": d.notes ?? NSNull(),
-                "amino_acids": groupDict(.aminoAcids),
-                "fatty_acids_and_other": groupDict(.fatTypes).merging(groupDict(.omega)) { a, _ in a }.merging(groupDict(.alcoholCaffeine)) { a, _ in a },
-                "vitamins": groupDict(.vitamins),
-                "minerals": groupDict(.minerals),
-                "compounds": groupDict(.compounds),
-                "nutrients": flatNutrients,
-            ]
-
-            if food.isRecipe {
-                let lines = book.lines[food.id] ?? []
-                row["recipe_ingredients"] = lines.compactMap { line -> [String: Any]? in
-                    guard let ing = book.food(line.foodID) else { return nil }
-                    return [
-                        "food_name": ing.name,
-                        "quantity": line.quantity,
-                        "unit": ing.unit,
-                    ]
-                }
-            }
-            return row
-        }
+        let foodsJson: [[String: Any]] = allFoods.map { foodObject($0, book: book) }
 
         // Active diet plan as of `day`
         var activePlanObj: Any = NSNull()
