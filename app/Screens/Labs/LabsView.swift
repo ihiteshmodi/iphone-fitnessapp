@@ -748,7 +748,7 @@ struct LabStatusPill: View {
         switch status {
         case .optimal: Pill(text: "Optimal", tone: .green)
         case .disputed: Pill(text: "Disputed zone", tone: .amber)
-        case .low, .high: Pill(text: tierText(fallback: status == .low ? "Low" : "High"), tone: markerStatus?.isClinical == true ? .red : .amber)
+        case .low, .high: Pill(text: tierText(fallback: status == .low ? "Below optimal" : "Above optimal"), tone: markerStatus?.isClinical == true ? .red : .amber)
         case .noOptimalBand:
             if let markerStatus, markerStatus.isClinical { Pill(text: markerStatus.title, tone: .red) }
             else { Pill(text: "No optimal band", tone: .grey) }

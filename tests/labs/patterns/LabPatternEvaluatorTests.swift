@@ -37,7 +37,8 @@ final class LabPatternEvaluatorTests: XCTestCase {
         {"id": "apob", "name": "ApoB", "units": [{"unit": "mg/dL", "default": true}],
          "bands": [{"label": "Optimal", "kind": "optimal", "low": 60, "high": 80, "unit": "mg/dL"}]},
         {"id": "creatinine", "name": "Creatinine", "units": [{"unit": "mg/dL", "default": true}],
-         "bands": [{"label": "Optimal", "kind": "optimal", "low": 0.8, "high": 1.1, "unit": "mg/dL"}]},
+         "bands": [{"label": "Lab", "kind": "lab", "low": 0.7, "high": 1.2, "unit": "mg/dL"},
+                   {"label": "Optimal", "kind": "optimal", "low": 0.8, "high": 1.1, "unit": "mg/dL"}]},
         {"id": "cystatin-c", "name": "Cystatin C", "units": [{"unit": "mg/L", "default": true}],
          "bands": [{"label": "Optimal", "kind": "optimal", "low": 0.6, "high": 0.85, "unit": "mg/L"}]},
         {"id": "total-testosterone", "name": "Total T", "units": [{"unit": "ng/dL", "default": true}],
@@ -48,11 +49,14 @@ final class LabPatternEvaluatorTests: XCTestCase {
         {"id": "shbg", "name": "SHBG", "units": [{"unit": "nmol/L", "default": true}],
          "bands": [{"label": "Optimal", "kind": "optimal", "low": 25, "high": 50, "unit": "nmol/L"}]},
         {"id": "ast", "name": "AST", "units": [{"unit": "U/L", "default": true}],
-         "bands": [{"label": "Optimal", "kind": "optimal", "low": null, "high": 25, "unit": "U/L"}]},
+         "bands": [{"label": "Lab", "kind": "lab", "low": null, "high": 40, "unit": "U/L"},
+                   {"label": "Optimal", "kind": "optimal", "low": null, "high": 25, "unit": "U/L"}]},
         {"id": "alt", "name": "ALT", "units": [{"unit": "U/L", "default": true}],
-         "bands": [{"label": "Optimal", "kind": "optimal", "low": null, "high": 25, "unit": "U/L"}]},
+         "bands": [{"label": "Lab", "kind": "lab", "low": null, "high": 40, "unit": "U/L"},
+                   {"label": "Optimal", "kind": "optimal", "low": null, "high": 25, "unit": "U/L"}]},
         {"id": "ck", "name": "CK", "units": [{"unit": "U/L", "default": true}],
-         "bands": [{"label": "Optimal", "kind": "optimal", "low": 50, "high": 150, "unit": "U/L"}]}
+         "bands": [{"label": "Lab", "kind": "lab", "low": 50, "high": 300, "unit": "U/L"},
+                   {"label": "Optimal", "kind": "optimal", "low": 50, "high": 150, "unit": "U/L"}]}
       ],
       "patterns": [
         {

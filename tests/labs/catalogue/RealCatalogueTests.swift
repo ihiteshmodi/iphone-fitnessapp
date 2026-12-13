@@ -138,7 +138,8 @@ final class RealCatalogueTests: XCTestCase {
         try draws.addResult(drawID: drawID, markerID: "b12", value: 640, unit: "pg/mL")
 
         let insights = try InsightService(db, daily: [], setup: [], labs: [LabInsightsRule(catalogue: catalogue)]).labs(on: date("2027-03-10"))
-        XCTAssertTrue(insights.contains { $0.ruleID == "lab-band-apob" && $0.title == "ApoB high" })
+        // The APOE shift tightens ApoB's optimal target only; 72 is still inside the vault's range, so it is not flagged.
+        XCTAssertFalse(insights.contains { $0.ruleID == "lab-band-apob" })
         XCTAssertTrue(insights.contains { $0.ruleID == "lab-doctor-hematocrit" && $0.severity == .fix })
         XCTAssertTrue(insights.contains { $0.ruleID == "lab-gene-contra-g6pd" && $0.severity == .fix })
         XCTAssertFalse(insights.contains { $0.ruleID.contains("vdr") })

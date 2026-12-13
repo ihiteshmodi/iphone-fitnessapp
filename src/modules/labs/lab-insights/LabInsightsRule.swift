@@ -130,9 +130,11 @@ private struct Evaluation {
                                  why: worstCond.source.map { "Vault \($0)" } ?? "Symptom-paired panic rule", day: result.date))
         }
 
-        switch reading.status {
+        // A low/high alert is what the vault calls low or high; a value that is only short of optimal stays on the dashboard, not here.
+        let flaggedSide: String? = reading.markerStatus.flatMap { $0.isClinical ? ($0.isLow ? "low" : "high") : nil }
+        switch flaggedSide != nil ? LabStatus.low : reading.status {
         case .low, .high:
-            let side = reading.status == .low ? "low" : "high"
+            guard let side = flaggedSide else { break }
             let validityBullets = draw.map {
                 LabValidityGate.evaluate(result: result, marker: marker, draw: $0, sameDrawResults: sameDrawResults,
                                          catalogue: catalogue, sex: sex)

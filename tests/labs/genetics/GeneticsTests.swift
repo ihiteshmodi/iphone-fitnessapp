@@ -318,7 +318,8 @@ final class GeneticsTests: XCTestCase {
         XCTAssertTrue(activeAlerts.contains { $0.ruleID == "lab-gene-shift-fut2" })
         XCTAssertTrue(activeAlerts.contains { $0.ruleID == "lab-gene-diet-lct-mcm6" })
         XCTAssertTrue(activeAlerts.contains { $0.ruleID == "lab-gene-diet-cyp1a2" })
-        XCTAssertTrue(activeAlerts.contains { $0.ruleID == "lab-band-apob" && $0.title == "ApoB high" })
+        // The gene only tightens ApoB's optimal target; 72 is still inside the vault's range, so no "ApoB high" alert.
+        XCTAssertFalse(activeAlerts.contains { $0.ruleID == "lab-band-apob" })
         // Hard contraindications + TRT / Hematocrit / SSRI + St John's Wort fire as .fix
         XCTAssertTrue(activeAlerts.contains { $0.ruleID == "lab-doctor-hematocrit" && $0.severity == .fix })
         XCTAssertTrue(activeAlerts.contains { $0.ruleID == "lab-gene-contra-f5-f2" && $0.detail.contains("TRT") })

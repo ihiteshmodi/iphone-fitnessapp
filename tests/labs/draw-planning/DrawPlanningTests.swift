@@ -5,7 +5,8 @@ final class DrawPlanningTests: XCTestCase {
     private let json = #"""
     {"markers": [
      {"id": "ferritin", "name": "Ferritin", "aliases": ["serum ferritin"], "units": [{"unit": "ng/mL", "default": true}],
-      "bands": [{"label": "Optimal", "kind": "optimal", "low": 60, "high": 140, "unit": "ng/mL"}],
+      "bands": [{"label": "Lab", "kind": "lab", "low": 30, "high": 400, "unit": "ng/mL"},
+                {"label": "Optimal", "kind": "optimal", "low": 60, "high": 140, "unit": "ng/mL"}],
       "retest": [{"text": "Out-of-band fixture", "minWeeks": 8, "maxWeeks": 12, "after": "abnormal"},
                  {"text": "Routine fixture", "minWeeks": 26, "maxWeeks": 52, "after": "routine"}]},
      {"id": "glucose", "name": "Glucose", "units": [{"unit": "mg/dL", "default": true}],
@@ -55,7 +56,7 @@ final class DrawPlanningTests: XCTestCase {
     }
 
     func testAnOffResultAddsItsConditionalPanel() throws {
-        try result("ferritin", 40, "ng/mL", on: "2026-09-01")
+        try result("ferritin", 20, "ng/mL", on: "2026-09-01")
         try result("glucose", 80, "mg/dL", on: "2026-09-01")
 
         let order = try planner().order()
@@ -65,7 +66,7 @@ final class DrawPlanningTests: XCTestCase {
     }
 
     func testPanelNamesExpandAliasesResolveAndUnknownTestsAreStillNamed() throws {
-        try result("ferritin", 40, "ng/mL", on: "2026-09-01")
+        try result("ferritin", 20, "ng/mL", on: "2026-09-01")
 
         let rare = try XCTUnwrap(try planner().order().first { $0.panel.id == "rare" })
 
@@ -81,7 +82,7 @@ final class DrawPlanningTests: XCTestCase {
     }
 
     func testRetestTiming() throws {
-        try result("ferritin", 40, "ng/mL", on: "2026-09-01")
+        try result("ferritin", 20, "ng/mL", on: "2026-09-01")
         try result("glucose", 80, "mg/dL", on: "2026-09-01")
 
         let due = try planner().retests()
@@ -101,7 +102,8 @@ final class DrawPlanningTests: XCTestCase {
         {
           "markers": [
             {"id": "free-t3", "name": "Free T3", "units": [{"unit": "pg/mL", "default": true}],
-             "bands": [{"label": "Optimal", "kind": "optimal", "low": 3.2, "high": 4.2, "unit": "pg/mL"}],
+             "bands": [{"label": "Lab", "kind": "lab", "low": 2.3, "high": 4.2, "unit": "pg/mL"},
+                       {"label": "Optimal", "kind": "optimal", "low": 3.2, "high": 4.2, "unit": "pg/mL"}],
              "coTests": ["reverse-t3", "ferritin"]},
             {"id": "reverse-t3", "name": "Reverse T3", "units": [{"unit": "ng/dL", "default": true}]},
             {"id": "ferritin", "name": "Ferritin", "units": [{"unit": "ng/mL", "default": true}],
@@ -132,7 +134,7 @@ final class DrawPlanningTests: XCTestCase {
         let localDB = try Database.inMemory()
         let svc = LabDrawService(localDB, catalogue: cat)
         let drawID = try svc.addDraw(LabDrawDraft(date: date("2026-10-01")))
-        try svc.addResult(drawID: drawID, markerID: "free-t3", value: 2.4, unit: "pg/mL")
+        try svc.addResult(drawID: drawID, markerID: "free-t3", value: 2.0, unit: "pg/mL")
         try svc.addResult(drawID: drawID, markerID: "ferritin", value: 110, unit: "ng/mL")
 
         let malePlan = DrawPlanner(catalogue: cat, draws: svc, sex: .male)

@@ -59,12 +59,14 @@ final class LabsReviewTests: XCTestCase {
           {"id": "ldl-c", "name": "LDL-C", "units": [{"unit": "mg/dL", "default": true}],
            "bands": [{"label": "Optimal", "kind": "optimal", "low": null, "high": 100, "unit": "mg/dL"}]},
           {"id": "apob", "name": "ApoB", "units": [{"unit": "mg/dL", "default": true}],
-           "bands": [{"label": "Optimal", "kind": "optimal", "low": 60, "high": 80, "unit": "mg/dL"}],
+           "bands": [{"label": "Lab", "kind": "lab", "low": null, "high": 100, "unit": "mg/dL"},
+                     {"label": "Optimal", "kind": "optimal", "low": 60, "high": 80, "unit": "mg/dL"}],
            "coTests": ["lpa"],
            "escalation": {"urgentSameDay": [], "routineSoon": [], "specialists": ["Preventive Cardiology"]}},
           {"id": "lpa", "name": "Lp(a)", "units": [{"unit": "nmol/L", "default": true}]},
           {"id": "total-testosterone", "name": "Total Testosterone", "units": [{"unit": "ng/dL", "default": true}],
-           "bands": [{"label": "Optimal", "kind": "optimal", "low": 600, "high": 900, "unit": "ng/dL"}]}
+           "bands": [{"label": "Lab", "kind": "lab", "low": 350, "high": 916, "unit": "ng/dL"},
+                     {"label": "Optimal", "kind": "optimal", "low": 600, "high": 900, "unit": "ng/dL"}]}
         ]}
         """#
         catalogue = try LabCatalogue(data: Data(richJSON.utf8))

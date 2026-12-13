@@ -5,7 +5,8 @@ final class LabInsightsTests: XCTestCase {
     private let json = #"""
     {"markers": [
      {"id": "ferritin", "name": "Ferritin", "units": [{"unit": "ng/mL", "default": true}],
-      "bands": [{"label": "Optimal", "kind": "optimal", "low": 60, "high": 140, "unit": "ng/mL"}],
+      "bands": [{"label": "Lab", "kind": "lab", "low": 30, "high": 400, "unit": "ng/mL"},
+                {"label": "Optimal", "kind": "optimal", "low": 60, "high": 140, "unit": "ng/mL"}],
       "doctor": [{"op": ">", "value": 1500, "unit": "ng/mL", "urgency": "sameDay", "text": "Fixture: get seen today", "source": "T9"}],
       "whatToDo": [{"text": "Low-side fixture action", "when": "low"}, {"text": "High-side fixture action", "when": "high"},
                    {"text": "Drug fixture action", "when": "low", "tag": "drug"}]},
@@ -48,14 +49,23 @@ final class LabInsightsTests: XCTestCase {
         XCTAssertTrue(item.detail.contains("Fixture: get seen today"), item.detail)
     }
 
-    func testOutOfTheOptimalBandShowsThatSidesActionsAndHidesDrugNotes() throws {
-        try results("2027-03-01", [("ferritin", 40, "ng/mL")])
+    func testOutOfTheLabRangeShowsThatSidesActionsAndHidesDrugNotes() throws {
+        try results("2027-03-01", [("ferritin", 20, "ng/mL")])
 
         let item = try XCTUnwrap(try service().labs(on: today).first { $0.title == "Ferritin low" })
         XCTAssertTrue(item.detail.contains("Low-side fixture action"))
         XCTAssertFalse(item.detail.contains("High-side fixture action"))
         XCTAssertFalse(item.detail.contains("Drug fixture action"))
         XCTAssertTrue(try service(showDrug: true).labs(on: today).first { $0.title == "Ferritin low" }!.detail.contains("Drug fixture action"))
+    }
+
+    func testAValueOnlyShortOfOptimalRaisesNoLowOrHighAlert() throws {
+        try results("2027-03-01", [("ferritin", 40, "ng/mL")])
+
+        XCTAssertFalse(try service().labs(on: today).contains { $0.title == "Ferritin low" || $0.title == "Ferritin high" })
+
+        try results("2027-03-02", [("ferritin", 200, "ng/mL")])
+        XCTAssertFalse(try service().labs(on: today).contains { $0.title == "Ferritin high" })
     }
 
     func testAPatternFiresOnlyWhenItsConditionsHold() throws {
@@ -67,17 +77,17 @@ final class LabInsightsTests: XCTestCase {
     }
 
     func testDismissingHidesItUntilANewerResult() throws {
-        try results("2027-02-01", [("ferritin", 40, "ng/mL")])
+        try results("2027-02-01", [("ferritin", 20, "ng/mL")])
         let labs = service()
         try labs.dismiss(try XCTUnwrap(try labs.labs(on: today).first { $0.title == "Ferritin low" }))
         XCTAssertFalse(try labs.labs(on: today).contains { $0.title == "Ferritin low" })
 
-        try results("2027-03-01", [("ferritin", 45, "ng/mL")])
+        try results("2027-03-01", [("ferritin", 25, "ng/mL")])
         XCTAssertTrue(try labs.labs(on: today).contains { $0.title == "Ferritin low" })
     }
 
     func testWithoutOverridesTheRuleReadsLabsSettings() throws {
-        try results("2027-03-01", [("ferritin", 40, "ng/mL")])
+        try results("2027-03-01", [("ferritin", 20, "ng/mL")])
         let fromSettings = InsightService(db, daily: [], setup: [], labs: [LabInsightsRule(catalogue: catalogue)])
         XCTAssertFalse(try fromSettings.labs(on: today).first { $0.title == "Ferritin low" }!.detail.contains("Drug fixture action"))
 
@@ -103,7 +113,8 @@ final class LabInsightsTests: XCTestCase {
         {
           "markers": [
             {"id": "triglycerides", "name": "Triglycerides", "units": [{"unit": "mg/dL", "default": true}],
-             "bands": [{"label": "Optimal", "kind": "optimal", "low": null, "high": 100, "unit": "mg/dL"}],
+             "bands": [{"label": "Lab", "kind": "lab", "low": null, "high": 150, "unit": "mg/dL"},
+                       {"label": "Optimal", "kind": "optimal", "low": null, "high": 100, "unit": "mg/dL"}],
              "doctor": [{"op": ">=", "value": 500, "unit": "mg/dL", "urgency": "sameDay",
                          "text": "Acute pancreatitis risk.", "requires": "severe abdominal pain"}],
              "escalation": {"urgentSameDay": [], "routineSoon": [], "specialists": ["Endocrinology", "Cardiology"]},

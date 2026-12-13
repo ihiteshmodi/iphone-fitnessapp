@@ -16,11 +16,11 @@ public enum MarkerStatus: String, Codable, Equatable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .clinicallyLow: return "Low · below lab range"
+        case .clinicallyLow: return "Low"
         case .suboptimalLow: return "Suboptimal low"
         case .optimal: return "Optimal"
         case .suboptimalHigh: return "Suboptimal high"
-        case .clinicallyHigh: return "High · above lab range"
+        case .clinicallyHigh: return "High"
         }
     }
 }

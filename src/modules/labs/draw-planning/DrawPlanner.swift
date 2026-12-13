@@ -222,6 +222,6 @@ public struct DrawPlanner {
     private func isOff(_ markerID: String) throws -> Bool {
         guard let marker = catalogue.marker(markerID), let last = try draws.history(of: markerID).first else { return false }
         let reading = LabReader.read(value: last.value, unit: last.unit, marker: marker, sex: sex)
-        return [.low, .high, .disputed].contains(reading.status) || !reading.doctorLines.isEmpty
+        return reading.markerStatus?.isClinical == true || !reading.doctorLines.isEmpty
     }
 }

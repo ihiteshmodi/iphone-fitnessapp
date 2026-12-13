@@ -5,7 +5,7 @@ final class DashboardTests: XCTestCase {
     private let json = #"""
     {"markers": [
      {"id": "ferritin", "name": "Ferritin", "chapter": "Iron Panel", "units": [{"unit": "ng/mL", "default": true}],
-      "bands": [{"label": "Optimal", "kind": "optimal", "low": 60, "high": 140, "unit": "ng/mL"}]},
+      "bands": [{"label": "Lab", "kind": "lab", "low": 30, "high": 400, "unit": "ng/mL"}, {"label": "Optimal", "kind": "optimal", "low": 60, "high": 140, "unit": "ng/mL"}]},
      {"id": "glucose", "name": "Glucose", "chapter": "Metabolic", "units": [{"unit": "mg/dL", "default": true}],
       "bands": [{"label": "Optimal", "kind": "optimal", "low": 70, "high": 90, "unit": "mg/dL"}]},
      {"id": "apob", "name": "ApoB", "chapter": "Lipids", "units": [{"unit": "mg/dL", "default": true}]},
@@ -32,8 +32,8 @@ final class DashboardTests: XCTestCase {
     }
 
     func testOneTilePerChapterWithMyResults() throws {
-        try result("ferritin", 30, "ng/mL", "2026-05-03")
-        try result("ferritin", 40, "ng/mL", "2026-10-01")
+        try result("ferritin", 20, "ng/mL", "2026-05-03")
+        try result("ferritin", 25, "ng/mL", "2026-10-01")
         try result("glucose", 80, "mg/dL", "2026-10-01")
 
         let tiles = try dashboard().systems
@@ -41,7 +41,7 @@ final class DashboardTests: XCTestCase {
         let iron = try XCTUnwrap(tiles.first { $0.chapter == "Iron Panel" })
         XCTAssertEqual([iron.optimal, iron.outside, iron.tested], [0, 1, 1])
         XCTAssertEqual(iron.keyMarker?.id, "ferritin")
-        XCTAssertEqual(iron.trend.map(\.value), [30, 40])
+        XCTAssertEqual(iron.trend.map(\.value), [20, 25])
         XCTAssertEqual(tiles.first { $0.chapter == "Metabolic" }?.optimal, 1)
         XCTAssertNil(tiles.first { $0.chapter == "Sex Hormones" }, "no tile without results")
     }
@@ -106,10 +106,12 @@ final class DashboardTests: XCTestCase {
                        {"label": "Optimal", "kind": "optimal", "low": 600, "high": 900, "unit": "ng/dL"}]},
             {"id": "free-testosterone", "name": "Free Testosterone", "chapter": "Hormones",
              "units": [{"unit": "pg/mL", "default": true}],
-             "bands": [{"label": "Optimal", "kind": "optimal", "low": 12, "high": 25, "unit": "pg/mL"}]},
+             "bands": [{"label": "Lab", "kind": "lab", "low": 11, "high": 30, "unit": "pg/mL"},
+                       {"label": "Optimal", "kind": "optimal", "low": 12, "high": 25, "unit": "pg/mL"}]},
             {"id": "shbg", "name": "SHBG", "chapter": "Hormones",
              "units": [{"unit": "nmol/L", "default": true}],
-             "bands": [{"label": "Optimal", "kind": "optimal", "low": 20, "high": 45, "unit": "nmol/L"}]}
+             "bands": [{"label": "Lab", "kind": "lab", "low": 10, "high": 50, "unit": "nmol/L"},
+                       {"label": "Optimal", "kind": "optimal", "low": 20, "high": 45, "unit": "nmol/L"}]}
           ],
           "panels": [{"id": "core", "name": "Core", "markers": ["total-testosterone", "shbg"], "when": "first"}],
           "patterns": [

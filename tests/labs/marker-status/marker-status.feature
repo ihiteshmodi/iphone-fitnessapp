@@ -1,6 +1,6 @@
 Feature: Five-tier marker status
   As the owner
-  I want a value that is inside the lab's range but outside the vault's optimal range called "suboptimal", not "clinically low/high"
+  I want a value that is inside the lab's range but outside the vault's optimal range called "suboptimal", not "clinically low/high" (unless the vault itself names a low/high band there)
   So that I am not alarmed, and no pattern fires, on drift alone
 
   Background:
@@ -30,10 +30,14 @@ Feature: Five-tier marker status
     Given a marker with no lab range and bands critical_low, low, suboptimal_low, optimal, borderline_high, high
     Then each value lands on the status that band name says
 
-  Scenario: A band called high that sits inside the lab range is still suboptimal
+  Scenario: A band the vault calls high is clinical even inside the lab range (changed by the owner)
     Given Fasting insulin with lab range 2.6-24.9, optimal 2-5 and a "high" band 10-15
     When I read 12
-    Then the status is suboptimal high; at 26 it is clinically high
+    Then the status is clinically high; at 8 (no named band) it is suboptimal high
+
+  Scenario: Only suboptimal values never raise alerts, patterns, retests or follow-ups
+    Given a value that is below optimal but inside the lab range and in no band the vault calls low or high
+    Then it shows only on the dashboard's "areas for improvement" and triggers nothing
 
   Scenario: Age-banded marker whose bands have no numbers (DHEA-S)
     Given a stratum with lab range 30-640, no optimal numbers and bands whose min and max are both empty

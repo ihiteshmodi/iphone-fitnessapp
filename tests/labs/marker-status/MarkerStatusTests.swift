@@ -73,9 +73,24 @@ final class MarkerStatusTests: XCTestCase {
         }
     }
 
-    func testABandCalledHighInsideTheLabRangeIsStillOnlySuboptimal() {
-        XCTAssertEqual(status("insulin", 12, unit: "u"), .suboptimalHigh)
+    func testABandTheVaultCallsHighIsHighEvenInsideTheLabRange() {
+        XCTAssertEqual(status("insulin", 8, unit: "u"), .suboptimalHigh, "borderline_high is only suboptimal")
+        XCTAssertEqual(status("insulin", 12, unit: "u"), .clinicallyHigh, "the vault's band is named high")
         XCTAssertEqual(status("insulin", 26, unit: "u"), .clinicallyHigh)
+    }
+
+    func testALegacyBandKindLowOrHighIsClinicalToo() throws {
+        let cat = try LabCatalogue(data: Data(#"""
+        {"markers": [{"id": "m", "name": "M", "units": [{"unit": "u", "default": true}], "bands": [
+          {"label": "Lab", "kind": "lab", "low": 30, "high": 400, "unit": "u"},
+          {"label": "Optimal", "kind": "optimal", "low": 60, "high": 140, "unit": "u"},
+          {"label": "Watch", "kind": "watch", "low": 140, "high": 200, "unit": "u"},
+          {"label": "Elevated", "kind": "high", "low": 200, "high": 300, "unit": "u"}]}]}
+        """#.utf8))
+        let m = try XCTUnwrap(cat.marker("m"))
+
+        XCTAssertEqual(LabReader.read(value: 170, unit: "u", marker: m, sex: .male).markerStatus, .suboptimalHigh)
+        XCTAssertEqual(LabReader.read(value: 250, unit: "u", marker: m, sex: .male).markerStatus, .clinicallyHigh)
     }
 
     func testBandsWithoutNumbersNeverMakeAValueClinicallyLow() {
@@ -115,7 +130,13 @@ final class MarkerStatusTests: XCTestCase {
                 guard let unit = marker.defaultUnit, let stratum = read(1, unit).activeStratum,
                       let low = stratum.standardLow, let high = stratum.standardHigh, high > low else { continue }
                 let mid = (low + high) / 2
-                XCTAssertFalse(read(mid, unit).markerStatus?.isClinical ?? false, "\(marker.id) \(sex) \(stratum.population) at \(mid)")
+                // Mid-range is clinical only when the vault itself names a low/high band there.
+                let namedByVault = stratum.bands.contains { band in
+                    let n = band.tier.lowercased()
+                    return (n == "low" || n == "high" || n.hasPrefix("critical")) && (band.min.map { mid >= $0 } ?? true) && (band.max.map { mid <= $0 } ?? true)
+                        && !(band.min == nil && band.max == nil)
+                }
+                if !namedByVault { XCTAssertFalse(read(mid, unit).markerStatus?.isClinical ?? false, "\(marker.id) \(sex) \(stratum.population) at \(mid)") }
                 checked += 1
             }
         }

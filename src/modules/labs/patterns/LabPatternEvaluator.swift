@@ -161,8 +161,9 @@ public enum LabPatternEvaluator {
                 markerIDs: ["ldl-c", "apob"]))
         }
         if let cr = val("creatinine"), let cys = val("cystatin-c"), let crMarker = catalogue.marker("creatinine") {
-            let crStatus = LabReader.read(result: byID["creatinine"]!, marker: crMarker, preferences: preferences).status
-            if crStatus == .high && cys <= 0.85 {
+            let crReading = LabReader.read(result: byID["creatinine"]!, marker: crMarker, preferences: preferences)
+            let crStatus = crReading.status
+            if crReading.markerStatus == .clinicallyHigh && cys <= 0.85 {
                 alerts.append(LabDiscordanceAlert(
                     id: "discordance-cr-cystatin-muscle",
                     title: "Elevated creatinine with optimal Cystatin C",
@@ -243,19 +244,21 @@ public enum LabPatternEvaluator {
             }
         }
         let reading = LabReader.read(result: result, marker: marker, preferences: preferences, draw: drawsByID[result.drawID])
+        // "high" and "low" are what the vault calls high and low; being below or above optimal is not enough.
+        let status = reading.markerStatus
         switch condition.op {
         case "high", "positive":
-            return reading.status == .high
-        case "low", "suppressed":
-            return reading.status == .low
-        case "veryLow":
-            return reading.status == .low && (reading.tier == .criticalLow || reading.tier == .suboptimalLow)
-        case "normal", "optimal":
-            return reading.status == .optimal || reading.status == .disputed
+            return status == .clinicallyHigh
+        case "low", "suppressed", "veryLow":
+            return status == .clinicallyLow
+        case "normal":
+            return status.map { !$0.isClinical } ?? (reading.status == .optimal || reading.status == .disputed)
+        case "optimal":
+            return status == .optimal || (status == nil && (reading.status == .optimal || reading.status == .disputed))
         case "lowNormal", "lowOrLowNormal", "lowerThird":
-            return reading.status == .low || reading.tier == .watchLow
+            return status?.isLow == true || reading.tier == .watchLow
         case "abnormal":
-            return reading.status == .low || reading.status == .high
+            return status?.isClinical == true
         default:
             return false
         }

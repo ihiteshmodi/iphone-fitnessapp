@@ -52,10 +52,10 @@ public enum LabRangeClassification: String, Equatable {
         case .optimal: return "Optimal"
         case .withinLabBelowOptimal: return "In lab range · below optimal"
         case .withinLabAboveOptimal: return "In lab range · above optimal"
-        case .belowLabRange: return "Low · below lab range"
-        case .aboveLabRange: return "High · above lab range"
-        case .low: return "Low"
-        case .high: return "High"
+        case .belowLabRange: return "Low"
+        case .aboveLabRange: return "High"
+        case .low: return "Below optimal (lab range unknown)"
+        case .high: return "Above optimal (lab range unknown)"
         case .disputed: return "Disputed zone"
         case .withinLabNoOptimal: return "Within lab range"
         case .recorded: return "Recorded"
@@ -108,11 +108,11 @@ public struct LabTestedMarkerRow: Equatable, Identifiable {
     }
 
     public var isInLabSuboptimal: Bool {
-        [.withinLabBelowOptimal, .withinLabAboveOptimal, .disputed].contains(rangeClassification)
+        [.withinLabBelowOptimal, .withinLabAboveOptimal, .disputed, .low, .high].contains(rangeClassification)
     }
 
     public var isOutOfRange: Bool {
-        [.belowLabRange, .aboveLabRange, .low, .high].contains(rangeClassification)
+        [.belowLabRange, .aboveLabRange].contains(rangeClassification)
     }
 
     public var needsAttention: Bool {
@@ -310,6 +310,15 @@ public struct LabLatestSnapshot: Equatable {
             ?? labBands.compactMap { toDef($0.high, $0.unit) }.max()
             ?? result.labHigh.flatMap { marker.toDefault($0, unit: result.unit) ?? $0 }
 
+        if let placed = reading.markerStatus {
+            switch placed {
+            case .optimal: return .optimal
+            case .suboptimalLow: return .withinLabBelowOptimal
+            case .suboptimalHigh: return .withinLabAboveOptimal
+            case .clinicallyLow: return .belowLabRange
+            case .clinicallyHigh: return .aboveLabRange
+            }
+        }
         switch reading.status {
         case .optimal:
             return .optimal
@@ -372,11 +381,14 @@ public struct LabDashboard {
                 let latest = history[marker.id]![0]
                 let reading = LabReader.read(result: latest, marker: marker, preferences: preferences, genotypes: genotypes)
                 if !reading.doctorLines.isEmpty { counts.doctor += 1 }
-                switch reading.status {
-                case .optimal: counts.optimal += 1
-                case .disputed: counts.disputed += 1
-                case .low, .high: counts.outside += 1
-                default: break
+                if reading.markerStatus?.isClinical == true {
+                    counts.outside += 1
+                } else {
+                    switch reading.status {
+                    case .optimal: counts.optimal += 1
+                    case .disputed: counts.disputed += 1
+                    default: break
+                    }
                 }
             }
             let key = markers.first { (history[$0.id]?.count ?? 0) >= 2 } ?? markers.first

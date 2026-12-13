@@ -220,16 +220,22 @@ public enum LabReader {
     private static func markerStatus(of reading: LabReading, result: LabResult?, marker: LabMarker, sex: LabSex) -> MarkerStatus? {
         if reading.status == .notComparable { return nil }
         guard let value = reading.value else { return statusFromTier(reading.tier) }
-        let standard = clinicalBounds(reading: reading, result: result, marker: marker, sex: sex)
-        if let low = standard.low, value < low { return .clinicallyLow }
-        if let high = standard.high, value > high { return .clinicallyHigh }
-        // Inside the lab range a band called "high" or "low" is still only drift; critical bands and bands on a side with no lab limit are clinical.
+        // The vault decides what is low or high: a band it names low / critical_low / high / critical_high is clinical, even inside the lab range.
         if let band = reading.activeStratum.flatMap({ numericBand(at: value, in: $0) }) {
             let mapped = mapTierName(band.tier)
             let name = band.tier.lowercased()
-            if mapped == .criticalLow || (name == "low" && standard.low == nil) { return .clinicallyLow }
-            if mapped == .criticalHigh || ((name == "high" || mapped == .high) && standard.high == nil) { return .clinicallyHigh }
+            if name == "low" || mapped == .criticalLow { return .clinicallyLow }
+            if name == "high" || mapped == .criticalHigh || mapped == .high { return .clinicallyHigh }
         }
+        // Older bands only speak when the vault gave no per-population tiers; they mix in "typical" and conditional ranges.
+        if reading.activeStratum == nil {
+            let unconditional = reading.bands.filter { $0.condition == nil }
+            if unconditional.contains(where: { $0.kind == "low" }) { return .clinicallyLow }
+            if unconditional.contains(where: { $0.kind == "high" }) { return .clinicallyHigh }
+        }
+        let standard = clinicalBounds(reading: reading, result: result, marker: marker, sex: sex)
+        if let low = standard.low, value < low { return .clinicallyLow }
+        if let high = standard.high, value > high { return .clinicallyHigh }
         let knowsStandard = standard.low != nil || standard.high != nil
         switch reading.status {
         case .optimal: return .optimal
