@@ -14,6 +14,38 @@ public struct WorkoutSessionRecord: Identifiable, Equatable, Sendable {
     public var zoneSeconds: [Int] // [zone0, zone1, zone2, zone3, zone4, zone5]
     public var longEnduranceExempt: Bool
     public var notes: String?
+
+    /// A post-meal walk is saved so its time still counts, but it is not a workout and is left out of workout lists.
+    public var countsAsWorkout: Bool { sport != DetectedActivityKind.postMealWalk.sport }
+}
+
+/// What the owner says an auto-detected heart-rate rise was.
+public enum DetectedActivityKind: CaseIterable, Equatable, Sendable {
+    case postMealWalk, casualWalk, cardioRun, strength, cycling, sports, ignore
+
+    public var title: String {
+        switch self {
+        case .postMealWalk: return "Post-Meal Walk"
+        case .casualWalk: return "Casual Walk"
+        case .cardioRun: return "Cardio / Run"
+        case .strength: return "Strength"
+        case .cycling: return "Cycling"
+        case .sports: return "Sports"
+        case .ignore: return "Ignore"
+        }
+    }
+
+    /// The name saved on the session.
+    public var sport: String { title }
+
+    /// Nil for Ignore. Only Strength is lifting; the rest are cardio so coaching rules about intervals are not skewed.
+    public var sessionKind: WhoopCardioSessionKind? {
+        switch self {
+        case .ignore: return nil
+        case .strength: return .lifting
+        default: return .easyCardio
+        }
+    }
 }
 
 public struct ExerciseHeartRateSummary: Identifiable, Equatable, Sendable {
@@ -417,9 +449,9 @@ public final class WorkoutSessionService {
 
     /// The finished session on the same day that touches `session` with a gap under 10 minutes (the nearest one), if any.
     public static func mergeCandidate(for session: WorkoutSessionRecord, among all: [WorkoutSessionRecord]) -> WorkoutSessionRecord? {
-        guard session.endTs != nil else { return nil }
+        guard session.endTs != nil, session.countsAsWorkout else { return nil }
         return all
-            .filter { $0.id != session.id && $0.performedOn == session.performedOn && $0.endTs != nil }
+            .filter { $0.id != session.id && $0.performedOn == session.performedOn && $0.endTs != nil && $0.countsAsWorkout }
             .compactMap { other -> (WorkoutSessionRecord, Int64)? in
                 let gap = Self.gapSec(session, other)
                 return gap < splitMergeGapSec ? (other, gap) : nil
@@ -514,6 +546,18 @@ public final class WorkoutSessionService {
         let updated = try updateSession(id: sessionId, performedOn: day, kind: kind, sport: sport, startTs: sTs, endTs: eTs, notes: notes)
         try analyticsStore.updateProposalStatus(id: proposalId, status: "accepted", editedStartTs: sTs, editedEndTs: eTs, nowSec: nowSec)
         return updated
+    }
+
+    /// Saves a detected heart-rate rise as the chosen activity, or dismisses it for Ignore (returns nil).
+    @discardableResult
+    public func acceptDetectedActivity(proposalId: String, activity: DetectedActivityKind, analyticsStore: WhoopAnalyticsStore,
+                                       editedStartTs: Int64? = nil, editedEndTs: Int64? = nil, nowSec: Int64 = 0) throws -> WorkoutSessionRecord? {
+        guard let kind = activity.sessionKind else {
+            try analyticsStore.updateProposalStatus(id: proposalId, status: "discarded")
+            return nil
+        }
+        return try acceptWorkoutProposal(proposalId: proposalId, analyticsStore: analyticsStore, editedStartTs: editedStartTs,
+                                         editedEndTs: editedEndTs, kind: kind, sport: activity.sport, nowSec: nowSec)
     }
 
     /// Correlates stamped `LoggedSet.loggedAtTs` rows against 1 Hz HR (`[firstSetTs - 30s, lastSetTs + 60s]`) per exercise.
@@ -819,14 +863,15 @@ public final class DailyWorkoutHistoryService {
         let rows = try fitnessDb.query("""
             SELECT performed_on AS d FROM set_logs
             UNION
-            SELECT performed_on AS d FROM workout_sessions
+            SELECT performed_on AS d FROM workout_sessions WHERE sport <> ?
             ORDER BY d DESC
-            """)
+            """, [.text(DetectedActivityKind.postMealWalk.sport)])
         return rows.compactMap { ISODate($0.text("d")) }
     }
 
     public func sessions(on date: ISODate, whoopDb: Database?, zones: WhoopTrainingZones, calendar: Calendar = .current) throws -> [DailyWorkoutHistorySession] {
         let explicitSessions = try WorkoutSessionService(fitnessDb: fitnessDb).sessions(on: date)
+            .filter(\.countsAsWorkout)
             .sorted { $0.startTs < $1.startTs }
         let setRows = try fitnessDb.query("""
             SELECT s.id, s.exercise_id, e.name AS exercise_name, s.weight_kg, s.reps, s.logged_at_ts, s.session_id

@@ -324,7 +324,7 @@ struct WorkoutWhoopLiveBar: View {
         let durMin = max(1, Int((prop.endTs - prop.startTs) / 60))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                SectionLabel("Detected workout · reviewable")
+                SectionLabel("Activity Detected · what were you doing?")
                 Spacer()
                 Pill(text: "\(durMin) min", tone: .amber)
             }
@@ -332,10 +332,15 @@ struct WorkoutWhoopLiveBar: View {
                 Text("\(prop.dayId) · \(hm(prop.startTs))–\(hm(prop.endTs))")
                     .font(.system(size: 13.5, weight: .semibold)).foregroundColor(Theme.text)
                 Spacer()
-                Button("Accept") { acceptProposal(prop) }
-                    .buttonStyle(CompactButtonStyle())
-                Button("✕") { dismissProposal(prop) }
-                    .buttonStyle(CompactButtonStyle(ghost: true))
+                Menu {
+                    ForEach(DetectedActivityKind.allCases, id: \.self) { kind in
+                        Button(kind.title, role: kind == .ignore ? .destructive : nil) { chooseActivity(prop, kind) }
+                    }
+                } label: {
+                    Text("Choose ▾").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.onGreen)
+                        .padding(.horizontal, 12).padding(.vertical, 7).background(Theme.green).clipShape(Capsule())
+                }
+                .accessibilityIdentifier("workout-activity-picker-\(prop.id)")
             }
         }
         .card(padding: 12, highlighted: true)
@@ -503,7 +508,7 @@ struct WorkoutWhoopLiveBar: View {
         zoneAlerts = (try? services.appDefaults.load().zoneChangeAlerts) ?? .silent
         let allOnDay = (try? services.workoutSessions.sessions(on: today)) ?? []
         activeSession = allOnDay.first(where: { $0.endTs == nil })
-        completedToday = allOnDay.filter { $0.endTs != nil }
+        completedToday = allOnDay.filter { $0.endTs != nil && $0.countsAsWorkout }
         if let snap = whoop.cachedDashboardSnapshot(for: today, fitnessRevision: session.revision) {
             zones = snap.zones
             pendingProposals = snap.pendingWorkoutProposals
@@ -518,7 +523,7 @@ struct WorkoutWhoopLiveBar: View {
     private func reloadAsync() async {
         let allOnDay = (try? services.workoutSessions.sessions(on: today)) ?? []
         activeSession = allOnDay.first(where: { $0.endTs == nil })
-        completedToday = allOnDay.filter { $0.endTs != nil }
+        completedToday = allOnDay.filter { $0.endTs != nil && $0.countsAsWorkout }
         if let snap = await whoop.loadDashboardSnapshot(for: today, fitnessDb: services.db, fitnessRevision: session.revision) {
             zones = snap.zones
             pendingProposals = snap.pendingWorkoutProposals
@@ -583,21 +588,12 @@ struct WorkoutWhoopLiveBar: View {
         }
     }
 
-    private func acceptProposal(_ prop: WhoopActivityProposal) {
+    private func chooseActivity(_ prop: WhoopActivityProposal, _ activity: DetectedActivityKind) {
         guard let db = whoop.db else { return }
-        let store = WhoopAnalyticsStore(db)
-        if let created = try? services.workoutSessions.acceptWorkoutProposal(
-            proposalId: prop.id, analyticsStore: store, kind: .easyCardio, sport: "Detected Cardio"
-        ) {
-            reload()
-            editingSession = created
-        }
-    }
-
-    private func dismissProposal(_ prop: WhoopActivityProposal) {
-        guard let db = whoop.db else { return }
-        try? WhoopAnalyticsStore(db).updateProposalStatus(id: prop.id, status: "discarded")
+        let created = try? services.workoutSessions.acceptDetectedActivity(proposalId: prop.id, activity: activity, analyticsStore: WhoopAnalyticsStore(db))
         reload()
+        session.didChange()
+        if let created, created.countsAsWorkout { editingSession = created }
     }
 
     private func loadHrSamples(from startTs: Int64, to endTs: Int64) -> [(tsSec: Int64, bpm: Int)] {

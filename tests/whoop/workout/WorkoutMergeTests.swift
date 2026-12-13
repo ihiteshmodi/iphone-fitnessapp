@@ -45,6 +45,15 @@ final class WorkoutMergeTests: XCTestCase {
         XCTAssertNil(WorkoutSessionService.mergeCandidate(for: first, among: [first, otherDay]))
     }
 
+    func testAPostMealWalkIsNeverMergedIntoAWorkout() throws {
+        let workout = try session("a", from: ten, to: ten + 3_000)
+        try service.startSession(id: "w", performedOn: day, kind: .easyCardio, sport: DetectedActivityKind.postMealWalk.sport, startTs: ten + 3_060)
+        let walk = try service.finishSession(id: "w", endTs: ten + 3_900).session
+
+        XCTAssertNil(WorkoutSessionService.mergeCandidate(for: walk, among: [workout, walk]))
+        XCTAssertNil(WorkoutSessionService.mergeCandidate(for: workout, among: [workout, walk]))
+    }
+
     func testMergingKeepsTheFirstSessionSpansBothAndMovesTheExerciseLogs() throws {
         try session("a", from: ten, to: ten + 180)
         try session("b", from: ten + 240, to: ten + 3_600)
