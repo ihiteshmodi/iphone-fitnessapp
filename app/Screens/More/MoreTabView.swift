@@ -378,6 +378,17 @@ struct MoreTabView: View {
             .buttonStyle(.plain)
             .padding(.top, 4)
             .accessibilityIdentifier("diet-review-export")
+            NavigationLink {
+                AiAnalysisExportView()
+            } label: {
+                MoreRow(title: "Export for AI analysis (.json)", subtitle: "Diet plans, food eaten, supplements, weight and bloodwork for a date range, with a guide to every section") {
+                    Image(systemName: "sparkles").foregroundColor(Theme.gold)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .accessibilityIdentifier("more-export-ai-analysis")
             Button(action: exportFoodsJson) {
                 MoreRow(title: "Export Foods & Diet Plan (.json)", subtitle: "All foods with macros, micros, aminos, GL, cost, recipes & saved diets for AI audit") {
                     Image(systemName: "square.and.arrow.up").foregroundColor(Theme.green)

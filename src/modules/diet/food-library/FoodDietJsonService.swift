@@ -209,6 +209,15 @@ public final class FoodDietJsonService {
         return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
     }
 
+    /// The full-nutrition JSON object of each given food, by name.
+    public func foodObjects(ids: Set<Int>) throws -> [[String: Any]] {
+        let lib = FoodLibrary(db)
+        let book = try lib.book()
+        return try lib.foods().filter { ids.contains($0.id) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { foodObject($0, book: book) }
+    }
+
     /// One plan only: its items with exact quantities, and just the foods they use (recipe ingredients included) with all their nutrition.
     /// Uses the same keys as the full export, so the file imports back through `importJSON`.
     public func exportPlanJSON(_ source: PlanExportSource, exportedOn day: ISODate) throws -> Data {
