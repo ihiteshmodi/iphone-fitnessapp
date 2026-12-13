@@ -10,6 +10,20 @@ public struct FoodDietJsonImportResult: Equatable, Sendable {
 
 /// Full-fidelity JSON Export & Import for Foods (macros, 40+ micronutrients, 11 amino acids, fatty acids,
 /// functional compounds, GI & computed Glycemic Load, cost/pack metadata, and recipes), Active Diet Plan, and Saved Diets.
+public struct FoodImportPreview: Equatable, Sendable {
+    public let newNames: [String]
+    /// Names that already exist: the owner decides whether the file overrides them or the current data stays.
+    public let conflictNames: [String]
+    /// The file carries an active diet plan, which is only applied when the owner confirms a start date.
+    public let containsActivePlan: Bool
+}
+
+/// Which plan a per-plan export covers.
+public enum PlanExportSource: Equatable, Sendable {
+    case active(on: ISODate)
+    case saved(id: Int)
+}
+
 public final class FoodDietJsonService {
     private let db: Database
 
@@ -195,12 +209,92 @@ public final class FoodDietJsonService {
         return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
     }
 
-    public func importJSON(_ data: Data, applyActiveDietPlanFrom effectiveDate: ISODate? = nil) throws -> FoodDietJsonImportResult {
-        let rawText = Self.stripMarkdownFences(String(decoding: data, as: UTF8.self))
-        guard let cleanedData = rawText.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: cleanedData) as? [String: Any] else {
+    /// One plan only: its items with exact quantities, and just the foods they use (recipe ingredients included) with all their nutrition.
+    /// Uses the same keys as the full export, so the file imports back through `importJSON`.
+    public func exportPlanJSON(_ source: PlanExportSource, exportedOn day: ISODate) throws -> Data {
+        let lib = FoodLibrary(db)
+        let book = try lib.book()
+        let foods = try lib.foods()
+        let byID = Dictionary(uniqueKeysWithValues: foods.map { ($0.id, $0) })
+
+        func itemObject(_ row: Row) -> [String: Any] {
+            let food = byID[row.int("food_id")]
+            let quantity = row.double("quantity")
+            let unit = food?.draft.unit ?? ""
+            let grams: Any = {
+                guard let draft = food?.draft else { return NSNull() }
+                if ["g", "gm", "gram", "grams"].contains(unit.lowercased()) { return quantity }
+                if let piece = draft.pieceWeight { return pyRound(quantity * piece, 2) }
+                return NSNull()
+            }()
+            return [
+                "meal": row.text("meal"), "position": row.int("position"), "food_name": row.text("food_name"),
+                "quantity": quantity, "unit": unit, "grams": grams, "cycle_mode": row.text("cycle_mode"),
+                "cycle_on": row.optionalInt("cycle_on") ?? NSNull(), "cycle_off": row.optionalInt("cycle_off") ?? NSNull(),
+                "cycle_start": row.optionalText("cycle_start") ?? NSNull(), "cycle_weekdays": row.optionalInt("cycle_weekdays") ?? NSNull(),
+            ]
+        }
+
+        var payload: [String: Any] = ["schema_version": 1, "exported_on": day.string]
+        let rows: [Row]
+        switch source {
+        case .active(let on):
+            guard let planFrom = try db.query("SELECT MAX(effective_from) AS ef FROM diet_plans WHERE effective_from <= ?", [.text(on.string)]).first?.optionalText("ef") else {
+                throw ValidationError("No diet plan is in force on that day")
+            }
+            rows = try db.query("""
+                SELECT i.food_id, i.meal, i.position, f.name AS food_name, i.quantity, i.cycle_mode, i.cycle_on, i.cycle_off, i.cycle_start, i.cycle_weekdays
+                FROM diet_plan_items i JOIN foods f ON f.id = i.food_id WHERE i.plan_from = ? ORDER BY i.position, i.id
+                """, [.text(planFrom)])
+            payload["active_diet_plan"] = ["effective_from": planFrom, "items": rows.map(itemObject)]
+        case .saved(let id):
+            guard let diet = try db.query("SELECT name, saved_on FROM saved_diets WHERE id = ?", [.int(Int64(id))]).first else {
+                throw ValidationError("Saved diet not found")
+            }
+            rows = try db.query("""
+                SELECT s.food_id, s.meal, s.position, f.name AS food_name, s.quantity, s.cycle_mode, s.cycle_on, s.cycle_off, s.cycle_start, s.cycle_weekdays
+                FROM saved_diet_items s JOIN foods f ON f.id = s.food_id WHERE s.diet_id = ? ORDER BY s.position
+                """, [.int(Int64(id))])
+            payload["saved_diets"] = [["name": diet.text("name"), "saved_on": diet.text("saved_on"), "items": rows.map(itemObject)]]
+        }
+
+        var needed = Set(rows.map { $0.int("food_id") })
+        var frontier = Array(needed)
+        while let next = frontier.popLast() {
+            for line in book.lines[next] ?? [] where needed.insert(line.foodID).inserted { frontier.append(line.foodID) }
+        }
+        payload["foods"] = foods.filter { needed.contains($0.id) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { foodObject($0, book: book) }
+        return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    /// The payload as the full-export shape: a single food object or a bare array of foods is wrapped as `{"foods": [...]}`.
+    private static func normalizedRoot(_ data: Data) throws -> [String: Any] {
+        let rawText = stripMarkdownFences(String(decoding: data, as: UTF8.self))
+        guard let cleaned = rawText.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: cleaned) else {
             throw ValidationError("Invalid Foods & Diet JSON payload")
         }
+        if let array = parsed as? [[String: Any]] { return ["foods": array] }
+        guard let object = parsed as? [String: Any] else { throw ValidationError("Invalid Foods & Diet JSON payload") }
+        let isFullPayload = ["foods", "saved_diets", "active_diet_plan"].contains { object[$0] != nil }
+        return !isFullPayload && object["name"] != nil ? ["foods": [object]] : object
+    }
+
+    /// Which foods in a file are new and which share a name (ignoring case) with one already in the library.
+    public func previewFoodImport(_ data: Data) throws -> FoodImportPreview {
+        let root = try Self.normalizedRoot(data)
+        let names = ((root["foods"] as? [[String: Any]]) ?? []).compactMap { ($0["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var fresh: [String] = [], clashes: [String] = []
+        for name in names {
+            if try db.query("SELECT 1 AS found FROM foods WHERE name = ? COLLATE NOCASE LIMIT 1", [.text(name)]).first != nil { clashes.append(name) } else { fresh.append(name) }
+        }
+        return FoodImportPreview(newNames: fresh, conflictNames: clashes, containsActivePlan: root["active_diet_plan"] != nil)
+    }
+
+    /// `keepingCurrent`: lowercased names of existing foods to leave exactly as they are instead of overriding them.
+    public func importJSON(_ data: Data, applyActiveDietPlanFrom effectiveDate: ISODate? = nil, keepingCurrent: Set<String> = []) throws -> FoodDietJsonImportResult {
+        let root = try Self.normalizedRoot(data)
 
         let foodDicts = (root["foods"] as? [[String: Any]]) ?? []
         if foodDicts.isEmpty && root["saved_diets"] == nil && root["active_diet_plan"] == nil {
@@ -278,6 +372,7 @@ public final class FoodDietJsonService {
 
                 let resolvedID: Int
                 if let existing = try db.query("SELECT id FROM foods WHERE name = ? COLLATE NOCASE LIMIT 1", [.text(rawName)]).first {
+                    if keepingCurrent.contains(rawName.lowercased()) { continue }
                     resolvedID = existing.int("id")
                     try lib.update(resolvedID, draft)
                     updated += 1

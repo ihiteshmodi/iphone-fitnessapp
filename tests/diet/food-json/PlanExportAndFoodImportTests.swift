@@ -1,0 +1,113 @@
+import XCTest
+@testable import FitnessCore
+
+/// Scenarios from plan-export-and-food-import.feature.
+final class PlanExportAndFoodImportTests: XCTestCase {
+    private var db: Database!
+    private var library: FoodLibrary!
+    private var service: FoodDietJsonService!
+    private let day = ISODate("2026-11-30")!
+    private var whey = 0, oats = 0, shake = 0, banana = 0
+
+    override func setUpWithError() throws {
+        db = try Database.inMemory()
+        library = FoodLibrary(db)
+        service = FoodDietJsonService(db)
+        whey = try library.add(FoodDraft(name: "Whey Isolate", kind: .supplement, unit: "g", baseQuantity: 100, protein: 82, carbs: 6, fat: 2,
+                                         price: 2800, packSize: 1000, nutrients: [.leucine: 9.2, .vitaminD3: 400]))
+        oats = try library.add(FoodDraft(name: "Rolled Oats", unit: "g", baseQuantity: 100, protein: 13, carbs: 68, fat: 7, fiber: 10))
+        shake = try library.add(FoodDraft(name: "Morning Shake", kind: .recipe, unit: "serving", baseQuantity: 1, recipeMakes: 1))
+        try library.setIngredients(of: shake, [RecipeLine(foodID: whey, quantity: 35), RecipeLine(foodID: oats, quantity: 60)])
+        banana = try library.add(FoodDraft(name: "Banana", unit: "g", baseQuantity: 100, carbs: 23))
+        try db.execute("INSERT INTO diet_plans (effective_from) VALUES ('2026-11-01')")
+        try db.execute("INSERT INTO diet_plan_items (plan_from, meal, position, food_id, quantity) VALUES ('2026-11-01', 'Morning', 1, ?, 1)", [.int(Int64(shake))])
+        try db.execute("INSERT INTO diet_plan_items (plan_from, meal, position, food_id, quantity) VALUES ('2026-11-01', 'Evening', 2, ?, 35)", [.int(Int64(whey))])
+    }
+
+    private func object(_ data: Data) throws -> [String: Any] { try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]) }
+
+    func testThePlanExportHoldsOnlyThatPlansFoodsWithAllTheirNutritionAndExactQuantities() throws {
+        let json = try object(try service.exportPlanJSON(.active(on: day), exportedOn: day))
+
+        let foods = try XCTUnwrap(json["foods"] as? [[String: Any]])
+        XCTAssertEqual(Set(foods.compactMap { $0["name"] as? String }), ["Morning Shake", "Whey Isolate", "Rolled Oats"])
+        let wheyJson = try XCTUnwrap(foods.first { ($0["name"] as? String) == "Whey Isolate" })
+        for key in ["amino_acids", "vitamins", "minerals", "compounds", "fatty_acids_and_other", "nutrients", "glycemic_load_per_base_qty", "cost_per_base_qty"] {
+            XCTAssertNotNil(wheyJson[key], key)
+        }
+        XCTAssertEqual((wheyJson["amino_acids"] as? [String: Any])?["leucine"] as? Double, 9.2)
+        let plan = try XCTUnwrap(json["active_diet_plan"] as? [String: Any])
+        let items = try XCTUnwrap(plan["items"] as? [[String: Any]])
+        let wheyItem = try XCTUnwrap(items.first { ($0["food_name"] as? String) == "Whey Isolate" })
+        XCTAssertEqual(wheyItem["quantity"] as? Double, 35)
+        XCTAssertEqual(wheyItem["unit"] as? String, "g")
+        XCTAssertEqual(wheyItem["grams"] as? Double, 35)
+        XCTAssertNil(json["saved_diets"])
+    }
+
+    func testASavedDietExportsTheSameWay() throws {
+        try db.execute("INSERT INTO saved_diets (name, saved_on) VALUES ('Cut v2', '2026-11-20')")
+        let dietID = db.lastInsertRowID
+        try db.execute("INSERT INTO saved_diet_items (diet_id, meal, position, food_id, quantity) VALUES (?, 'Snack', 1, ?, 150)", [.int(Int64(dietID)), .int(Int64(banana))])
+
+        let json = try object(try service.exportPlanJSON(.saved(id: dietID), exportedOn: day))
+
+        XCTAssertEqual((json["foods"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["Banana"])
+        let saved = try XCTUnwrap((json["saved_diets"] as? [[String: Any]])?.first)
+        XCTAssertEqual(saved["name"] as? String, "Cut v2")
+        XCTAssertEqual((saved["items"] as? [[String: Any]])?.first?["quantity"] as? Double, 150)
+        XCTAssertNil(json["active_diet_plan"])
+    }
+
+    func testAnExportedPlanImportsIntoAnotherDatabaseWithItsRecipeIngredients() throws {
+        let data = try service.exportPlanJSON(.active(on: day), exportedOn: day)
+        let other = try Database.inMemory()
+
+        let result = try FoodDietJsonService(other).importJSON(data, applyActiveDietPlanFrom: day)
+
+        XCTAssertEqual(result.foodsCreated, 3)
+        XCTAssertTrue(result.activePlanApplied)
+        XCTAssertEqual(try FoodLibrary(other).foods().count, 3)
+    }
+
+    private let banana2 = #"{"name": "Banana", "kind": "food", "unit": "g", "base_qty": 100, "carbs": 25}"#
+
+    func testASingleFoodObjectImportsWithoutTouchingTheOtherFoods() throws {
+        let before = try library.foods().count
+        let single = #"{"name": "Greek Yogurt", "kind": "food", "unit": "g", "base_qty": 100, "protein": 10}"#
+
+        let result = try service.importJSON(Data(single.utf8))
+
+        XCTAssertEqual(result.foodsCreated, 1)
+        XCTAssertEqual(try library.foods().count, before + 1)
+        XCTAssertEqual(try library.foods().first { $0.draft.name == "Whey Isolate" }?.draft.protein, 82)
+    }
+
+    func testAOneElementArrayImportsTheSameWay() throws {
+        let result = try service.importJSON(Data("[\(banana2.replacingOccurrences(of: "Banana", with: "Mango"))]".utf8))
+
+        XCTAssertEqual(result.foodsCreated, 1)
+        XCTAssertNotNil(try library.foods().first { $0.draft.name == "Mango" })
+    }
+
+    func testThePreviewSplitsNewNamesFromExistingOnesIgnoringCase() throws {
+        let payload = #"{"foods": [{"name": "banana", "unit": "g"}, {"name": "Papaya", "unit": "g"}]}"#
+
+        let preview = try service.previewFoodImport(Data(payload.utf8))
+
+        XCTAssertEqual(preview.newNames, ["Papaya"])
+        XCTAssertEqual(preview.conflictNames, ["banana"])
+    }
+
+    func testKeepingCurrentLeavesAnExistingFoodAloneWhileOverrideReplacesIt() throws {
+        let data = Data(banana2.utf8)
+
+        let kept = try service.importJSON(data, keepingCurrent: ["banana"])
+        XCTAssertEqual(try library.foods().first { $0.draft.name == "Banana" }?.draft.carbs, 23)
+        XCTAssertEqual(kept.foodsUpdated, 0)
+
+        let replaced = try service.importJSON(data)
+        XCTAssertEqual(try library.foods().first { $0.draft.name == "Banana" }?.draft.carbs, 25)
+        XCTAssertEqual(replaced.foodsUpdated, 1)
+    }
+}

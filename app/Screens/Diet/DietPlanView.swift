@@ -131,6 +131,8 @@ struct DietPlanView: View {
     @State private var addingToMeal: MealTarget?
     @State private var editingRules = false
     @State private var selectedPlannedMeal: DietMeal?
+    @State private var exportedPlanURL: URL?
+    @State private var exportError: String?
 
     private struct MealTarget: Identifiable {
         let name: String
@@ -175,6 +177,17 @@ struct DietPlanView: View {
             } else {
                 Text("There is no plan yet. Add a food to start one.").font(.system(size: 13)).foregroundColor(Theme.muted).card()
             }
+            if model.plan != nil {
+                Button("Export Plan (.json)") {
+                    do {
+                        exportedPlanURL = try PlanJsonExport.fileURL(.active(on: services.clock.today()), name: "active", services: services)
+                    } catch {
+                        exportError = (error as? ValidationError)?.message ?? error.localizedDescription
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle(ghost: true)).font(.system(size: 14))
+                .accessibilityIdentifier("plan-export-json")
+            }
             Button("+ Add to a new meal") { addingToMeal = MealTarget(name: "") }
                 .buttonStyle(PrimaryButtonStyle(ghost: true)).font(.system(size: 14))
                 .accessibilityIdentifier("plan-new-meal")
@@ -188,6 +201,10 @@ struct DietPlanView: View {
             DietPlanItemSheet(services: services, model: model, item: nil, meal: target.name) { session.didChange() }
         }
         .sheet(isPresented: $editingRules) { DietRulesSheet(model: model) { session.didChange() } }
+        .sheet(isPresented: Binding(get: { exportedPlanURL != nil }, set: { if !$0 { exportedPlanURL = nil } })) {
+            if let exportedPlanURL { ShareSheet(items: [exportedPlanURL]) }
+        }
+        .errorAlert($exportError)
         .sheet(isPresented: Binding(get: { selectedPlannedMeal != nil }, set: { if !$0 { selectedPlannedMeal = nil } })) {
             if let meal = selectedPlannedMeal {
                 MealProfileSheet(meal: meal, services: services, forcePlanned: true)

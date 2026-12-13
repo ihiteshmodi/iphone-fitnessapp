@@ -76,6 +76,9 @@ struct SavedDietsView: View {
     @State private var previewing: SavedDietDetail?
     @State private var startDate = Date()
     @State private var nameText = ""
+    @State private var exportedURL: URL?
+    @State private var exportError: String?
+    @EnvironmentObject private var services: Services
 
     private enum NameRequest: Identifiable {
         case saveCurrent
@@ -113,6 +116,10 @@ struct SavedDietsView: View {
         .screenBackground()
         .navigationTitle("Saved diets")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: Binding(get: { exportedURL != nil }, set: { if !$0 { exportedURL = nil } })) {
+            if let exportedURL { ShareSheet(items: [exportedURL]) }
+        }
+        .errorAlert($exportError)
         .onAppear { model.load() }
         .errorAlert($model.errorMessage)
         .alert(naming.map(title) ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
@@ -178,6 +185,14 @@ struct SavedDietsView: View {
                         choosingStart = diet
                     }
                     .accessibilityIdentifier("use-diet-\(diet.name)")
+                    Button("Export (.json)") {
+                        do {
+                            exportedURL = try PlanJsonExport.fileURL(.saved(id: diet.id), name: diet.name, services: services)
+                        } catch {
+                            exportError = (error as? ValidationError)?.message ?? error.localizedDescription
+                        }
+                    }
+                    .accessibilityIdentifier("export-diet-\(diet.name)")
                     Button("Rename") {
                         nameText = diet.name
                         naming = .rename(diet)

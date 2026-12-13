@@ -53,6 +53,11 @@ struct DietFoodsView: View {
     @State private var creatingRecipe = false
     @State private var importingFoodJson = false
     @State private var pendingFoodJsonData: Data?
+    @State private var importConflicts: [String] = []
+    @State private var reviewQueue: [String] = []
+    @State private var keepCurrent: Set<String> = []
+    @State private var showingConflictChoice = false
+    @State private var showingPlanChoice = false
     @State private var sharedFoodJsonURL: URL?
     @State private var jsonStatusBanner: String?
     @State private var errorMessage: String?
@@ -154,34 +159,107 @@ struct DietFoodsView: View {
                 guard let url = try result.get().first else { return }
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                pendingFoodJsonData = try Data(contentsOf: url)
+                try startFoodJsonImport(Data(contentsOf: url))
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = (error as? ValidationError)?.message ?? error.localizedDescription
             }
+        }
+        .confirmationDialog(conflictTitle, isPresented: $showingConflictChoice, titleVisibility: .visible) {
+            if !reviewQueue.isEmpty {
+                Button("Override with the file") { answerReview(keep: false) }
+                Button("Keep current") { answerReview(keep: true) }
+            } else if importConflicts.count == 1 {
+                Button("Override with the file") { resolveConflicts(keeping: []) }
+                Button("Keep current") { resolveConflicts(keeping: Set(importConflicts.map { $0.lowercased() })) }
+            } else {
+                Button("Override all") { resolveConflicts(keeping: []) }
+                Button("Keep all") { resolveConflicts(keeping: Set(importConflicts.map { $0.lowercased() })) }
+                Button("Review each") {
+                    reviewQueue = importConflicts
+                    keepCurrent = []
+                    DispatchQueue.main.async { showingConflictChoice = true }
+                }
+            }
+            Button("Cancel", role: .cancel) { cancelFoodJsonImport() }
         }
         .confirmationDialog(
             "Import Foods & Diet JSON",
-            isPresented: Binding(get: { pendingFoodJsonData != nil }, set: { if !$0 { pendingFoodJsonData = nil } }),
+            isPresented: $showingPlanChoice,
             titleVisibility: .visible
         ) {
             Button("Import Foods, Recipes & Saved Diets Only") {
                 if let data = pendingFoodJsonData { runFoodJsonImport(data, applyPlan: false) }
-                pendingFoodJsonData = nil
+                cancelFoodJsonImport()
             }
             Button("Import Foods & Apply Active Diet Plan from Today") {
                 if let data = pendingFoodJsonData { runFoodJsonImport(data, applyPlan: true) }
-                pendingFoodJsonData = nil
+                cancelFoodJsonImport()
             }
-            Button("Cancel", role: .cancel) { pendingFoodJsonData = nil }
+            Button("Cancel", role: .cancel) { cancelFoodJsonImport() }
         }
         .errorAlert($errorMessage)
         .task(id: session.revision) { model.load() }
     }
 
+    private var conflictTitle: String {
+        if let name = reviewQueue.first, importConflicts.count > 1 { return "\"\(name)\" exists. Override existing food data or keep current?" }
+        return importConflicts.count == 1 ? "\"\(importConflicts[0])\" exists. Override existing food data or keep current?"
+            : "\(importConflicts.count) foods in the file already exist"
+    }
+
+    private func startFoodJsonImport(_ data: Data) throws {
+        let preview = try FoodDietJsonService(services.db).previewFoodImport(data)
+        pendingFoodJsonData = data
+        importConflicts = preview.conflictNames
+        keepCurrent = []
+        reviewQueue = []
+        if preview.conflictNames.isEmpty { afterConflicts(containsPlan: preview.containsActivePlan) } else { showingConflictChoice = true }
+    }
+
+    private func resolveConflicts(keeping: Set<String>) {
+        keepCurrent = keeping
+        reviewQueue = []
+        finishAfterConflicts()
+    }
+
+    /// Review each: one prompt per clashing name; the answers add up in `keepCurrent`.
+    private func answerReview(keep: Bool) {
+        guard !reviewQueue.isEmpty else { return }
+        let name = reviewQueue.removeFirst()
+        if keep { keepCurrent.insert(name.lowercased()) }
+        if reviewQueue.isEmpty {
+            finishAfterConflicts()
+        } else {
+            DispatchQueue.main.async { showingConflictChoice = true }
+        }
+    }
+
+    private func finishAfterConflicts() {
+        guard let data = pendingFoodJsonData, let preview = try? FoodDietJsonService(services.db).previewFoodImport(data) else { return }
+        afterConflicts(containsPlan: preview.containsActivePlan)
+    }
+
+    private func afterConflicts(containsPlan: Bool) {
+        guard let data = pendingFoodJsonData else { return }
+        if containsPlan {
+            showingPlanChoice = true
+        } else {
+            runFoodJsonImport(data, applyPlan: false)
+            cancelFoodJsonImport()
+        }
+    }
+
+    private func cancelFoodJsonImport() {
+        pendingFoodJsonData = nil
+        importConflicts = []
+        reviewQueue = []
+        keepCurrent = []
+    }
+
     private func runFoodJsonImport(_ data: Data, applyPlan: Bool) {
         do {
             let today = services.clock.today()
-            let res = try FoodDietJsonService(services.db).importJSON(data, applyActiveDietPlanFrom: applyPlan ? today : nil)
+            let res = try FoodDietJsonService(services.db).importJSON(data, applyActiveDietPlanFrom: applyPlan ? today : nil, keepingCurrent: keepCurrent)
             jsonStatusBanner = "Imported JSON: +\(res.foodsCreated) new, \(res.foodsUpdated) updated foods\(res.activePlanApplied ? " · Plan updated" : "") ✓"
             model.load()
             session.didChange()
