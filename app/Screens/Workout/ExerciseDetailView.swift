@@ -50,6 +50,14 @@ private struct ExerciseDetailContent: View {
             }
         }
         .screenBackground()
+        // The same live HR and zone widget as the Workout screen, so the zone is visible between sets.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            WorkoutWhoopLiveBar(today: vm.today, heroOnly: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(Theme.background)
+                .accessibilityIdentifier("exercise-live-hero")
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: session.revision) { vm.load() }
         .sheet(isPresented: $showingAddSet) {

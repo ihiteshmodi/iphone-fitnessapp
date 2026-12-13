@@ -191,9 +191,8 @@ public struct LiveWorkoutHeroPresentation: Equatable, Sendable {
         let focusHighIntensity = (activeMode == .maximizingVo2Max)
         let doneMin = focusHighIntensity ? (weeklyZone45DoneMin + sessionZone45Sec / 60) : (weeklyZone2CompletedPlusSession(weekly: weeklyZone2DoneMin, sessionSec: sessionZone2Sec))
         let targetMin = max(1, focusHighIntensity ? weeklyZone45TargetMin : weeklyZone2TargetMin)
-        let leftMin = max(0, targetMin - doneMin)
         let targetLabelPrefix = focusHighIntensity ? "Zone 4–5" : "Zone 2"
-        let targetProgressText = "\(targetLabelPrefix): \(doneMin) / \(targetMin) min · \(leftMin) min left"
+        let targetProgressText = "\(targetLabelPrefix): \(doneMin) min elapsed · target \(targetMin) min"
         let targetFrac = min(1.0, max(0.03, Double(doneMin) / Double(targetMin)))
 
         let sZ2Min = sessionZone2Sec / 60

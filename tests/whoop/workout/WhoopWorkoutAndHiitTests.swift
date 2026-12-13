@@ -314,7 +314,7 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
         XCTAssertEqual(heroZ2.zoneBannerText, "ZONE 2 · AEROBIC")
         XCTAssertEqual(heroZ2.themeRole, .emeraldGreen)
         XCTAssertEqual(heroZ2.elapsedText, "32:10")
-        XCTAssertEqual(heroZ2.targetProgressText, "Zone 2: 24 / 150 min · 126 min left")
+        XCTAssertEqual(heroZ2.targetProgressText, "Zone 2: 24 min elapsed · target 150 min")
         XCTAssertEqual(heroZ2.lockScreenTitle, "🟢 128 BPM — ZONE 2 (AEROBIC)")
         XCTAssertEqual(heroZ2.lockScreenSubtitle, "Target: 24/150m · Elapsed 32:10")
 

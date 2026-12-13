@@ -52,6 +52,9 @@ struct ConcentricHoopView: View {
 /// Compact Live WHOOP Session Hoop Strip + Pending Auto-Detected Workout Proposal Banner on WorkoutDayScreen.
 struct WorkoutWhoopLiveBar: View {
     let today: ISODate
+    /// Only the live heart-rate and zone widget, for pinning at the top of an exercise screen. The Workout screen underneath
+    /// keeps owning the lock-screen card, the HIIT engine and the heart-rate hook, so this copy never starts a second one.
+    var heroOnly = false
     @EnvironmentObject private var session: AppSession
     @EnvironmentObject private var services: Services
     @EnvironmentObject private var whoop: WhoopBLEManager
@@ -81,23 +84,25 @@ struct WorkoutWhoopLiveBar: View {
     var body: some View {
         VStack(spacing: 10) {
             liveStrip
-            zoneTargetStrip
-            if !completedToday.isEmpty {
-                completedSessionsCard
-            }
-            ForEach(pendingProposals) { prop in
-                proposalCard(prop)
+            if !heroOnly {
+                zoneTargetStrip
+                if !completedToday.isEmpty {
+                    completedSessionsCard
+                }
+                ForEach(pendingProposals) { prop in
+                    proposalCard(prop)
+                }
             }
         }
         .task(id: "\(today.string)-\(session.revision)-\(whoop.autoDerivationRevision)") {
             await reloadAsync()
         }
         .onAppear {
-            attachBackgroundLiveHrHook()
+            if !heroOnly { attachBackgroundLiveHrHook() }
         }
         .onReceive(timer) { nowDate in
             let nowSec = Int64(nowDate.timeIntervalSince1970)
-            tickHiitEngineIfActive(nowSec: nowSec, latestBpm: whoop.liveHrBpm)
+            if !heroOnly { tickHiitEngineIfActive(nowSec: nowSec, latestBpm: whoop.liveHrBpm) }
 
             if let active = activeSession {
                 elapsedTick += 1
@@ -111,7 +116,7 @@ struct WorkoutWhoopLiveBar: View {
                 }
                 let hero = currentHeroPresentation(active: active, bpm: bpm, nowSec: nowSec)
                 let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
-                if decision.shouldPublish {
+                if decision.shouldPublish && !heroOnly {
                     LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
                         hero: hero,
                         playAlertSound: decision.playAlertSound
@@ -246,9 +251,11 @@ struct WorkoutWhoopLiveBar: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(Theme.muted)
                     Spacer(minLength: 4)
-                    Button("HIIT") { showingHiit = true }
-                        .buttonStyle(CompactButtonStyle(ghost: true))
-                        .accessibilityIdentifier("workout-open-hiit-button")
+                    if !heroOnly {
+                        Button("HIIT") { showingHiit = true }
+                            .buttonStyle(CompactButtonStyle(ghost: true))
+                            .accessibilityIdentifier("workout-open-hiit-button")
+                    }
                     Button("Finish") { finishActiveSession(active) }
                         .buttonStyle(CompactButtonStyle())
                         .accessibilityIdentifier("workout-finish-session-button")
@@ -284,9 +291,11 @@ struct WorkoutWhoopLiveBar: View {
                         .font(.system(size: 11.5)).foregroundColor(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Button("HIIT") { showingHiit = true }
-                    .buttonStyle(CompactButtonStyle(ghost: true))
-                    .accessibilityIdentifier("workout-open-hiit-button")
+                if !heroOnly {
+                    Button("HIIT") { showingHiit = true }
+                        .buttonStyle(CompactButtonStyle(ghost: true))
+                        .accessibilityIdentifier("workout-open-hiit-button")
+                }
                 Button("Start") { startLiveSession() }
                     .buttonStyle(CompactButtonStyle())
                     .accessibilityIdentifier("workout-start-session-button")
