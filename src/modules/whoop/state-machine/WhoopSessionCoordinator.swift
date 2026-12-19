@@ -93,8 +93,23 @@ public struct WhoopSyncProgressState: Equatable, Sendable {
     }
 }
 
+/// Limits how often the screen is refreshed while thousands of records arrive each second.
+public struct WhoopProgressThrottle: Equatable, Sendable {
+    public static let minIntervalMs: Int64 = 250
+    private var lastPublishedMs: Int64?
+
+    public init() {}
+
+    public mutating func shouldPublish(nowMs: Int64, force: Bool) -> Bool {
+        if !force, let last = lastPublishedMs, nowMs - last < Self.minIntervalMs { return false }
+        lastPublishedMs = nowMs
+        return true
+    }
+}
+
 public struct WhoopSessionCoordinator: Sendable {
     public static let fineClockDriftSeconds = 5
+    public static let syncFlushBatchSize = 500
 
     public var profile: WhoopBandProfile
     public var deviceID: String
@@ -131,6 +146,8 @@ public struct WhoopSessionCoordinator: Sendable {
     private var recordGate = WhoopRecordGate()
     private var corruptionDetector = WhoopFrameCorruptionDetector()
     private var pendingBatch: WhoopSyncBatch?
+    private var burstHadDurableRows = false
+    private var burstFlushFailed = false
     private var droppedBeforeBurst = 0
     private var droppedBelowFloorBeforeBurst = 0
     private var gateDropArchivesThisBurst = 0
@@ -144,6 +161,8 @@ public struct WhoopSessionCoordinator: Sendable {
         self.eventsAccumulator = WhoopFrameAccumulator(profile: profile)
         self.dataAccumulator = WhoopFrameAccumulator(profile: profile)
     }
+
+    public var pendingRowCount: Int { pendingBatch?.recordRowCount ?? 0 }
 
     public mutating func onLinkReady() -> [[UInt8]] {
         seq.reset()
@@ -312,6 +331,7 @@ public struct WhoopSessionCoordinator: Sendable {
                 }
                 burstStats.recordDataPacket()
                 ingestHistoricalFrame(frame.inner, nowMs: nowMs, wallNow: wallNow)
+                flushPendingBatchIfFull(store: store, nowMs: nowMs)
 
             default:
                 break
@@ -330,7 +350,24 @@ public struct WhoopSessionCoordinator: Sendable {
         droppedBeforeBurst = recordGate.dropped
         droppedBelowFloorBeforeBurst = recordGate.droppedBelowFloor
         gateDropArchivesThisBurst = 0
+        burstHadDurableRows = false
+        burstFlushFailed = false
         pendingBatch = WhoopSyncBatch(deviceID: deviceID, capturedAtMs: nowMs)
+    }
+
+    /// Stores a full batch without the trim token, so the strap is only told to trim at HISTORY_END.
+    /// A failed write stops the burst; rows already stored stay, and the burst ends with a negative ACK.
+    private mutating func flushPendingBatchIfFull(store: WhoopStore, nowMs: Int64) {
+        guard var batch = pendingBatch, batch.recordRowCount >= Self.syncFlushBatchSize else { return }
+        pendingBatch = WhoopSyncBatch(deviceID: deviceID, capturedAtMs: nowMs)
+        batch.capturedAtMs = nowMs
+        do {
+            try autoreleasepool { try store.commitSyncBatch(batch) }
+            burstHadDurableRows = burstHadDurableRows || batch.hadDurableRows
+        } catch {
+            burstFlushFailed = true
+            pendingBatch = nil
+        }
     }
 
     private mutating func noteDecodedTimestamp(_ tsEpoch: Int, wallNow: Int) {
@@ -555,11 +592,11 @@ public struct WhoopSessionCoordinator: Sendable {
 
             burstStats.noteValidationSuccess()
             var batch = pendingBatch ?? WhoopSyncBatch(deviceID: deviceID, capturedAtMs: nowMs)
-            let hadDurable = batch.hadDurableRows
+            let hadDurable = burstHadDurableRows || batch.hadDurableRows
             let verdictPreCommit = WhoopTrimAckPolicy.evaluate(
                 sessionCurrent: true,
                 burstDiscarded: trimGuard.discarded,
-                commitDurable: true,
+                commitDurable: !burstFlushFailed,
                 hadDurableRows: hadDurable,
                 droppedThisBurst: droppedThisBurst,
                 droppedBelowFloorThisBurst: droppedBelowFloorThisBurst,

@@ -135,6 +135,10 @@ public struct WhoopSyncBatch: Equatable, Sendable {
         self.capturedAtMs = capturedAtMs
     }
 
+    public var recordRowCount: Int {
+        gen4Records.count + gen4R10Records.count + gen5Samples.count + ecgRawPackets.count + archives.count
+    }
+
     public var hadDurableRows: Bool {
         !gen4Records.isEmpty || !gen4R10Records.isEmpty || !gen5Samples.isEmpty || !ecgRawPackets.isEmpty
             || archives.contains { $0.reason != "gate_dropped" }

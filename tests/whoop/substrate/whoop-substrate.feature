@@ -41,3 +41,15 @@ Feature: WHOOP SQLite substrate (whoop.sqlite), atomic pre-ACK commit, and OpenS
     Given a database with millions of 1 Hz rows
     When the More tab shows the newest rows and counts
     Then no query sorts or scans a whole table to find the newest rows
+
+  Scenario: A 60,000-row historical sync is stored in batches of 500 and never held in memory as one piece
+    Given a Gen5 burst of 60,000 historical records between HISTORY_START and HISTORY_END
+    When the records arrive one after another
+    Then the pending batch never holds more than 500 records, every full batch is committed as it fills, and after HISTORY_END all 60,000 rows are stored with the strap trim cursor advanced once
+
+  Scenario: An error in batch 3 keeps batches 1 and 2 stored and the strap is not told to trim
+    Given a Gen5 burst whose third batch of 500 cannot be written
+    When HISTORY_END arrives
+    Then 1,000 rows from batches 1 and 2 stay stored, the rec_ts cursor sits at the last stored batch, the strap_trim cursor does not move, and a negative 0x17 ACK is sent
+    When the same burst is sent again
+    Then every row is stored exactly once (no duplicates) and the strap trim cursor advances

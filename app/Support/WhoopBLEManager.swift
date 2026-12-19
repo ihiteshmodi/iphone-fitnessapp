@@ -53,6 +53,8 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         var store: WhoopStore?
         var cmdChar: CBCharacteristic?
         var dbPath: String?
+        var progressThrottle = WhoopProgressThrottle()
+        var lastAlarmKey = ""
 
         func ensureStore() -> WhoopStore? {
             if let store { return store }
@@ -84,7 +86,6 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
     private var awaitingRebootDisconnect = false
     private var awaitingRebootReconnect = false
     private var rebootRequestedAt: Date?
-    private var lastUiProgressPushMs: Int64 = 0
 
     private var coordinator: WhoopSessionCoordinator?
     private var store: WhoopStore?
@@ -1037,10 +1038,18 @@ extension WhoopBLEManager: CBPeripheralDelegate {
             }
             guard var localCoord = self.worker.coordinator,
                   let bgStore = self.worker.ensureStore() else { return }
+            // Only one holder of the coordinator while it changes, so the pending batch is never copied per packet.
+            self.worker.coordinator = nil
             let cmdChar = self.worker.cmdChar
             let channel = Self.channelForCharacteristic(charUUID)
             do {
-                let out = try localCoord.receiveRawDataFromStrap(bytes, channel: channel, store: bgStore, nowMs: nowMs)
+                let out: WhoopCoordinatorOutput
+                do {
+                    out = try localCoord.receiveRawDataFromStrap(bytes, channel: channel, store: bgStore, nowMs: nowMs)
+                } catch {
+                    self.worker.coordinator = localCoord
+                    throw error
+                }
                 self.worker.coordinator = localCoord
                 if let cmdChar, !out.txFrames.isEmpty {
                     self.bleQueue.async {
@@ -1064,6 +1073,15 @@ extension WhoopBLEManager: CBPeripheralDelegate {
                         self.worker.coordinator = localCoord
                     }
                 }
+
+                let alarmKey = "\(localCoord.lastAlarmActive.map { String($0) } ?? "-")/\(localCoord.lastAlarmEpoch ?? 0)"
+                let alarmChanged = alarmKey != self.worker.lastAlarmKey
+                self.worker.lastAlarmKey = alarmKey
+                let shouldPushProgress = self.worker.progressThrottle.shouldPublish(
+                    nowMs: nowMs,
+                    force: out.historyCompleted || !localCoord.offloadActive || alarmChanged)
+                let needsMainHop = shouldPushProgress || out.liveHr != nil || localCoord.corruptionTripped
+                guard needsMainHop else { return }
 
                 let updatedCoord = localCoord
                 Task { @MainActor [weak self] in
@@ -1097,12 +1115,7 @@ extension WhoopBLEManager: CBPeripheralDelegate {
                         self.onLiveHeartRateSample?(hr.hrBpm, ts)
                     }
 
-                    let shouldPushProgress = out.historyCompleted
-                        || !updatedCoord.offloadActive
-                        || (nowMs - self.lastUiProgressPushMs >= 250)
-                        || updatedCoord.lastAlarmActive != nil
                     if shouldPushProgress {
-                        self.lastUiProgressPushMs = nowMs
                         self.handshake = updatedCoord.handshakeTelemetry
                         self.burst = updatedCoord.burstTelemetry
                         self.isMaverick = updatedCoord.isMaverick

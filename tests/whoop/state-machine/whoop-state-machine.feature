@@ -19,3 +19,8 @@ Feature: WHOOP BLE state machine, burst packet-count validation, pre-ACK trim ga
     Then ReconnectStep immediately issues a passive standing connect, and throttles to 30s only on < 2s hot-loop failures
     And ClientHelloOutcome requires both fd4b0002 and helloOutstanding to prove a Gen5 bond
     And BondRefusalGiveUp pauses after 5 auth refusals (with 30-min cooldown) while suppressing 0x91 after 3 unanswered Gen5 hellos
+
+  Scenario: Sync progress is shown at most 4 times a second, not once per record
+    Given 60,000 historical records arriving within 10 seconds
+    When the app asks whether to refresh the progress on screen after each packet
+    Then it says yes at most 4 times per second, and always says yes when the sync finishes or stops
