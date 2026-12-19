@@ -84,7 +84,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Files: `app/Screens/Labs/MarkerDetailView.swift` (7–57), `app/Support/DebouncedSearch.swift`.
   Feature: `tests/shared/search-debounce/search-debounce.feature`, `tests/labs/marker-filtering/marker-filtering.feature`.
 
-- [ ] **T5 — Zone 4–5 weekly detail lists its workouts and looks like Zone 2 (E3).**
+- [x] **T5 — Zone 4–5 weekly detail lists its workouts and looks like Zone 2 (E3).** (5e9c359) Note: no presenter fault found; on the owner's real data no full minute averages ≥150 bpm (best 147), so the list is genuinely empty. Empty state now a black card.
   Zone 2 and Zone 4–5 open the same sheet (`WeeklyZoneBreakdownSheet`); the Zone 4–5 list comes back empty, so the fault
   is most likely in `WhoopDetailPresenters.weeklyZoneBreakdown` (classification/query). First write a failing test with
   Zone 4–5 samples, then fix. Also give the empty state the same black card style as Zone 2.
