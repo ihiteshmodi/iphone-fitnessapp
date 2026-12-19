@@ -137,7 +137,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   `app/Screens/Diet/DietFoodsView.swift` (119–121, 157–262).
   Feature: `tests/diet/food-json/plan-export-and-food-import.feature`.
 
-- [ ] **T9 — Calisthenics exercise screen pushes from the right and shows the live HR & zone widget.**
+- [x] **T9 — Calisthenics exercise screen pushes from the right and shows the live HR & zone widget.** (e909ce3) Note: screen-only change, so no new package test; scenarios are at the end of the two feature files, and the check is the new `testCalisthenicsStepIsPushedAndShowsTheLiveHeartRateWidget` in `appUITests/PhaseHUITests.swift` (compiled, not run: it runs in the UI-GATE). The screen is now `CalisthenicsStepLogView` (was `CalisthenicsStepLogSheet`); the Skill Tree pushes it too.
   What: the Calisthenics exercise sheet is pushed like weightlifting/stretching (not a modal slide-up) and shows the
   same live HR & Zone widget at the top as every other exercise screen.
   Files: `app/Screens/Workout/CalisthenicsViews.swift`, `app/Screens/Workout/WorkoutLiveAndHiitViews.swift`.
