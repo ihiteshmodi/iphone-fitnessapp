@@ -35,6 +35,18 @@ final class SavedDietsModel: ObservableObject {
         perform { try self.services.savedDiets.updateItem(inDiet: dietId, itemID: itemID, meal: meal, quantity: quantity) }
     }
 
+    /// Returns the refusal message, so the open detail sheet can show it itself.
+    func renameMeal(in dietId: Int, from old: String, to new: String) -> String? {
+        do {
+            try services.savedDiets.renameMeal(old, to: new, inDiet: dietId)
+            load()
+            onChange()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     func removeItem(in dietId: Int, itemID: Int) {
         perform { try self.services.savedDiets.removeItem(inDiet: dietId, itemID: itemID) }
     }
@@ -239,6 +251,8 @@ private struct SavedDietDetailSheet: View {
     @State private var currentDetail: SavedDietDetail?
     @State private var editingItem: (meal: String, item: SavedDietItemDetail)?
     @State private var addingToMeal: String?
+    @State private var renamingMeal: String?
+    @State private var renameError: String?
 
     private var detail: SavedDietDetail { currentDetail ?? initialDetail }
 
@@ -266,6 +280,10 @@ private struct SavedDietDetailSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(meal.name).font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text)
+                                Button { renamingMeal = meal.name } label: { Image(systemName: "pencil").font(.system(size: 12, weight: .semibold)) }
+                                    .foregroundColor(Theme.green)
+                                    .accessibilityLabel("Rename \(meal.name)")
+                                    .accessibilityIdentifier("saved-diet-rename-\(meal.name)")
                                 Spacer()
                                 Text("\(Format.grouped(meal.nutrition.calories)) kcal · P \(Format.number(meal.nutrition.protein, maxDecimals: 0)) g")
                                     .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted)
@@ -333,6 +351,11 @@ private struct SavedDietDetailSheet: View {
                     Button("Done") { dismiss() }.accessibilityIdentifier("saved-diet-preview-done")
                 }
             }
+            .mealRenameAlert(meal: $renamingMeal) { old, new in
+                renameError = model.renameMeal(in: detail.diet.id, from: old, to: new)
+                refreshDetail()
+            }
+            .errorAlert($renameError)
             .sheet(isPresented: Binding(get: { editingItem != nil }, set: { if !$0 { editingItem = nil } })) {
                 if let target = editingItem {
                     SavedDietItemEditorSheet(

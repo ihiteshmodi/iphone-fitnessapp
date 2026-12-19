@@ -67,3 +67,34 @@ Feature: The daily diet plan
     When I move Dinner to the top from 2026-11-19
     Then from 2026-11-19 the meals are Dinner, Brunch with Oats still before Rice
     And moving a meal that is not in the plan says "That meal is not in the plan"
+
+  Scenario: Renaming a meal in the Active Diet keeps its items and changes only days from the chosen date on
+    Given the plan from 2026-11-01 has Brunch (Oats, Rice, Lentils) then Dinner (Rice)
+    And Oats in Brunch was ticked as eaten on 2026-11-19
+    When I rename Brunch to "Lunch" from 2026-11-19
+    Then from 2026-11-19 the meals are Lunch (Oats, Rice, Lentils) then Dinner, in the same place
+    And 2026-11-18 still has Brunch with its three items
+    And Oats in Lunch is still ticked as eaten on 2026-11-19
+
+  Scenario: Renaming a meal moves its default time to the new name when the new name has none
+    Given the default time of "Brunch" is 12:30 the owner has set no default time for "Lunch"
+    When I rename Brunch to "Lunch" in the Active Diet
+    Then the default time of "Lunch" is 12:30
+    And "Brunch" still has its default time while a saved plan or an earlier day uses it
+
+  Scenario: Renaming keeps a default time the new name already has
+    Given the default time of "Brunch" is 12:30 and of "Lunch" is 13:45
+    When I rename Brunch to "Lunch" in the Active Diet
+    Then the default time of "Lunch" is still 13:45
+
+  Scenario Outline: A meal rename must be valid, and a refused rename changes nothing
+    Given the plan from 2026-11-01 has Brunch (Oats) then Dinner (Rice)
+    When I rename <meal> to "<new name>" from 2026-11-19
+    Then it is rejected with "<message>"
+    And the plan and the default times are unchanged
+
+    Examples:
+      | meal    | new name | message                          |
+      | Brunch  |          | Give the meal a name             |
+      | Brunch  | dinner   | Dinner is already in this plan   |
+      | Snack   | Lunch    | That meal is not in the plan     |

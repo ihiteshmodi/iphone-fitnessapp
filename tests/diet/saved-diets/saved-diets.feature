@@ -38,3 +38,22 @@ Feature: Saved diets
     When I add Rice 150 g to Dinner, update Oats to 120 g, and remove Lentils inside "High-protein 2-meal"
     Then "High-protein 2-meal" reflects the updated items and macros while the active plan remains untouched until applied
 
+
+  Scenario: Renaming a meal inside a saved diet changes only that saved diet
+    Given "High-protein 2-meal" and "Cut" are saved, both with a meal "Brunch"
+    When I rename Brunch to "Lunch" inside "High-protein 2-meal"
+    Then "High-protein 2-meal" has Lunch with all the items Brunch had, in the same place
+    And "Cut" and the active plan still have Brunch
+    And the default time of "Brunch" moves to "Lunch" when "Lunch" had none
+
+  Scenario Outline: A saved-diet meal rename must be valid, and a refused rename changes nothing
+    Given "High-protein 2-meal" is saved with Brunch and Dinner
+    When I rename <meal> to "<new name>" inside it
+    Then it is rejected with "<message>"
+    And the saved diet is unchanged
+
+    Examples:
+      | meal   | new name | message                        |
+      | Brunch |          | Give the meal a name           |
+      | Brunch | dinner   | Dinner is already in this diet |
+      | Snack  | Lunch    | That meal is not in the saved diet |

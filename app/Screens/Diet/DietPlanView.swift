@@ -88,6 +88,10 @@ final class DietPlanViewModel: ObservableObject {
         _ = run { try self.services.dietPlans.moveMeal(name, to: index + offset, from: self.editFrom) }
     }
 
+    func renameMeal(_ name: String, to newName: String) {
+        _ = run { try self.services.dietPlans.renameMeal(name, to: newName, from: self.editFrom) }
+    }
+
     func change(_ item: PlanItem, quantity: Double, cycle: CycleRule, meal: String) -> Bool {
         run {
             try self.services.dietPlans.changeItem(meal: item.meal, foodID: item.foodID, from: self.editFrom, quantity: quantity, cycle: cycle,
@@ -129,6 +133,7 @@ struct DietPlanView: View {
     @EnvironmentObject private var session: AppSession
     @State private var editing: PlanItem?
     @State private var addingToMeal: MealTarget?
+    @State private var renamingMeal: String?
     @State private var editingRules = false
     @State private var selectedPlannedMeal: DietMeal?
     @State private var exportedPlanURL: URL?
@@ -199,6 +204,10 @@ struct DietPlanView: View {
         }
         .sheet(item: $addingToMeal) { target in
             DietPlanItemSheet(services: services, model: model, item: nil, meal: target.name) { session.didChange() }
+        }
+        .mealRenameAlert(meal: $renamingMeal) { old, new in
+            model.renameMeal(old, to: new)
+            session.didChange()
         }
         .sheet(isPresented: $editingRules) { DietRulesSheet(model: model) { session.didChange() } }
         .sheet(isPresented: Binding(get: { exportedPlanURL != nil }, set: { if !$0 { exportedPlanURL = nil } })) {
@@ -272,6 +281,10 @@ struct DietPlanView: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("plan-meal-profile-\(meal.name)")
                 }
+                Button { renamingMeal = meal.name } label: { Image(systemName: "pencil") }
+                    .font(.system(size: 12, weight: .semibold))
+                    .accessibilityLabel("Rename \(meal.name)")
+                    .accessibilityIdentifier("plan-rename-\(meal.name)")
                 if model.mealNames.first != meal.name {
                     Button { model.moveMeal(meal.name, by: -1); session.didChange() } label: { Image(systemName: "arrow.up") }
                         .font(.system(size: 12, weight: .semibold))

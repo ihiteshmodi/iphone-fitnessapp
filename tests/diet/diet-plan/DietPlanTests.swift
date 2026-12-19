@@ -167,4 +167,76 @@ final class DietPlanTests: XCTestCase {
             XCTAssertEqual($0 as? ValidationError, ValidationError("That meal is not in the plan"))
         }
     }
+
+    // MARK: Renaming a meal
+
+    func testRenamingAMealKeepsItsItemsAndOnlyChangesDaysFromTheChosenDate() throws {
+        try start("2026-11-01", items: [("Brunch", oats, 1), ("Brunch", rice, 2), ("Brunch", lentils, 3), ("Dinner", rice, 4)])
+        try DietDayService(db).setEaten(true, meal: "Brunch", foodID: oats, on: date("2026-11-19"))
+
+        try plans.renameMeal("Brunch", to: " Lunch ", from: date("2026-11-19"))
+
+        let renamed = try XCTUnwrap(try plans.plan(inForceOn: date("2026-11-19")))
+        XCTAssertEqual(renamed.meals.map(\.name), ["Lunch", "Dinner"])
+        XCTAssertEqual(renamed.meals[0].items.map(\.foodID), [oats, rice, lentils])
+        XCTAssertEqual(renamed.meals[0].items.map(\.quantity), [1, 2, 3])
+        XCTAssertEqual(try plans.plan(inForceOn: date("2026-11-18"))?.meals.map(\.name), ["Brunch", "Dinner"])
+        let lunch = try XCTUnwrap(try DietDayService(db).day(date("2026-11-19")).meals.first { $0.name == "Lunch" })
+        XCTAssertEqual(lunch.lines.first { $0.foodID == oats }?.state, .eaten)
+    }
+
+    func testRenamingAMealCarriesTheMealTimeAndMarksOfTheDayToTheNewName() throws {
+        try start("2026-11-01", items: [("Brunch", oats, 1)])
+        let day = DietDayService(db)
+        try day.setMealAteAt("12:10", meal: "Brunch", on: date("2026-11-19"))
+        try day.setMealAteAt("11:55", meal: "Brunch", on: date("2026-11-18"))
+
+        try plans.renameMeal("Brunch", to: "Lunch", from: date("2026-11-19"))
+
+        XCTAssertEqual(try day.mealAteAt("Lunch", on: date("2026-11-19")), "12:10")
+        XCTAssertEqual(try day.mealAteAt("Brunch", on: date("2026-11-18")), "11:55", "earlier days keep their own name")
+    }
+
+    func testTheDefaultTimeMovesToTheNewNameOnlyWhenItHasNone() throws {
+        try start("2026-11-01", items: [("Brunch", oats, 1), ("Dinner", rice, 1)])
+        let defaults = AppDefaultsStore(db)
+        try defaults.setDefaultMealTime("12:30", forMeal: "Brunch")
+
+        try plans.renameMeal("Brunch", to: "Lunch", from: date("2026-11-19"))
+
+        XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Lunch"), "12:30")
+        XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Brunch"), "12:30", "an earlier day still uses the old name")
+
+        try defaults.setDefaultMealTime("19:00", forMeal: "Dinner")
+        try defaults.setDefaultMealTime("20:15", forMeal: "Supper")
+        try plans.renameMeal("Dinner", to: "Supper", from: date("2026-11-19"))
+        XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Supper"), "20:15")
+    }
+
+    func testARefusedRenameChangesNothing() throws {
+        try start("2026-11-01", items: [("Brunch", oats, 1), ("Dinner", rice, 1)])
+        try AppDefaultsStore(db).setDefaultMealTime("12:30", forMeal: "Brunch")
+        let cases: [(String, String, String)] = [
+            ("Brunch", "  ", "Give the meal a name"),
+            ("Brunch", "dinner", "Dinner is already in this plan"),
+            ("Snack", "Lunch", "That meal is not in the plan"),
+        ]
+        for (meal, name, message) in cases {
+            XCTAssertThrowsError(try plans.renameMeal(meal, to: name, from: date("2026-11-19")), message) {
+                XCTAssertEqual($0 as? ValidationError, ValidationError(message))
+            }
+        }
+        XCTAssertEqual(try plans.startDates(), [date("2026-11-01")])
+        XCTAssertEqual(try plans.plan(inForceOn: date("2026-11-19"))?.meals.map(\.name), ["Brunch", "Dinner"])
+        XCTAssertEqual(try AppDefaultsStore(db).mealDefaultRows(on: date("2026-11-19")).map(\.name), ["Brunch", "Dinner"])
+        XCTAssertEqual(try AppDefaultsStore(db).defaultMealTime(forMeal: "Lunch"), "13:30", "Lunch keeps its built-in time after a refused rename")
+    }
+
+    func testOnlyTheCapitalsOfAMealCanBeChanged() throws {
+        try start("2026-11-01", items: [("Brunch", oats, 1)])
+
+        try plans.renameMeal("Brunch", to: "brunch", from: date("2026-11-19"))
+
+        XCTAssertEqual(try plans.plan(inForceOn: date("2026-11-19"))?.meals.map(\.name), ["brunch"])
+    }
 }

@@ -101,4 +101,36 @@ final class SavedDietsTests: XCTestCase {
         // Active plan on 2026-11-19 was never mutated
         XCTAssertEqual(try summary(on: "2026-11-19").count, 2)
     }
+
+    func testRenamingAMealInASavedDietChangesOnlyThatDiet() throws {
+        let first = try saved.saveCurrent(as: "High-protein 2-meal", on: date("2026-11-19"))
+        let second = try saved.saveCurrent(as: "Cut", on: date("2026-11-19"))
+        try saved.addItem(toDiet: first, meal: "Brunch", foodID: rice, quantity: 150)
+        try AppDefaultsStore(db).setDefaultMealTime("12:30", forMeal: "Brunch")
+
+        try saved.renameMeal("Brunch", to: "Lunch", inDiet: first)
+
+        let renamed = try XCTUnwrap(try saved.all(inForceOn: date("2026-11-19")).first { $0.id == first })
+        XCTAssertEqual(renamed.meals.map(\.name), ["Lunch", "Dinner"])
+        XCTAssertEqual(renamed.meals[0].items.map(\.foodID), [oats, rice])
+        let other = try XCTUnwrap(try saved.all(inForceOn: date("2026-11-19")).first { $0.id == second })
+        XCTAssertEqual(other.meals.map(\.name), ["Brunch", "Dinner"])
+        XCTAssertEqual(try summary(on: "2026-11-19"), ["Brunch: \(oats) x 100.0", "Dinner: \(lentils) x 200.0"])
+        XCTAssertEqual(try AppDefaultsStore(db).defaultMealTime(forMeal: "Lunch"), "12:30")
+    }
+
+    func testARefusedSavedDietMealRenameChangesNothing() throws {
+        let id = try saved.saveCurrent(as: "High-protein 2-meal", on: date("2026-11-19"))
+        let cases: [(String, String, String)] = [
+            ("Brunch", "", "Give the meal a name"),
+            ("Brunch", "dinner", "Dinner is already in this diet"),
+            ("Snack", "Lunch", "That meal is not in the saved diet"),
+        ]
+        for (meal, name, message) in cases {
+            XCTAssertThrowsError(try saved.renameMeal(meal, to: name, inDiet: id), message) {
+                XCTAssertEqual($0 as? ValidationError, ValidationError(message))
+            }
+        }
+        XCTAssertEqual(try saved.all(inForceOn: date("2026-11-19")).first?.meals.map(\.name), ["Brunch", "Dinner"])
+    }
 }

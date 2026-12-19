@@ -563,6 +563,24 @@ public final class AppDefaultsStore {
         }
     }
 
+    /// After a meal is renamed: the new name takes over the old name's default time unless the owner already set one for it.
+    /// The old name keeps its default while any plan or saved diet still uses it. Runs inside the caller's transaction.
+    func carryMealDefault(from old: String, to new: String) throws {
+        let oldKey = AppDefaultsSnapshot.mealKey(old), newKey = AppDefaultsSnapshot.mealKey(new)
+        guard oldKey != newKey else { return }
+        let stored = try db.query("SELECT key FROM settings WHERE key LIKE ?", [.text(Self.mealPrefix + "%")]).map { $0.text("key") }
+        func storedKeys(for key: String) -> [String] {
+            stored.filter { AppDefaultsSnapshot.mealKey(String($0.dropFirst(Self.mealPrefix.count))) == key }
+        }
+        guard storedKeys(for: newKey).isEmpty, let hm = try load().mealTime(forMeal: old) else { return }
+        try put("\(Self.mealPrefix)\(new)", hm)
+        let stillUsed = try db.query("SELECT meal FROM diet_plan_items UNION SELECT meal FROM saved_diet_items")
+            .contains { AppDefaultsSnapshot.mealKey($0.text("meal")) == oldKey }
+        if !stillUsed {
+            for key in storedKeys(for: oldKey) { try db.execute("DELETE FROM settings WHERE key = ?", [.text(key)]) }
+        }
+    }
+
     /// One row per meal name in the Active Diet and the Saved Plans (names that match ignoring capitals, spaces and hyphens show once),
     /// each with the default time that Today and the meal-time prompt will use.
     public func mealDefaultRows(on day: ISODate) throws -> [MealDefaultRow] {

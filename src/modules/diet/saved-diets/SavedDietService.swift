@@ -184,6 +184,22 @@ public final class SavedDietService {
             ])
     }
 
+    /// Renames a meal inside one saved diet only; its items keep their place.
+    public func renameMeal(_ meal: String, to newName: String, inDiet dietId: Int) throws {
+        let target = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { throw ValidationError("Give the meal a name") }
+        try db.transaction {
+            let meals = try items(of: dietId).map(\.meal)
+            guard meals.contains(meal) else { throw ValidationError("That meal is not in the saved diet") }
+            if let clash = meals.first(where: { $0 != meal && $0.caseInsensitiveCompare(target) == .orderedSame }) {
+                throw ValidationError("\(clash) is already in this diet")
+            }
+            guard target != meal else { return }
+            try db.execute("UPDATE saved_diet_items SET meal = ? WHERE diet_id = ? AND meal = ?", [.text(target), .int(Int64(dietId)), .text(meal)])
+            try AppDefaultsStore(db).carryMealDefault(from: meal, to: target)
+        }
+    }
+
     public func removeItem(inDiet dietId: Int, itemID: Int) throws {
         try db.execute("DELETE FROM saved_diet_items WHERE diet_id = ? AND rowid = ?", [.int(Int64(dietId)), .int(Int64(itemID))])
     }

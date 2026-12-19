@@ -106,6 +106,25 @@ public final class DietPlanService {
         }
     }
 
+    /// Renames a meal in the plan from a date on; earlier days, other plans and saved diets keep the old name.
+    /// What was marked on the meal from that date until the next plan starts follows the new name, and so does its default time.
+    public func renameMeal(_ meal: String, to newName: String, from date: ISODate) throws {
+        let target = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { throw ValidationError("Give the meal a name") }
+        try db.transaction {
+            try ensurePlan(from: date)
+            let meals = try items(of: date).map(\.meal)
+            guard meals.contains(meal) else { throw ValidationError("That meal is not in the plan") }
+            if let clash = meals.first(where: { $0 != meal && $0.caseInsensitiveCompare(target) == .orderedSame }) {
+                throw ValidationError("\(clash) is already in this plan")
+            }
+            guard target != meal else { return }
+            try db.execute("UPDATE diet_plan_items SET meal = ? WHERE plan_from = ? AND meal = ?", [.text(target), .text(date.string), .text(meal)])
+            try moveDayRecords(of: meal, to: target, from: date)
+            try AppDefaultsStore(db).carryMealDefault(from: meal, to: target)
+        }
+    }
+
     public func removeItem(meal: String, foodID: Int, from date: ISODate) throws {
         try db.transaction {
             try ensurePlan(from: date)
@@ -151,6 +170,16 @@ public final class DietPlanService {
         meals.insert(moving, at: min(max(index, 0), meals.count))
         for (position, item) in meals.flatMap(\.items).enumerated() {
             try db.execute("UPDATE diet_plan_items SET position = ? WHERE id = ?", [.int(Int64(position + 1)), .int(Int64(item.id))])
+        }
+    }
+
+    private func moveDayRecords(of meal: String, to target: String, from date: ISODate) throws {
+        let nextStart = try db.query("SELECT MIN(effective_from) AS next FROM diet_plans WHERE effective_from > ?", [.text(date.string)]).first?.optionalText("next")
+        for table in ["diet_day_ticks", "diet_meal_times", "diet_meal_skips", "meal_walks"] {
+            var params: [SQLValue] = [.text(target), .text(meal), .text(date.string)]
+            var upTo = ""
+            if let nextStart { upTo = " AND day < ?"; params.append(.text(nextStart)) }
+            try db.execute("UPDATE OR REPLACE \(table) SET meal = ? WHERE meal = ? AND day >= ?\(upTo)", params)
         }
     }
 
