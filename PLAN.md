@@ -144,7 +144,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Feature: `tests/planning/calisthenics/calisthenics-progression.feature`,
   `tests/planning/exercise-detail/exercise-detail.feature`.
 
-- [ ] **T10 — Global live HR banner with per-section toggles (E6).**
+- [x] **T10 — Global live HR banner with per-section toggles (E6).** (63863a9) Note: tests are `tests/whoop/workout/HrBannerTests.swift` (scenarios at the end of the two feature files); the banner is `app/Screens/Workout/LiveHeartRateBanner.swift`. The More tab has no switch and never shows it. "Active" = today's workout with no end time (the same one the Workout screen shows); starting and finishing a workout now refresh the app so the banner appears and goes at once. No screen test written (UI-GATE).
   What: one banner above the tab content in `FitnessApp.swift`, reading the single shared `WhoopBLEManager`; visible
   **only while a workout is active**. Four toggles in Profiles & Defaults: Workout, Body, Diet, Progress. Defaults:
   **Workout on; Body, Diet, Progress off**.
