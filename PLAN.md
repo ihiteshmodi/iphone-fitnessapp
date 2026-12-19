@@ -125,7 +125,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Feature: `tests/diet/diet-plan/diet-plan.feature`, `tests/diet/saved-diets/saved-diets.feature`.
   Do this after T2.
 
-- [ ] **T8 — Export blank / sample food template (.json) (E5).**
+- [x] **T8 — Export blank / sample food template (.json) (E5).** (1eb9ca4) Note: no `cost` block exists in the importer; cost comes from `price` + `pack_size`, which are in the template. Required fields are `name` and `unit` only (the importer already defaulted everything else, and existing files rely on that). The template is one blank food inside `foods` plus a `_help` block, so unedited it is refused for the missing name. Scenarios are at the end of `tests/diet/food-json/plan-export-and-food-import.feature`; code in `FoodJsonSchema.swift`.
   What: in Food Import/Export, "Export Blank / Sample Food Template (.json)" produced from the real food JSON schema
   (so it cannot drift): one object with every field (name, kind, unit, base_quantity, estimate_grams, label_calories,
   protein, carbs, fat, fiber, sat_fat, sodium, `amino_acids`, `fatty_acids_and_other`, `vitamins`, `minerals`,
