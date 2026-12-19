@@ -96,7 +96,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
 
 ### B. New features
 
-- [ ] **T6 — Diet → Daily Targets: Protein, Carbohydrates, Fat breakdown rows (E4).**
+- [x] **T6 — Diet → Daily Targets: Protein, Carbohydrates, Fat breakdown rows (E4).** (42b1a13) Note: the three rows show grams only, no target bar (no carbs target exists; protein/fat have minimums/ranges elsewhere).
   What: right below the Dietary Fiber breakdown, three more collapsed-by-default rows with grams per food, largest first,
   same look as Fiber.
   Example: protein 140 g from chicken 62 g, whey 30 g, … sums to the total.
