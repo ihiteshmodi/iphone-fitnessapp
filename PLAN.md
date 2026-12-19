@@ -68,7 +68,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Schema: none (keys stay `app_default.meal_time.<name>`; lookup normalises on read, old keys keep working).
   Note for the report: the owner's saved defaults also hold `Snack 07:00` and `Dinner 17:00`; ask if intended.
 
-- [ ] **T3 — Zone-change alert OFF stops waking the screen (D2-A).**
+- [x] **T3 — Zone-change alert OFF stops waking the screen (D2-A).** (310e1e9)
   What: when "Wake Screen / Banner on HR Zone Change" is OFF, post **no** zone-change notification at all (and no alert
   sound). The in-app HR/zone display and the silent live card keep updating. Vibrate toggle stays independent.
   Example: toggle OFF, HR crosses Zone 2→3: no notification is posted; the zone chip in the app changes.
