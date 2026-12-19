@@ -113,7 +113,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   scenarios), NOT in the two files above. Tests: `tests/diet/meal-profile/MealProfileTests.swift`. New code: `macroRows` /
   `DailyMacroBreakdownRow` in `src/modules/diet/meal-profile/MealProfileEvaluator.swift`, rows in `app/Screens/Diet/DailyTargetsView.swift`.
 
-- [ ] **T7 — Rename a meal section in Active Diet and Saved Plans (D3-A).**
+- [x] **T7 — Rename a meal section in Active Diet and Saved Plans (D3-A).** (eb7475a) Note: the default time is copied to the new name (only if the owner never set one there) and the old one stays while any plan or saved diet still uses the old name; "Lunch" counts as having a default only when the owner saved one, not the built-in 13:30.
   What: inline Rename. It changes only the plan/Active Diet where it was tapped (other plans and past days keep their
   names). If the new name already exists in that plan it is refused with a short message. The meal's default time
   (T2) moves to the new name.
