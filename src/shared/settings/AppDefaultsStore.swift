@@ -366,6 +366,8 @@ extension AppDefaultsSnapshot {
 public struct MealDefaultRow: Equatable, Sendable {
     public let name: String
     public let hm: String
+    /// A time was saved for this name (as opposed to the built-in or guessed one), so it can be removed.
+    public let hasSavedTime: Bool
 }
 
 /// Single editable persistence store for all training, diet cutoff, WHOOP coaching, HIIT preset, and silent alarm defaults.
@@ -584,12 +586,44 @@ public final class AppDefaultsStore {
     /// One row per meal name in the Active Diet and the Saved Plans (names that match ignoring capitals, spaces and hyphens show once),
     /// each with the default time that Today and the meal-time prompt will use.
     public func mealDefaultRows(on day: ISODate) throws -> [MealDefaultRow] {
+        let saved = Set(try savedMealTimeNames().map { AppDefaultsSnapshot.mealKey($0.name) })
+        return try currentMealNames(on: day)
+            .map { MealDefaultRow(name: $0, hm: try defaultMealTime(forMeal: $0), hasSavedTime: saved.contains(AppDefaultsSnapshot.mealKey($0))) }
+    }
+
+    /// Saved times for meal names that are in neither the Active Diet nor a Saved Plan (for instance a meal that only an earlier plan had).
+    /// A meal added later under the same name would pick the time up again, so they are listed to be removed. Built-in names are left out.
+    public func otherSavedMealTimes(on day: ISODate) throws -> [MealDefaultRow] {
+        let current = Set(try currentMealNames(on: day).map(AppDefaultsSnapshot.mealKey))
+        let builtIn = Set(AppDefaultsSnapshot().defaultMealTimes.keys.map(AppDefaultsSnapshot.mealKey))
+        return try savedMealTimeNames()
+            .filter { !current.contains(AppDefaultsSnapshot.mealKey($0.name)) && !builtIn.contains(AppDefaultsSnapshot.mealKey($0.name)) }
+            .map { MealDefaultRow(name: $0.name, hm: $0.hm, hasSavedTime: true) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Forgets the time saved for a meal name; it goes back to the built-in time for that name, or the usual fallback.
+    public func removeDefaultMealTime(forMeal meal: String) throws {
+        let key = AppDefaultsSnapshot.mealKey(meal)
+        try db.transaction {
+            for row in try db.query("SELECT key FROM settings WHERE key LIKE ?", [.text(Self.mealPrefix + "%")])
+            where AppDefaultsSnapshot.mealKey(String(row.text("key").dropFirst(Self.mealPrefix.count))) == key {
+                try db.execute("DELETE FROM settings WHERE key = ?", [.text(row.text("key"))])
+            }
+        }
+    }
+
+    private func currentMealNames(on day: ISODate) throws -> [String] {
         var names = try DietPlanService(db).plan(inForceOn: day)?.meals.map(\.name) ?? []
         names += try db.query("SELECT meal FROM saved_diet_items ORDER BY diet_id, position").map { $0.text("meal") }
         var seen = Set<String>()
-        return try names
-            .filter { seen.insert(AppDefaultsSnapshot.mealKey($0)).inserted }
-            .map { MealDefaultRow(name: $0, hm: try defaultMealTime(forMeal: $0)) }
+        return names.filter { seen.insert(AppDefaultsSnapshot.mealKey($0)).inserted }
+    }
+
+    private func savedMealTimeNames() throws -> [(name: String, hm: String)] {
+        try db.query("SELECT key, value FROM settings WHERE key LIKE ?", [.text(Self.mealPrefix + "%")])
+            .map { (String($0.text("key").dropFirst(Self.mealPrefix.count)), $0.text("value")) }
+            .filter { !$0.0.isEmpty }
     }
 
     // MARK: HIIT Presets CRUD

@@ -343,6 +343,7 @@ struct AppDefaultsView: View {
     @State private var useManualHrZones = false
     @State private var manualZoneFloors: [Int] = [110, 128, 146, 164, 178]
     @State private var mealRows: [MealDefaultRow] = []
+    @State private var otherMealTimes: [MealDefaultRow] = []
     @State private var mealHmText: [String: String] = [:]
     @State private var warmupSet1Pct: Int = 70
     @State private var warmupSet2Pct: Int = 90
@@ -602,6 +603,27 @@ struct AppDefaultsView: View {
                             set: { mealHmText[row.name] = $0 }))
                             .multilineTextAlignment(.trailing)
                             .accessibilityIdentifier("defaults-meal-time-\(AppDefaultsSnapshot.mealKey(row.name))")
+                        if row.hasSavedTime {
+                            Button { removeSavedMealTime(row.name) } label: { Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted) }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Remove saved time for \(row.name)")
+                                .accessibilityIdentifier("defaults-meal-time-remove-\(AppDefaultsSnapshot.mealKey(row.name))")
+                        }
+                    }
+                }
+                if !otherMealTimes.isEmpty {
+                    Text("Saved times for meals not in any current plan. A new meal with the same name would use them.")
+                        .font(.system(size: 12)).foregroundColor(Theme.muted)
+                    ForEach(otherMealTimes, id: \.name) { row in
+                        HStack {
+                            Text(row.name)
+                            Spacer()
+                            Text(row.hm).foregroundColor(Theme.muted)
+                            Button { removeSavedMealTime(row.name) } label: { Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted) }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Remove saved time for \(row.name)")
+                                .accessibilityIdentifier("defaults-other-meal-time-remove-\(AppDefaultsSnapshot.mealKey(row.name))")
+                        }
                     }
                 }
                 Stepper("Meal-to-sleep warn: \(Format.number(snap.mealToSleepWarnHours, maxDecimals: 1))h (opt 4–6h)",
@@ -685,6 +707,7 @@ struct AppDefaultsView: View {
         if let loaded = try? services.appDefaults.load() {
             snap = loaded
             mealRows = (try? services.appDefaults.mealDefaultRows(on: today)) ?? []
+            otherMealTimes = (try? services.appDefaults.otherSavedMealTimes(on: today)) ?? []
             mealHmText = [:]
             oneMileMaxHrText = loaded.oneMileTrialMaxHr.map(String.init) ?? ""
             if let manual = loaded.manualHrZoneBounds, manual.count == 5 {
@@ -748,6 +771,22 @@ struct AppDefaultsView: View {
         }
     }
 
+    /// Takes effect at once, like deleting a HIIT preset; times typed in the other rows stay in the form until Save.
+    private func removeSavedMealTime(_ name: String) {
+        do {
+            let key = AppDefaultsSnapshot.mealKey(name)
+            try services.appDefaults.removeDefaultMealTime(forMeal: name)
+            for existing in snap.defaultMealTimes.keys where AppDefaultsSnapshot.mealKey(existing) == key { snap.defaultMealTimes[existing] = nil }
+            mealHmText[name] = nil
+            let today = services.clock.today()
+            mealRows = try services.appDefaults.mealDefaultRows(on: today)
+            otherMealTimes = try services.appDefaults.otherSavedMealTimes(on: today)
+            session.didChange()
+        } catch {
+            errorMessage = (error as? ValidationError)?.message ?? error.localizedDescription
+        }
+    }
+
     private func save() {
         do {
             let today = services.clock.today()
@@ -793,6 +832,7 @@ struct AppDefaultsView: View {
             try services.settings.setDeloadEnabled(deloadEnabled)
 
             mealRows = try services.appDefaults.mealDefaultRows(on: today)
+            otherMealTimes = try services.appDefaults.otherSavedMealTimes(on: today)
             mealHmText = [:]
             savedBanner = true
             session.didChange()

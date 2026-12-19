@@ -105,4 +105,48 @@ final class MealDefaultTimeTests: XCTestCase {
 
         XCTAssertEqual(try diet.mealAteAt("Brunch", on: today), "08:05")
     }
+
+    func testASavedTimeCanBeRemovedAndABrandNewMealOfTheSameNameUsesTheSavedTimeUntilThen() throws {
+        let db = try Database.inMemory()
+        let defaults = AppDefaultsStore(db)
+        try defaults.setDefaultMealTime("06:15", forMeal: "Doremon")
+        try seedPlans(db)
+
+        let before = try XCTUnwrap(try defaults.mealDefaultRows(on: today).first { $0.name == "Doremon" })
+        XCTAssertEqual(before.hm, "06:15")
+        XCTAssertTrue(before.hasSavedTime)
+
+        try defaults.removeDefaultMealTime(forMeal: "doremon")
+
+        let after = try XCTUnwrap(try defaults.mealDefaultRows(on: today).first { $0.name == "Doremon" })
+        XCTAssertEqual(after.hm, try defaults.load().fallbackMealTimeHm)
+        XCTAssertFalse(after.hasSavedTime)
+    }
+
+    func testSavedTimesOfMealsNotInAnyCurrentPlanAreListedButBuiltInNamesAreNot() throws {
+        let db = try Database.inMemory()
+        try seedPlans(db)
+        let defaults = AppDefaultsStore(db)
+        try defaults.setDefaultMealTime("06:15", forMeal: "Old Shake")
+        try defaults.setDefaultMealTime("07:00", forMeal: "Pre-Workout")
+        try defaults.setDefaultMealTime("11:00", forMeal: "Lunch")
+
+        let unused = try defaults.otherSavedMealTimes(on: today)
+
+        XCTAssertEqual(unused.map(\.name), ["Old Shake"])
+        XCTAssertEqual(unused.map(\.hm), ["06:15"])
+        try defaults.removeDefaultMealTime(forMeal: "Old Shake")
+        XCTAssertEqual(try defaults.otherSavedMealTimes(on: today), [])
+        XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Pre Workout"), "07:00", "other saved times stay")
+    }
+
+    func testRemovingTheSavedTimeOfABuiltInMealNameBringsBackItsBuiltInTime() throws {
+        let db = try Database.inMemory()
+        let defaults = AppDefaultsStore(db)
+        try defaults.setDefaultMealTime("06:00", forMeal: "Brunch")
+
+        try defaults.removeDefaultMealTime(forMeal: "Brunch")
+
+        XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Brunch"), "12:30")
+    }
 }

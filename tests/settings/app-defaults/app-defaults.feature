@@ -53,3 +53,23 @@ Feature: Centralized AppDefaultsStore, Meal Timestamps (ate_at), Check-In Cutoff
   Scenario: The zone-change switches explain what they do
     When I open Profiles & Defaults
     Then "Wake Screen / Banner on HR Zone Change" says that off means no zone-change notification at all, and "Vibrate on HR Zone Change" says it vibrates the phone on its own
+
+  Scenario: A saved default time can be removed, and a meal name that comes back uses the saved time until it is removed
+    Given I saved 06:15 for "Doremon" and no plan has a meal called "Doremon" any more
+    When I add a new meal "Doremon" to the plan
+    Then its default time is 06:15, the time saved before
+    And its row in Profiles & Defaults has a "Remove saved time" button
+    When I tap it
+    Then "Doremon" has no saved time and its default is the usual fallback
+
+  Scenario: Saved times for meals that are not in the Active Diet or the Saved Plans are listed so they can be removed
+    Given I saved 06:15 for "Doremon", which is only in an earlier plan, and 07:00 for "Pre-Workout", which is in the Active Diet
+    When I open Profiles & Defaults
+    Then "Doremon 06:15" is listed under "Saved times for meals not in any current plan" with a remove button
+    And the built-in meal names (Breakfast, Brunch, Lunch, Snack, Pre-Workout, Post-Workout, Dinner) are never listed there
+    And removing it leaves every other saved time unchanged
+
+  Scenario: Removing the saved time of a built-in meal name brings back its built-in time
+    Given I saved 06:00 for Brunch
+    When I remove the saved time of Brunch
+    Then the default of Brunch is the built-in 12:30
