@@ -102,6 +102,17 @@ public struct ZoneChangeAlerts: Equatable, Sendable {
 public struct LiveWorkoutLockScreenDecision: Equatable, Sendable {
     public let shouldPublish: Bool
     public let playAlertSound: Bool
+    /// True only for a zone-change banner the owner asked for; every other card update is passive (no sound, no screen wake).
+    public let isZoneAlert: Bool
+    /// Vibrates the phone directly, for a zone change when only "Vibrate" is on (no notification is posted).
+    public let vibratePhone: Bool
+
+    public init(shouldPublish: Bool, playAlertSound: Bool = false, isZoneAlert: Bool = false, vibratePhone: Bool = false) {
+        self.shouldPublish = shouldPublish
+        self.playAlertSound = playAlertSound
+        self.isZoneAlert = isZoneAlert
+        self.vibratePhone = vibratePhone
+    }
 }
 
 /// Throttles Lock-Screen `UNUserNotificationCenter` updates strictly to Zone transitions + periodic 15-second refreshes.
@@ -119,25 +130,28 @@ public struct LiveWorkoutLockScreenThrottler: Equatable, Sendable {
         lastZoneIndex = nil
     }
 
-    /// A zone change is announced on the lock screen only when the owner switched that on (`alerts`); otherwise it is silent
-    /// and the in-app display simply follows. Periodic refreshes and the first sample are unaffected.
+    /// A zone change posts a notification only when "Wake Screen / Banner" is on; with it off nothing is posted (no banner, no sound)
+    /// and the in-app display simply follows. "Vibrate" works on its own: with the banner off it vibrates the phone directly,
+    /// with the banner on the banner's sound does it. Periodic refreshes and the first sample are silent cards.
     public mutating func evaluate(tsSec: Int64, zoneIndex: Int, alerts: ZoneChangeAlerts = .silent) -> LiveWorkoutLockScreenDecision {
         guard let prevSec = lastPublishedSec, let prevZone = lastZoneIndex else {
             lastPublishedSec = tsSec
             lastZoneIndex = zoneIndex
-            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: false)
+            return LiveWorkoutLockScreenDecision(shouldPublish: true)
         }
         if zoneIndex != prevZone {
             lastZoneIndex = zoneIndex
-            guard alerts.vibrate || alerts.wakeScreen else { return LiveWorkoutLockScreenDecision(shouldPublish: false, playAlertSound: false) }
+            guard alerts.wakeScreen else {
+                return LiveWorkoutLockScreenDecision(shouldPublish: false, vibratePhone: alerts.vibrate)
+            }
             lastPublishedSec = tsSec
-            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: alerts.vibrate)
+            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: alerts.vibrate, isZoneAlert: true)
         }
         if (tsSec - prevSec) >= refreshIntervalSec {
             lastPublishedSec = tsSec
-            return LiveWorkoutLockScreenDecision(shouldPublish: true, playAlertSound: false)
+            return LiveWorkoutLockScreenDecision(shouldPublish: true)
         }
-        return LiveWorkoutLockScreenDecision(shouldPublish: false, playAlertSound: false)
+        return LiveWorkoutLockScreenDecision(shouldPublish: false)
     }
 }
 

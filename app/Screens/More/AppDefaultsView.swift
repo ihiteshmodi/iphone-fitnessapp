@@ -514,7 +514,7 @@ struct AppDefaultsView: View {
                     .accessibilityIdentifier("defaults-zone-vibrate")
                 Toggle("Wake Screen / Banner on HR Zone Change", isOn: $snap.zoneChangeAlerts.wakeScreen)
                     .accessibilityIdentifier("defaults-zone-wake")
-                Text("Both off: crossing between zones (for example Z1 ↔ Z2) only changes the in-app display. HIIT and Hold timer buzzes always stay on.")
+                Text("Wake Screen off: no zone-change notification is posted at all, the zone chip in the app just follows. Vibrate works on its own and vibrates the phone. HIIT and Hold timer buzzes always stay on.")
                     .font(.system(size: 12)).foregroundColor(Theme.muted)
             }
 

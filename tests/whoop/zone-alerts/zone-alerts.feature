@@ -8,14 +8,24 @@ Feature: Zone changes are silent unless I ask
     Then the in-app display changes, the phone does not vibrate and no zone-change banner is posted
 
   Scenario: Vibrate on zone change only
-    Given "Vibrate on HR Zone Change" is on
+    Given "Vibrate on HR Zone Change" is on and "Wake Screen / Banner on HR Zone Change" is off
     When I cross into Zone 4
-    Then the lock-screen card is updated with the alert sound, which vibrates
+    Then the phone vibrates, but no zone-change notification is posted and no alert sound is played
 
   Scenario: Wake screen on zone change only
-    Given "Wake Screen / Banner on HR Zone Change" is on
+    Given "Wake Screen / Banner on HR Zone Change" is on and "Vibrate on HR Zone Change" is off
     When I cross into Zone 4
-    Then the lock-screen card is updated without a sound
+    Then a zone-change notification is posted as a time-sensitive banner, without a sound
+
+  Scenario: Wake screen and vibrate both on
+    Given both switches are on
+    When I cross into Zone 4
+    Then one time-sensitive banner is posted with the alert sound, and the phone is not vibrated a second time
+
+  Scenario: Wake screen off keeps the live card silent
+    Given "Wake Screen / Banner on HR Zone Change" is off
+    When the live card refreshes at the start of the workout and every 15 seconds
+    Then it is posted as a passive notification (no sound, no screen wake) and the in-app zone chip keeps following my heart rate
 
   Scenario: Timers are not affected
     Given both switches are off

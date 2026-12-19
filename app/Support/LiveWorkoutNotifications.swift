@@ -1,5 +1,6 @@
 import FitnessCore
 import Foundation
+import AudioToolbox
 import UserNotifications
 
 /// LiveContainer-safe local notification adapter for 1-second Lock Screen workout HR updates (zero ActivityKit / Live Activities).
@@ -19,7 +20,17 @@ final class LiveWorkoutNotificationDispatcher: NSObject, UNUserNotificationCente
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    func updateLiveWorkoutCard(hero: LiveWorkoutHeroPresentation, playAlertSound: Bool = false) {
+    /// Applies one throttler decision: a direct phone vibration, and/or a notification update (passive unless it is a zone alert).
+    func apply(_ decision: LiveWorkoutLockScreenDecision, hero: LiveWorkoutHeroPresentation) {
+        if decision.vibratePhone {
+            AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+        }
+        if decision.shouldPublish {
+            updateLiveWorkoutCard(hero: hero, playAlertSound: decision.playAlertSound, isZoneAlert: decision.isZoneAlert)
+        }
+    }
+
+    func updateLiveWorkoutCard(hero: LiveWorkoutHeroPresentation, playAlertSound: Bool = false, isZoneAlert: Bool = false) {
         let content = UNMutableNotificationContent()
         content.title = hero.lockScreenTitle
         content.body = hero.lockScreenSubtitle
@@ -27,7 +38,8 @@ final class LiveWorkoutNotificationDispatcher: NSObject, UNUserNotificationCente
             content.sound = .default
         }
         if #available(iOS 15.0, *) {
-            content.interruptionLevel = .timeSensitive
+            // Only a zone alert the owner switched on may wake the screen; the live card refresh stays passive.
+            content.interruptionLevel = isZoneAlert ? .timeSensitive : .passive
             content.relevanceScore = 1.0
         }
         let request = UNNotificationRequest(
@@ -38,7 +50,7 @@ final class LiveWorkoutNotificationDispatcher: NSObject, UNUserNotificationCente
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 
-    func updateLiveWorkoutCard(bpm: Int?, zoneIndex: Int, elapsedSec: Int, sport: String, playAlertSound: Bool = false) {
+    func updateLiveWorkoutCard(bpm: Int?, zoneIndex: Int, elapsedSec: Int, sport: String, playAlertSound: Bool = false, isZoneAlert: Bool = false) {
         let content = UNMutableNotificationContent()
         let elapsedText = String(format: "%02d:%02d", max(0, elapsedSec) / 60, max(0, elapsedSec) % 60)
         if let bpm, bpm > 0 {
@@ -53,7 +65,8 @@ final class LiveWorkoutNotificationDispatcher: NSObject, UNUserNotificationCente
             content.sound = .default
         }
         if #available(iOS 15.0, *) {
-            content.interruptionLevel = .timeSensitive
+            // Only a zone alert the owner switched on may wake the screen; the live card refresh stays passive.
+            content.interruptionLevel = isZoneAlert ? .timeSensitive : .passive
             content.relevanceScore = 1.0
         }
         let request = UNNotificationRequest(

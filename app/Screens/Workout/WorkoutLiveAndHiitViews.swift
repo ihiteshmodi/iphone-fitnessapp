@@ -118,11 +118,8 @@ struct WorkoutWhoopLiveBar: View {
                 }
                 let hero = currentHeroPresentation(active: active, bpm: bpm, nowSec: nowSec)
                 let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
-                if decision.shouldPublish && !heroOnly {
-                    LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
-                        hero: hero,
-                        playAlertSound: decision.playAlertSound
-                    )
+                if !heroOnly {
+                    LiveWorkoutNotificationDispatcher.shared.apply(decision, hero: hero)
                 }
             } else if let bpm = whoop.liveHrBpm, bpm > 0 {
                 recentHrSpark.append(Double(bpm))
@@ -445,12 +442,7 @@ struct WorkoutWhoopLiveBar: View {
             guard let active = activeSession else { return }
             let hero = currentHeroPresentation(active: active, bpm: bpm, nowSec: tsSec)
             let decision = lockScreenThrottler.evaluate(tsSec: tsSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
-            if decision.shouldPublish {
-                LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
-                    hero: hero,
-                    playAlertSound: decision.playAlertSound
-                )
-            }
+            LiveWorkoutNotificationDispatcher.shared.apply(decision, hero: hero)
         }
     }
 
@@ -551,11 +543,7 @@ struct WorkoutWhoopLiveBar: View {
             activeSession = res.session
             let hero = currentHeroPresentation(active: res.session, bpm: whoop.liveHrBpm, nowSec: nowSec)
             let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
-            if decision.shouldPublish {
-                LiveWorkoutNotificationDispatcher.shared.updateLiveWorkoutCard(
-                    hero: hero, playAlertSound: false
-                )
-            }
+            LiveWorkoutNotificationDispatcher.shared.apply(decision, hero: hero)
         }
     }
 

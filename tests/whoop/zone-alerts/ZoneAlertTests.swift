@@ -15,18 +15,43 @@ final class ZoneAlertTests: XCTestCase {
         XCTAssertFalse(decision.playAlertSound)
     }
 
-    func testVibrateOnlyPublishesWithTheAlertSound() {
+    func testVibrateOnlyVibratesThePhoneButPostsNoNotificationAndNoSound() {
         let decision = zoneChange(ZoneChangeAlerts(vibrate: true, wakeScreen: false))
 
-        XCTAssertTrue(decision.shouldPublish)
-        XCTAssertTrue(decision.playAlertSound)
+        XCTAssertFalse(decision.shouldPublish)
+        XCTAssertFalse(decision.playAlertSound)
+        XCTAssertTrue(decision.vibratePhone)
     }
 
-    func testWakeScreenOnlyPublishesWithoutASound() {
+    func testWakeScreenOnlyPostsATimeSensitiveBannerWithoutASound() {
         let decision = zoneChange(ZoneChangeAlerts(vibrate: false, wakeScreen: true))
 
         XCTAssertTrue(decision.shouldPublish)
+        XCTAssertTrue(decision.isZoneAlert)
         XCTAssertFalse(decision.playAlertSound)
+        XCTAssertFalse(decision.vibratePhone)
+    }
+
+    func testBothOnPostsOneBannerWithTheSoundAndDoesNotVibrateASecondTime() {
+        let decision = zoneChange(ZoneChangeAlerts(vibrate: true, wakeScreen: true))
+
+        XCTAssertTrue(decision.shouldPublish)
+        XCTAssertTrue(decision.isZoneAlert)
+        XCTAssertTrue(decision.playAlertSound)
+        XCTAssertFalse(decision.vibratePhone)
+    }
+
+    func testFirstSampleAndPeriodicRefreshAreSilentCardsNotZoneAlerts() {
+        var throttler = LiveWorkoutLockScreenThrottler(refreshIntervalSec: 15)
+        let first = throttler.evaluate(tsSec: 1_000, zoneIndex: 2, alerts: .silent)
+        let refresh = throttler.evaluate(tsSec: 1_016, zoneIndex: 2, alerts: .silent)
+
+        for decision in [first, refresh] {
+            XCTAssertTrue(decision.shouldPublish)
+            XCTAssertFalse(decision.isZoneAlert)
+            XCTAssertFalse(decision.playAlertSound)
+            XCTAssertFalse(decision.vibratePhone)
+        }
     }
 
     func testASilentZoneChangeIsRememberedSoItIsNotAnnouncedLater() {

@@ -49,3 +49,7 @@ Feature: Centralized AppDefaultsStore, Meal Timestamps (ate_at), Check-In Cutoff
     Given the default for Brunch is 12:30
     When I save 25:99 for Brunch
     Then I see "Time for Brunch must be HH:MM (00:00–23:59)" and Brunch is still 12:30
+
+  Scenario: The zone-change switches explain what they do
+    When I open Profiles & Defaults
+    Then "Wake Screen / Banner on HR Zone Change" says that off means no zone-change notification at all, and "Vibrate on HR Zone Change" says it vibrates the phone on its own
