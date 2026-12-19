@@ -123,6 +123,20 @@ struct DietFoodsView: View {
             .buttonStyle(PrimaryButtonStyle(ghost: true))
             .font(.system(size: 12.5))
 
+            Button("Export Blank / Sample Food Template (.json)") {
+                do {
+                    let data = try FoodDietJsonService(services.db).exportFoodTemplateJSON()
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("food-template.json")
+                    try data.write(to: url, options: .atomic)
+                    sharedFoodJsonURL = url
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle(ghost: true))
+            .font(.system(size: 12.5))
+            .accessibilityIdentifier("foods-export-template-button")
+
             if let jsonStatusBanner {
                 Text(jsonStatusBanner)
                     .font(.system(size: 12, weight: .semibold))

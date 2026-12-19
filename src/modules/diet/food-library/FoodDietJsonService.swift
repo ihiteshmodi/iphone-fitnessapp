@@ -71,14 +71,6 @@ public final class FoodDietJsonService {
         let gl = Self.glycemicLoadPerBase(food: food, book: book)
         let costObj = try? book.cost(of: food.id, quantity: d.baseQuantity)
 
-        func groupDict(_ group: NutrientGroup) -> [String: Any] {
-            var out: [String: Any] = [:]
-            for n in Nutrient.allCases where n.group == group {
-                out[n.rawValue] = d.nutrients[n] ?? NSNull()
-            }
-            return out
-        }
-
         var flatNutrients: [String: Double] = [:]
         for (n, v) in d.nutrients {
             flatNutrients[n.rawValue] = v
@@ -108,13 +100,10 @@ public final class FoodDietJsonService {
             "estimate_grams": d.estimateGrams ?? NSNull(),
             "omega3_form": d.omega3Form?.rawValue ?? NSNull(),
             "notes": d.notes ?? NSNull(),
-            "amino_acids": groupDict(.aminoAcids),
-            "fatty_acids_and_other": groupDict(.fatTypes).merging(groupDict(.omega)) { a, _ in a }.merging(groupDict(.alcoholCaffeine)) { a, _ in a },
-            "vitamins": groupDict(.vitamins),
-            "minerals": groupDict(.minerals),
-            "compounds": groupDict(.compounds),
             "nutrients": flatNutrients,
         ]
+
+        row.merge(FoodJsonSchema.sections { d.nutrients[$0] }) { _, section in section }
 
         if food.isRecipe {
             let lines = book.lines[food.id] ?? []
@@ -128,6 +117,19 @@ public final class FoodDietJsonService {
             }
         }
         return row
+    }
+
+    /// A file with one blank food, built from the same field list the importer checks and the same nutrient list the export writes.
+    /// Fill in the food (or add more objects to `foods`) and import it; `_help` and the calculated fields are ignored.
+    public func exportFoodTemplateJSON() throws -> Data {
+        var help: [String: Any] = [
+            "required": FoodJsonSchema.requiredKeys,
+            "fields": Dictionary(uniqueKeysWithValues: FoodJsonSchema.fields.map { ($0.key, $0.help) })
+                .merging(FoodJsonSchema.sectionHelp) { a, _ in a },
+        ]
+        help["notes"] = "Add more food objects to \"foods\" to import several foods at once. Remove any field you do not know; a blank is unknown, never 0."
+        let payload: [String: Any] = ["schema_version": 1, "_help": help, "foods": [FoodJsonSchema.blankFood()]]
+        return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
     }
 
     public func exportJSON(on day: ISODate) throws -> Data {
@@ -337,6 +339,12 @@ public final class FoodDietJsonService {
             return merged
         }
 
+        for (index, dict) in foodDicts.enumerated() {
+            for key in FoodJsonSchema.requiredKeys where ((dict[key] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw ValidationError("Food \(index + 1) is missing the required field \"\(key)\"")
+            }
+        }
+
         return try db.transaction {
             let lib = FoodLibrary(db)
             var created = 0
@@ -347,7 +355,6 @@ public final class FoodDietJsonService {
 
             for fDict in foodDicts {
                 let rawName = ((fDict["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !rawName.isEmpty else { throw ValidationError("Every food in JSON must have a non-empty name") }
                 let kindStr = ((fDict["kind"] as? String) ?? "food").lowercased()
                 guard let kind = FoodKind(rawValue: kindStr) else {
                     throw ValidationError("Unsupported food kind '\(kindStr)' on \(rawName)")

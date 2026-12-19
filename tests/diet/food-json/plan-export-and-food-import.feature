@@ -22,3 +22,35 @@ Feature: Per-plan JSON export and single-food import
     When I import it
     Then I am asked "Override existing food data or keep current?"
     And with several clashes I can choose Override all, Keep all or Review each
+
+  Scenario: Export a blank food template
+    When I export the blank food template
+    Then the file has one food object with every field the food export writes (name, kind, unit, base_qty, estimate_grams, label_calories, protein, carbs, fat, fiber, sat_fat, sodium, price, pack_size, pieces_per_pack, piece_weight, recipe_makes, glycemic_index, omega3_form, notes, amino_acids, fatty_acids_and_other, vitamins, minerals, compounds, recipe_ingredients)
+    And the calculated fields (calories, glycemic load and cost per base quantity) are there too, marked as ignored on import
+    And a help block names the required fields (name, unit), says what each optional field is and what it is when left out
+    And a food added to the "foods" list in the file imports like any other food
+
+  Scenario: A filled-in template creates the food
+    Given I exported the blank template and typed the name "Sample Lentils" and protein 9
+    When I import it
+    Then "Sample Lentils" is created with protein 9 and nothing else changes
+
+  Scenario: The template cannot drift from the real export
+    Given a food with every nutrient filled in
+    When I export the full JSON and the blank template
+    Then every field of the exported food appears in the template, except the flat "nutrients" copy
+    And every nutrient the app knows is listed in its group in the template, left empty
+
+  Scenario Outline: A food missing a required field is refused with the field name
+    Given a file with a food that has no <field>
+    When I import it
+    Then it is rejected with "<message>" and no food is added
+
+    Examples:
+      | field | message                                     |
+      | name  | Food 1 is missing the required field "name" |
+      | unit  | Food 1 is missing the required field "unit" |
+
+  Scenario: The unedited blank template is refused instead of adding an empty food
+    When I import the blank template as it was exported
+    Then it is rejected with 'Food 1 is missing the required field "name"'

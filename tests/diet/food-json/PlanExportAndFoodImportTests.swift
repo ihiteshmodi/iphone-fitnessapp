@@ -110,4 +110,96 @@ final class PlanExportAndFoodImportTests: XCTestCase {
         XCTAssertEqual(try library.foods().first { $0.draft.name == "Banana" }?.draft.carbs, 25)
         XCTAssertEqual(replaced.foodsUpdated, 1)
     }
+
+    // MARK: Blank food template
+
+    private func templateObject() throws -> [String: Any] { try object(try service.exportFoodTemplateJSON()) }
+
+    private func templateFood(_ template: [String: Any]) throws -> [String: Any] {
+        try XCTUnwrap((template["foods"] as? [[String: Any]])?.first)
+    }
+
+    func testTheBlankTemplateHasOneFoodWithEveryFieldAndAHelpBlockNamingTheRequiredOnes() throws {
+        let template = try templateObject()
+
+        let food = try templateFood(template)
+        for key in ["name", "kind", "unit", "base_qty", "estimate_grams", "label_calories", "protein", "carbs", "fat", "fiber", "sat_fat", "sodium",
+                    "glycemic_index", "glycemic_load_per_base_qty", "price", "pack_size", "pieces_per_pack", "piece_weight", "recipe_makes",
+                    "omega3_form", "notes", "amino_acids", "fatty_acids_and_other", "vitamins", "minerals", "compounds", "recipe_ingredients",
+                    "calories_per_base_qty", "cost_per_base_qty"] {
+            XCTAssertNotNil(food[key], key)
+        }
+        XCTAssertEqual((template["foods"] as? [Any])?.count, 1)
+        let help = try XCTUnwrap(template["_help"] as? [String: Any])
+        XCTAssertEqual(help["required"] as? [String], ["name", "unit"])
+        let fields = try XCTUnwrap(help["fields"] as? [String: String])
+        XCTAssertTrue(try XCTUnwrap(fields["base_qty"]).contains("100"))
+        XCTAssertTrue(try XCTUnwrap(fields["glycemic_load_per_base_qty"]).contains("ignored on import"))
+    }
+
+    func testEveryFieldOfAnExportedFoodAndEveryNutrientIsInTheTemplate() throws {
+        var everything: [Nutrient: Double] = [:]
+        for nutrient in Nutrient.allCases { everything[nutrient] = 1 }
+        _ = try library.add(FoodDraft(name: "Everything", kind: .supplement, labelCalories: 100, price: 10, packSize: 100, piecesPerPack: 10,
+                                      pieceWeight: 1, estimateGrams: 5, nutrients: everything, omega3Form: .algae, glycemicIndex: 50))
+        let exported = try object(try service.exportJSON(on: day))
+        let exportedFood = try XCTUnwrap((exported["foods"] as? [[String: Any]])?.first { ($0["name"] as? String) == "Everything" })
+
+        let food = try templateFood(try templateObject())
+
+        let expectedKeys = Set(exportedFood.keys).subtracting(["nutrients"]).union(["recipe_ingredients"])
+        XCTAssertEqual(Set(food.keys), expectedKeys)
+        var listed = Set<String>()
+        for section in ["amino_acids", "fatty_acids_and_other", "vitamins", "minerals", "compounds"] {
+            let inTemplate = keys(of: food[section])
+            XCTAssertEqual(inTemplate, keys(of: exportedFood[section]), section)
+            listed.formUnion(inTemplate)
+        }
+        XCTAssertEqual(listed, Set(Nutrient.allCases.map { $0.rawValue }))
+    }
+
+    private func keys(of section: Any?) -> Set<String> {
+        guard let dictionary = section as? [String: Any] else { return [] }
+        return Set(dictionary.keys)
+    }
+
+    func testAFilledInTemplateCreatesTheFoodAndNothingElse() throws {
+        var template = try templateObject()
+        var food = try templateFood(template)
+        food["name"] = "Sample Lentils"
+        food["protein"] = 9
+        template["foods"] = [food]
+        let before = try library.foods().count
+
+        let result = try service.importJSON(try JSONSerialization.data(withJSONObject: template))
+
+        XCTAssertEqual(result.foodsCreated, 1)
+        XCTAssertEqual(try library.foods().count, before + 1)
+        let lentils = try XCTUnwrap(try library.foods().first { $0.draft.name == "Sample Lentils" })
+        XCTAssertEqual(lentils.draft.protein, 9)
+        XCTAssertEqual(lentils.draft.unit, "g")
+        XCTAssertEqual(lentils.draft.baseQuantity, 100)
+    }
+
+    func testTheUnchangedTemplateIsRefusedBecauseTheNameIsMissing() throws {
+        let before = try library.foods().count
+
+        XCTAssertThrowsError(try service.importJSON(try service.exportFoodTemplateJSON())) {
+            XCTAssertEqual($0 as? ValidationError, ValidationError("Food 1 is missing the required field \"name\""))
+        }
+        XCTAssertEqual(try library.foods().count, before)
+    }
+
+    func testAFoodWithoutARequiredFieldIsRefusedWithTheFieldNameAndNothingIsAdded() throws {
+        let before = try library.foods().count
+        let cases: [(String, String)] = [
+            (#"{"foods": [{"name": "Papaya", "unit": "g"}, {"unit": "g"}]}"#, "Food 2 is missing the required field \"name\""),
+            (#"{"foods": [{"name": "Papaya", "unit": "g"}, {"name": "Mango"}]}"#, "Food 2 is missing the required field \"unit\""),
+            (#"{"foods": [{"name": "Mango", "unit": "  "}]}"#, "Food 1 is missing the required field \"unit\""),
+        ]
+        for (json, message) in cases {
+            XCTAssertThrowsError(try service.importJSON(Data(json.utf8)), json) { XCTAssertEqual($0 as? ValidationError, ValidationError(message)) }
+        }
+        XCTAssertEqual(try library.foods().count, before)
+    }
 }
