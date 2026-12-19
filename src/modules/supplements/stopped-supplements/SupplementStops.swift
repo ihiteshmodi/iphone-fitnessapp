@@ -11,6 +11,8 @@ public struct SupplementStop: Equatable {
         self.stoppedOn = stoppedOn
         self.reason = reason
     }
+
+    public var reasonText: String { reason.isEmpty ? "No reason saved." : "Reason: \(reason)" }
 }
 
 public final class SupplementStops {

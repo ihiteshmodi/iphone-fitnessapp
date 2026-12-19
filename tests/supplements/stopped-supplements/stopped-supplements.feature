@@ -17,6 +17,21 @@ Feature: Remember why I stopped a supplement
     When it is added to a diet plan or shows in a day's log
     Then it carries a "Previously Stopped" badge, and tapping it shows the saved reason
 
+  Scenario: The badge shows on every row where the supplement appears, and tapping it opens a small sheet
+    Given Gokshura was stopped on 2026-10-02 with the reason "stomach upset"
+    Then an amber "Previously Stopped" chip shows on its row in Foods, in Your supplements, in the Plan Builder and in Diet Today
+    When I tap the chip
+    Then a small sheet shows "Stopped on 2 Oct 2026" and "Reason: stomach upset"
+
+  Scenario: A stopped supplement with no saved reason says so
+    Given Cinnamon was stopped without a reason
+    When I tap its chip
+    Then the sheet shows the stop date and "No reason saved."
+
+  Scenario: A supplement that was never stopped shows no chip
+    Given Cinnamon was never marked as stopped
+    Then no "Previously Stopped" chip shows on any of its rows
+
   Scenario: Marking it again replaces the old note
     Given Gokshura was stopped on 2026-11-10
     When I mark it as stopped on 2026-12-01 with "still acidic"

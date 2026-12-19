@@ -289,6 +289,7 @@ struct DietFoodsView: View {
                     Text(row.food.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
                     if row.food.isRecipe { Pill(text: "recipe", tone: .gold) }
                     if row.food.kind == .packaged { Pill(text: "packaged", tone: .green) }
+                    PreviouslyStoppedBadge(foodID: row.food.id)
                 }
                 Text(DietFoodText.summary(row.food)).font(.system(size: 12)).foregroundColor(Theme.muted)
             }

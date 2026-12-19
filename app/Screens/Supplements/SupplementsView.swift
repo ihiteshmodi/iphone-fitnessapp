@@ -84,7 +84,10 @@ struct SupplementsView: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(food.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                            HStack(spacing: 6) {
+                                Text(food.name).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                                PreviouslyStoppedBadge(foodID: food.id)
+                            }
                             Text(entry.map { "\($0.name) · \($0.verdict.title)" } ?? (isMultivitamin(food) ? "Multivitamin · what if" : "Not in the library"))
                                 .font(.system(size: 12)).foregroundColor(Theme.muted)
                         }

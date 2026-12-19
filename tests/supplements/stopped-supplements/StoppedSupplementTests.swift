@@ -53,6 +53,14 @@ final class StoppedSupplementTests: XCTestCase {
         XCTAssertTrue(try stops.allStops().isEmpty)
     }
 
+    func testTheSheetTextShowsTheSavedReasonOrSaysNoneWasSaved() throws {
+        try stops.markStopped(foodID: gokshura, on: date("2026-10-02"), reason: "stomach upset")
+        try stops.markStopped(foodID: cinnamon, on: date("2026-10-03"), reason: "")
+
+        XCTAssertEqual(try stops.stop(for: gokshura)?.reasonText, "Reason: stomach upset")
+        XCTAssertEqual(try stops.stop(for: cinnamon)?.reasonText, "No reason saved.")
+    }
+
     func testAnUnknownFoodCannotBeMarked() {
         XCTAssertThrowsError(try stops.markStopped(foodID: 9999, on: date("2026-11-10"), reason: "x"))
     }
