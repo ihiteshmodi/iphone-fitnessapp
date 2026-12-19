@@ -123,3 +123,9 @@ Feature: Exercise detail with progress trend and inline logging
   Scenario: The next weight is always above the weight just lifted
     Given the formula would give the same weight or lower
     Then the next weight is one step (2.5 kg) above
+
+  Scenario: A Calisthenics skill step shows the same live heart rate and zone widget as every other exercise screen
+    Given I open a Calisthenics skill step from today's workout
+    Then the live heart rate and zone widget sits pinned above the scrolling content, as on a weightlifting exercise
+    And it shows the same bpm and zone as the Workout screen, without starting a second lock-screen card or workout
+    And the log sets, gate and progression sections scroll underneath it

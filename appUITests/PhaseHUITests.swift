@@ -62,4 +62,20 @@ final class PhaseHUITests: XCTestCase {
         XCTAssertTrue(exportFoods.exists || scrollUntilExists(exportFoods, swipes: 6))
         XCTAssertTrue(element("more-export-workouts-json").exists)
     }
+
+    func testCalisthenicsStepIsPushedAndShowsTheLiveHeartRateWidget() {
+        launch(tab: 0)
+        let card = element("calisthenics-slot-card-pl_01_full_planche")
+        XCTAssertTrue(card.waitForExistence(timeout: 10) || scrollUntilExists(card, swipes: 6))
+        card.tap()
+
+        XCTAssertTrue(app.navigationBars["Log Skill Step"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Log Skill Step"].buttons.firstMatch.exists, "pushed screens have a back button; sheets have Done")
+        XCTAssertFalse(element("calisthenics-log-done").exists)
+        XCTAssertTrue(element("calisthenics-live-hero").exists)
+        XCTAssertTrue(element("calisthenics-save-sets-button").exists || scrollUntilExists(element("calisthenics-save-sets-button"), swipes: 4))
+
+        app.navigationBars["Log Skill Step"].buttons.firstMatch.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+    }
 }

@@ -4,74 +4,73 @@ import UniformTypeIdentifiers
 
 // MARK: - Workout Day Calisthenics Slot Card
 
+/// The card's look only; the Workout day wraps it in a NavigationLink so the step log is pushed like any other exercise.
 struct CalisthenicsSlotCardView: View {
     let card: CalisthenicsWorkoutCard
-    let onTap: () -> Void
 
     var body: some View {
         let reqSets = max(1, card.activeSubStep.gateSpec.requiredSets)
         let ringFrac = min(1.0, Double(card.setsLoggedToday) / Double(reqSets))
 
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                RingView(
-                    progress: card.isDoneToday ? 1.0 : max(0.06, ringFrac),
-                    size: 46,
-                    lineWidth: 4.5,
-                    label: "\(card.setsLoggedToday)/\(reqSets)",
-                    color: card.isDoneToday ? Theme.green : Theme.greenSoft
-                )
+        return HStack(spacing: 12) {
+            RingView(
+                progress: card.isDoneToday ? 1.0 : max(0.06, ringFrac),
+                size: 46,
+                lineWidth: 4.5,
+                label: "\(card.setsLoggedToday)/\(reqSets)",
+                color: card.isDoneToday ? Theme.green : Theme.greenSoft
+            )
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Pill(text: "CALISTHENICS", tone: .green)
-                        Pill(text: card.slot, tone: .grey)
-                        if card.tendonSafetyLock {
-                            Pill(text: "🔒 Tendon Lock", tone: .amber)
-                        }
-                    }
-
-                    Text(card.activeSubStep.name)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(Theme.text)
-                        .multilineTextAlignment(.leading)
-
-                    Text("\(card.nodeName) · Step \(card.activeSubStep.step)/\(card.totalSteps)")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Theme.muted)
-                        .lineLimit(1)
-
-                    HStack(spacing: 8) {
-                        Text("Rx: \(card.activeSubStep.prescription)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(Theme.greenSoft)
-                        Text("· Gate: \(card.activeSubStep.gate)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(Theme.gold)
-                            .lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Pill(text: "CALISTHENICS", tone: .green)
+                    Pill(text: card.slot, tone: .grey)
+                    if card.tendonSafetyLock {
+                        Pill(text: "🔒 Tendon Lock", tone: .amber)
                     }
                 }
 
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
+                Text(card.activeSubStep.name)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(Theme.text)
+                    .multilineTextAlignment(.leading)
+
+                Text("\(card.nodeName) · Step \(card.activeSubStep.step)/\(card.totalSteps)")
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Theme.muted)
+                    .lineLimit(1)
+
+                HStack(spacing: 8) {
+                    Text("Rx: \(card.activeSubStep.prescription)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Theme.greenSoft)
+                    Text("· Gate: \(card.activeSubStep.gate)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Theme.gold)
+                        .lineLimit(1)
+                }
             }
-            .card(padding: 13, highlighted: card.isDoneToday)
+
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(Theme.muted)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("calisthenics-slot-card-\(card.nodeId)")
+        .card(padding: 13, highlighted: card.isDoneToday)
     }
 }
 
-// MARK: - Step Logging + Gate Graduation + Progression Chart Sheet
+/// Pushed route for one skill step, like `WorkoutExerciseRoute` for a weightlifting exercise.
+struct CalisthenicsStepRoute: Hashable {
+    let nodeId: String
+}
 
-struct CalisthenicsStepLogSheet: View {
+// MARK: - Step Logging + Gate Graduation + Progression Chart Screen
+
+struct CalisthenicsStepLogView: View {
     let nodeId: String
     @EnvironmentObject private var services: Services
     @EnvironmentObject private var session: AppSession
-    @Environment(\.dismiss) private var dismiss
 
     @State private var node: CalisthenicsNode?
     @State private var setValues: [Int] = [5, 5, 5]
@@ -84,7 +83,12 @@ struct CalisthenicsStepLogSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
+        // The same live HR and zone widget as the other exercise screens sits above the scrolling content.
+        VStack(spacing: 0) {
+            WorkoutWhoopLiveBar(today: services.clock.today(), heroOnly: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .accessibilityIdentifier("calisthenics-live-hero")
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let n = node, let activeStep = n.currentSubStep {
@@ -116,19 +120,13 @@ struct CalisthenicsStepLogSheet: View {
                 }
                 .padding(16)
             }
-            .screenBackground()
-            .navigationTitle("Log Skill Step")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("calisthenics-log-done")
-                }
-            }
-            .onAppear(perform: reload)
-            .onChange(of: setValues) { _ in saveDraft() }
-            .errorAlert($errorMessage)
         }
+        .screenBackground()
+        .navigationTitle("Log Skill Step")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: reload)
+        .onChange(of: setValues) { _ in saveDraft() }
+        .errorAlert($errorMessage)
     }
 
     private func headerCard(node: CalisthenicsNode, step: CalisthenicsSubStep) -> some View {
@@ -389,11 +387,8 @@ struct CalisthenicsSkillTreeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .onAppear(perform: reload)
-        .sheet(item: Binding(
-            get: { loggingNodeId.map(IdentifiableNodeId.init) },
-            set: { loggingNodeId = $0?.id }
-        ), onDismiss: reload) { item in
-            CalisthenicsStepLogSheet(nodeId: item.id)
+        .navigationDestination(isPresented: Binding(get: { loggingNodeId != nil }, set: { if !$0 { loggingNodeId = nil } })) {
+            if let loggingNodeId { CalisthenicsStepLogView(nodeId: loggingNodeId) }
         }
         .sheet(item: $editingNode, onDismiss: {
             reload()

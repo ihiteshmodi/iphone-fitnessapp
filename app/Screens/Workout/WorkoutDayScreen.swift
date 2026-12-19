@@ -7,11 +7,6 @@ struct WorkoutDayScreen: View {
     @AppStorage("selectedDayId") private var storedDayId = 0
     @State private var showingEditor = false
     @State private var showingWhoopDiag = false
-    @State private var loggingCalisthenicsNodeId: String?
-
-    private struct SelectedCalisthenicsItem: Identifiable {
-        let id: String
-    }
 
     init(services: Services) {
         _vm = StateObject(wrappedValue: WorkoutViewModel(services: services))
@@ -43,9 +38,12 @@ struct WorkoutDayScreen: View {
                                         .accessibilityIdentifier("exercise-card-\(exercise.name)")
                                     }
                                 case .calisthenics(let card):
-                                    CalisthenicsSlotCardView(card: card) {
-                                        loggingCalisthenicsNodeId = card.nodeId
+                                    NavigationLink(value: CalisthenicsStepRoute(nodeId: card.nodeId)) {
+                                        CalisthenicsSlotCardView(card: card)
                                     }
+                                    .buttonStyle(.plain)
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityIdentifier("calisthenics-slot-card-\(card.nodeId)")
                                 }
                             }
                         }
@@ -59,6 +57,9 @@ struct WorkoutDayScreen: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: WorkoutExerciseRoute.self) { route in
                 ExerciseDetailView(exerciseId: route.exerciseId, dayId: route.dayId)
+            }
+            .navigationDestination(for: CalisthenicsStepRoute.self) { route in
+                CalisthenicsStepLogView(nodeId: route.nodeId)
             }
         }
         .task(id: "\(session.revision)-\(session.whoop.liveSessionHrSamples.count)") {
@@ -76,14 +77,6 @@ struct WorkoutDayScreen: View {
             }
             .environmentObject(session.whoop)
             .preferredColorScheme(.dark)
-        }
-        .sheet(item: Binding(
-            get: { loggingCalisthenicsNodeId.map(SelectedCalisthenicsItem.init) },
-            set: { loggingCalisthenicsNodeId = $0?.id }
-        ), onDismiss: {
-            vm.reload(preferredDayId: storedDayId)
-        }) { item in
-            CalisthenicsStepLogSheet(nodeId: item.id)
         }
         .errorAlert($vm.errorMessage)
     }

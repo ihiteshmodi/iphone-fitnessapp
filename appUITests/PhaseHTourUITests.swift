@@ -73,8 +73,8 @@ final class PhaseHTourUITests: XCTestCase {
             element("calisthenics-slot-card-pl_01_full_planche").tap()
             sleep(1)
             snap("h04-calisthenics-step-log-and-tendon-safety-sheet")
-            if element("calisthenics-log-done").exists {
-                element("calisthenics-log-done").tap()
+            if app.navigationBars.buttons.firstMatch.exists {
+                app.navigationBars.buttons.firstMatch.tap()
                 sleep(1)
             }
         }

@@ -33,3 +33,14 @@ Feature: Configurable Calisthenics Skill-Tree & DAG Progression System
     Given I finished 3 of 3 sets on a prerequisite step today and it graduated
     When the next step appears on today's card
     Then it shows 0 of N sets, never the 3 sets from the step before
+
+  Scenario: A Calisthenics skill step opens by pushing from the right, like a weightlifting or stretching exercise
+    Given today's workout lists the Calisthenics card for pl_01_full_planche
+    When I tap the card
+    Then the "Log Skill Step" screen slides in from the right with a back button, not up as a sheet
+    And going back shows the Workout day with the sets just logged counted on the card
+
+  Scenario: Opening a skill step from the Skill Tree pushes the same screen
+    Given I am on the Calisthenics Skill Tree
+    When I tap "Log Sets" on pl_01_full_planche
+    Then the "Log Skill Step" screen is pushed on top of the tree, and back returns to the tree
