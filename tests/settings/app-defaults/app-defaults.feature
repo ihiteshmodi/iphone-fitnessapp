@@ -32,3 +32,20 @@ Feature: Centralized AppDefaultsStore, Meal Timestamps (ate_at), Check-In Cutoff
     Given Defaults & Rules lists Breakfast, Brunch, Lunch, Snack, Pre-Workout and Dinner
     When I set Pre-Workout to 16:45 and log a pre-workout meal without a time
     Then the meal is timed 16:45, and Snack keeps its own default
+
+  Scenario: Profiles & Defaults lists one default-time row per meal in the Active Diet and the Saved Plans
+    Given the Active Diet has Morning, Pre Workout, During workout, Brunch and Dinner, and a Saved Plan adds a meal called "Doremon"
+    When I open Profiles & Defaults
+    Then it shows exactly those six meals, each with its default time, and a meal named in two plans shows once
+    And I can set a default time for "During workout" and for "Doremon" (06:15)
+
+  Scenario: Meal names match ignoring capitals, spaces and hyphens
+    Given the saved default is "Pre-Workout 07:00" and the plan meal is "Pre Workout"
+    Then the default for "Pre Workout" is 07:00 (not the guessed 17:00), and "pre workout" and "PRE-WORKOUT" find the same value
+    When two plan meals normalise to the same name
+    Then they share one default and only one value is stored
+
+  Scenario: A wrong default time is refused and nothing is saved
+    Given the default for Brunch is 12:30
+    When I save 25:99 for Brunch
+    Then I see "Time for Brunch must be HH:MM (00:00–23:59)" and Brunch is still 12:30

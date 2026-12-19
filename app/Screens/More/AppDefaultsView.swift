@@ -342,12 +342,8 @@ struct AppDefaultsView: View {
     @State private var oneMileMaxHrText = ""
     @State private var useManualHrZones = false
     @State private var manualZoneFloors: [Int] = [110, 128, 146, 164, 178]
-    @State private var breakfastHm = "09:00"
-    @State private var brunchHm = "12:30"
-    @State private var lunchHm = "13:30"
-    @State private var snackHm = "17:00"
-    @State private var preWorkoutHm = "17:30"
-    @State private var dinnerHm = "20:00"
+    @State private var mealRows: [MealDefaultRow] = []
+    @State private var mealHmText: [String: String] = [:]
     @State private var warmupSet1Pct: Int = 70
     @State private var warmupSet2Pct: Int = 90
     @State private var hiitPresets: [HiitPreset] = []
@@ -593,13 +589,21 @@ struct AppDefaultsView: View {
             }
 
             Section("Default Meal Times & Pre-Sleep Cutoffs") {
-                HStack { Text("Breakfast"); Spacer(); TextField("HH:MM", text: $breakfastHm).multilineTextAlignment(.trailing) }
-                HStack { Text("Brunch"); Spacer(); TextField("HH:MM", text: $brunchHm).multilineTextAlignment(.trailing) }
-                HStack { Text("Lunch"); Spacer(); TextField("HH:MM", text: $lunchHm).multilineTextAlignment(.trailing) }
-                HStack { Text("Snack"); Spacer(); TextField("HH:MM", text: $snackHm).multilineTextAlignment(.trailing) }
-                HStack { Text("Pre-Workout"); Spacer(); TextField("HH:MM", text: $preWorkoutHm).multilineTextAlignment(.trailing) }
-                    .accessibilityIdentifier("defaults-pre-workout-time")
-                HStack { Text("Dinner"); Spacer(); TextField("HH:MM", text: $dinnerHm).multilineTextAlignment(.trailing) }
+                if mealRows.isEmpty {
+                    Text("No meals in the Active Diet or Saved Plans yet.")
+                        .font(.system(size: 12)).foregroundColor(Theme.muted)
+                }
+                ForEach(mealRows, id: \.name) { row in
+                    HStack {
+                        Text(row.name)
+                        Spacer()
+                        TextField("HH:MM", text: Binding(
+                            get: { mealHmText[row.name] ?? row.hm },
+                            set: { mealHmText[row.name] = $0 }))
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("defaults-meal-time-\(AppDefaultsSnapshot.mealKey(row.name))")
+                    }
+                }
                 Stepper("Meal-to-sleep warn: \(Format.number(snap.mealToSleepWarnHours, maxDecimals: 1))h (opt 4–6h)",
                         value: $snap.mealToSleepWarnHours, in: 1.5...5.0, step: 0.5)
                 Stepper("Caffeine max: \(Int(snap.caffeineMaxMg)) mg",
@@ -680,12 +684,8 @@ struct AppDefaultsView: View {
         let today = services.clock.today()
         if let loaded = try? services.appDefaults.load() {
             snap = loaded
-            breakfastHm = loaded.defaultMealTimes["Breakfast"] ?? "09:00"
-            brunchHm = loaded.defaultMealTimes["Brunch"] ?? "12:30"
-            lunchHm = loaded.defaultMealTimes["Lunch"] ?? "13:30"
-            snackHm = loaded.defaultMealTimes["Snack"] ?? "17:00"
-            preWorkoutHm = loaded.defaultMealTimes["Pre-Workout"] ?? "17:30"
-            dinnerHm = loaded.defaultMealTimes["Dinner"] ?? "20:00"
+            mealRows = (try? services.appDefaults.mealDefaultRows(on: today)) ?? []
+            mealHmText = [:]
             oneMileMaxHrText = loaded.oneMileTrialMaxHr.map(String.init) ?? ""
             if let manual = loaded.manualHrZoneBounds, manual.count == 5 {
                 useManualHrZones = true
@@ -752,12 +752,10 @@ struct AppDefaultsView: View {
         do {
             let today = services.clock.today()
             var copy = snap
-            copy.defaultMealTimes["Breakfast"] = breakfastHm
-            copy.defaultMealTimes["Brunch"] = brunchHm
-            copy.defaultMealTimes["Lunch"] = lunchHm
-            copy.defaultMealTimes["Snack"] = snackHm
-            copy.defaultMealTimes["Pre-Workout"] = preWorkoutHm
-            copy.defaultMealTimes["Dinner"] = dinnerHm
+            for row in mealRows {
+                let typed = (mealHmText[row.name] ?? row.hm).trimmingCharacters(in: .whitespaces)
+                if typed != row.hm { copy.setMealTime(typed, forMeal: row.name) }
+            }
             let mileTrimmed = oneMileMaxHrText.trimmingCharacters(in: .whitespaces)
             copy.oneMileTrialMaxHr = mileTrimmed.isEmpty ? nil : Int(mileTrimmed)
             if useManualHrZones {
@@ -778,25 +776,28 @@ struct AppDefaultsView: View {
 
             // Sync Profile (Name, Sex, BirthDate) + optional new weigh-in & Deload toggle
             let dobIso = BodyDates.day(from: birthDateValue)
-            try? LabProfileService(services.db).updateProfile(
+            try LabProfileService(services.db).updateProfile(
                 LabProfileService.defaultProfileID,
                 name: copy.userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Hitesh" : copy.userName,
                 sex: profileSex,
                 birthDate: dobIso
             )
-            try? services.labSettings.setSex(profileSex)
-            try? services.labSettings.setBirthDate(dobIso)
+            try services.labSettings.setSex(profileSex)
+            try services.labSettings.setBirthDate(dobIso)
             let trimmedW = quickWeightOverrideText.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedW.isEmpty, let wKg = Format.decimal(trimmedW), wKg > 20 {
-                _ = try? services.logBody.logWeight(kg: wKg, on: today)
+                _ = try services.logBody.logWeight(kg: wKg, on: today)
                 quickWeightOverrideText = ""
                 syncedWeightSummary = "\(Format.number(wKg, maxDecimals: 1)) kg (\(today.string))"
             }
-            try? services.settings.setDeloadEnabled(deloadEnabled)
+            try services.settings.setDeloadEnabled(deloadEnabled)
 
+            mealRows = try services.appDefaults.mealDefaultRows(on: today)
+            mealHmText = [:]
             savedBanner = true
             session.didChange()
         } catch {
+            savedBanner = false
             errorMessage = (error as? ValidationError)?.message ?? error.localizedDescription
         }
     }

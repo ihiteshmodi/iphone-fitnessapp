@@ -343,6 +343,31 @@ public struct AppDefaultsSnapshot: Equatable, Sendable {
     }
 }
 
+extension AppDefaultsSnapshot {
+    /// Meal names match ignoring capitals, spaces and hyphens, so "Pre-Workout" and "Pre Workout" share one default.
+    public static func mealKey(_ name: String) -> String {
+        name.lowercased().filter { !$0.isWhitespace && $0 != "-" }
+    }
+
+    public func mealTime(forMeal meal: String) -> String? {
+        if let exact = defaultMealTimes[meal] { return exact }
+        let key = Self.mealKey(meal)
+        return defaultMealTimes.sorted { $0.key < $1.key }.first { Self.mealKey($0.key) == key }?.value
+    }
+
+    /// Replaces every spelling of the meal's name with the one given, so only one default is kept.
+    public mutating func setMealTime(_ hm: String, forMeal meal: String) {
+        let key = Self.mealKey(meal)
+        for existing in defaultMealTimes.keys where Self.mealKey(existing) == key { defaultMealTimes[existing] = nil }
+        defaultMealTimes[meal] = hm
+    }
+}
+
+public struct MealDefaultRow: Equatable, Sendable {
+    public let name: String
+    public let hm: String
+}
+
 /// Single editable persistence store for all training, diet cutoff, WHOOP coaching, HIIT preset, and silent alarm defaults.
 public final class AppDefaultsStore {
     private let db: Database
@@ -363,6 +388,12 @@ public final class AppDefaultsStore {
         return String(format: "%02d:%02d", h, m)
     }
 
+    static func validMealHm(_ raw: String, meal: String) throws -> String {
+        do { return try validHm(raw) } catch {
+            throw ValidationError("Time for \(meal) must be HH:MM (00:00–23:59)")
+        }
+    }
+
     public func load() throws -> AppDefaultsSnapshot {
         let rows = Dictionary(uniqueKeysWithValues: try db.query("SELECT key, value FROM settings WHERE key LIKE 'app_default.%'")
             .map { ($0.text("key"), $0.text("value")) })
@@ -379,9 +410,9 @@ public final class AppDefaultsStore {
             let parsed = Set(v.split(separator: ",").compactMap { Int($0) }.filter { (0...5).contains($0) })
             if !parsed.isEmpty { snap.stepZones = parsed }
         }
-        for (k, v) in rows where k.hasPrefix(Self.mealPrefix) {
+        for (k, v) in rows.sorted(by: { $0.key < $1.key }) where k.hasPrefix(Self.mealPrefix) {
             let meal = String(k.dropFirst(Self.mealPrefix.count))
-            if !meal.isEmpty { snap.defaultMealTimes[meal] = v }
+            if !meal.isEmpty { snap.setMealTime(v, forMeal: meal) }
         }
         if let v = rows["app_default.fallback_meal_hm"] { snap.fallbackMealTimeHm = v }
         if let v = rows["app_default.meal_sleep_warn_h"].flatMap(Double.init) { snap.mealToSleepWarnHours = v }
@@ -456,9 +487,10 @@ public final class AppDefaultsStore {
             try put("app_default.zone_change_vibrate", snap.zoneChangeAlerts.vibrate ? "1" : "0")
             try put("app_default.zone_change_wake", snap.zoneChangeAlerts.wakeScreen ? "1" : "0")
             try put("app_default.step_zones", snap.stepZones.filter { (0...5).contains($0) }.sorted().map(String.init).joined(separator: ","))
-            for (meal, hm) in snap.defaultMealTimes {
-                let valid = try Self.validHm(hm)
-                try put("\(Self.mealPrefix)\(meal)", valid)
+            var writtenMealKeys = Set<String>()
+            for (meal, hm) in snap.defaultMealTimes.sorted(by: { $0.key < $1.key }) {
+                guard writtenMealKeys.insert(AppDefaultsSnapshot.mealKey(meal)).inserted else { continue }
+                try put("\(Self.mealPrefix)\(meal)", try Self.validMealHm(hm, meal: meal))
             }
             try put("app_default.fallback_meal_hm", fallbackHm)
             try put("app_default.meal_sleep_warn_h", String(snap.mealToSleepWarnHours))
@@ -505,10 +537,7 @@ public final class AppDefaultsStore {
 
     public func defaultMealTime(forMeal meal: String) throws -> String {
         let snap = try load()
-        if let exact = snap.defaultMealTimes[meal] { return exact }
-        if let ci = snap.defaultMealTimes.first(where: { $0.key.caseInsensitiveCompare(meal) == .orderedSame })?.value {
-            return ci
-        }
+        if let stored = snap.mealTime(forMeal: meal) { return stored }
         let lower = meal.lowercased()
         if lower.contains("breakfast") || lower.contains("morning") { return "09:00" }
         if lower.contains("brunch") { return "12:30" }
@@ -519,10 +548,30 @@ public final class AppDefaultsStore {
     }
 
     public func setDefaultMealTime(_ hm: String, forMeal meal: String) throws {
-        let valid = try Self.validHm(hm)
         let trimmedMeal = meal.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedMeal.isEmpty else { throw ValidationError("Meal name cannot be empty") }
-        try put("\(Self.mealPrefix)\(trimmedMeal)", valid)
+        let valid = try Self.validMealHm(hm, meal: trimmedMeal)
+        let key = AppDefaultsSnapshot.mealKey(trimmedMeal)
+        try db.transaction {
+            for row in try db.query("SELECT key FROM settings WHERE key LIKE ?", [.text(Self.mealPrefix + "%")]) {
+                let stored = row.text("key")
+                if AppDefaultsSnapshot.mealKey(String(stored.dropFirst(Self.mealPrefix.count))) == key {
+                    try db.execute("DELETE FROM settings WHERE key = ?", [.text(stored)])
+                }
+            }
+            try put("\(Self.mealPrefix)\(trimmedMeal)", valid)
+        }
+    }
+
+    /// One row per meal name in the Active Diet and the Saved Plans (names that match ignoring capitals, spaces and hyphens show once),
+    /// each with the default time that Today and the meal-time prompt will use.
+    public func mealDefaultRows(on day: ISODate) throws -> [MealDefaultRow] {
+        var names = try DietPlanService(db).plan(inForceOn: day)?.meals.map(\.name) ?? []
+        names += try db.query("SELECT meal FROM saved_diet_items ORDER BY diet_id, position").map { $0.text("meal") }
+        var seen = Set<String>()
+        return try names
+            .filter { seen.insert(AppDefaultsSnapshot.mealKey($0)).inserted }
+            .map { MealDefaultRow(name: $0, hm: try defaultMealTime(forMeal: $0)) }
     }
 
     // MARK: HIIT Presets CRUD

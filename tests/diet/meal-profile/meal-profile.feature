@@ -44,3 +44,8 @@ Feature: Meal glycemic load, per-meal amino acid profile, and food contributor d
     When I evaluate the recipe profile and the day's Daily Targets
     Then the recipe fiber target is 7.0 g and the daily fiber target is 21.0 g
 
+
+  Scenario: The meal-time prompt uses the default saved under a differently spelled name
+    Given the saved default is "Pre-Workout 07:00" and the plan meal is "Pre Workout"
+    When I tick Pre Workout on Today at 09:30
+    Then the prompt offers "Use default (07:00)"

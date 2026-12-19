@@ -129,3 +129,10 @@ Feature: What I ate on a day
     Given the plan's baseline is 1000 kcal, so fat is 22 - 39 g
     When I log extra food worth 300 kcal
     Then what I ate goes up, but the fat range stays 22 - 39 g
+
+  Scenario: Ticking a meal with no time of its own uses that meal's default time, and its own time still wins
+    Given the plan has a new meal "Doremon" with default time 06:15
+    When I tick Doremon without choosing a time
+    Then Doremon is timed 06:15
+    When Doremon already has its own time 08:05 and I tick it again
+    Then it keeps 08:05
