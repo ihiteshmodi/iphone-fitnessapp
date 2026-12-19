@@ -77,7 +77,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   (508, 543, 555), `app/Screens/More/AppDefaultsView.swift` (516–521).
   Feature: `tests/whoop/zone-alerts/zone-alerts.feature`, `tests/settings/app-defaults/app-defaults.feature`.
 
-- [ ] **T4 — Bloodwork → Markers search is smooth (E2).**
+- [x] **T4 — Bloodwork → Markers search is smooth (E2).** (66a335a)
   What: keep the 500 ms debounce (`DebouncedSearch`), but filter on a background task and publish only the finished
   list; cancel the previous search when a new key arrives; no heavy work in the view body (`vm` computed property).
   Example: typing "vitamin d" quickly: one list reload after the pause; typing never freezes.
