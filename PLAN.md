@@ -83,6 +83,9 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Example: typing "vitamin d" quickly: one list reload after the pause; typing never freezes.
   Files: `app/Screens/Labs/MarkerDetailView.swift` (7–57), `app/Support/DebouncedSearch.swift`.
   Feature: `tests/shared/search-debounce/search-debounce.feature`, `tests/labs/marker-filtering/marker-filtering.feature`.
+  **As built (look here):** scenarios are in those two feature files (as planned). Tests: `tests/shared/search-debounce/SearchDebounceTests.swift`
+  (`LatestWinsRunnerTests`), `tests/labs/marker-filtering/MarkerLibraryFilterTests.swift`. New code: `src/shared/foundation/LatestWinsRunner.swift`,
+  `app/Screens/Labs/MarkerLibraryModel.swift`.
 
 - [x] **T5 — Zone 4–5 weekly detail lists its workouts and looks like Zone 2 (E3).** (5e9c359) Note: no presenter fault found; on the owner's real data no full minute averages ≥150 bpm (best 147), so the list is genuinely empty. Empty state now a black card.
   Zone 2 and Zone 4–5 open the same sheet (`WeeklyZoneBreakdownSheet`); the Zone 4–5 list comes back empty, so the fault
@@ -93,6 +96,9 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Files: `app/Screens/Workout/WeeklyZoneBreakdownSheet.swift`, `src/modules/whoop/presenter/WhoopDetailPresenters.swift`
   (322–329, 415–418), `app/Screens/Workout/WorkoutLiveAndHiitViews.swift` (380–405).
   Feature: `tests/whoop/analytics/whoop-core-analytics.feature`.
+  **As built (look here):** the three T5 scenarios are at the end of `tests/whoop/analytics/whoop-core-analytics.feature` (as planned).
+  Their tests are NOT in an analytics folder: they are in `tests/whoop/presenter/WhoopDetailPresentersTests.swift`. The older scenario
+  "Tapping the Zone 2 or Zone 4–5 weekly card…" is in `tests/whoop/presenter/whoop-dashboard-presenter.feature`.
 
 ### B. New features
 
@@ -103,6 +109,9 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Files: `app/Screens/Diet/DailyTargetsView.swift` (4–48), `src/modules/diet/meal-profile/MealProfileEvaluator.swift`
   (177+), `src/modules/diet/food-library/Nutrient.swift`.
   Feature: `tests/diet/nutrient-fields/nutrient-fields.feature`, `tests/diet/daily-diet/daily-diet.feature`.
+  **As built (look here instead):** the T6 scenarios are in `tests/diet/meal-profile/meal-profile.feature` (next to the other Daily Targets
+  scenarios), NOT in the two files above. Tests: `tests/diet/meal-profile/MealProfileTests.swift`. New code: `macroRows` /
+  `DailyMacroBreakdownRow` in `src/modules/diet/meal-profile/MealProfileEvaluator.swift`, rows in `app/Screens/Diet/DailyTargetsView.swift`.
 
 - [ ] **T7 — Rename a meal section in Active Diet and Saved Plans (D3-A).**
   What: inline Rename. It changes only the plan/Active Diet where it was tapped (other plans and past days keep their
