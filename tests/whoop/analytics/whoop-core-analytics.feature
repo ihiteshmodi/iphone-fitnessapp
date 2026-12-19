@@ -25,3 +25,23 @@ Feature: Part 3 Core Physiological Engine (kAlgoVersion = 133)
     When WhoopDayTimelineEventsService resolves intraday annotations for 2026-11-30
     Then it returns the wake marker at minute 302, two ordered meal markers at minutes 540 and 795, and a workout band spanning minutes 970 through 1025 labeled "Workout"
 
+
+
+  Scenario: Zone 4–5 weekly detail lists the interval workouts that built the card
+    Given zones [100, 115, 140, 160, 178] and a 20-minute "Intervals" workout where each minute averages 172 bpm (165 and 180 bpm in turn)
+    And a 15-minute "Treadmill" session with no strap data that stored 600 s in Zone 4 and 300 s in Zone 5
+    When I open the Zone 4–5 weekly detail
+    Then it lists "Intervals" with 20 min (avg 172, peak 180) and "Treadmill" with 15 min
+    And the two rows add up to the 35 minutes on the Zone 4–5 card
+    And none of those minutes is also listed under Zone 2
+
+  Scenario: A week with no Zone 4–5 minutes shows the same black card as Zone 2
+    Given a week where no full minute averaged 160 bpm or more
+    When I open the Zone 4–5 weekly detail
+    Then it says "No time in Zone 4–5 yet this week." inside the same black card style Zone 2 rows use
+    And the header reads "0 of 50 min"
+
+  Scenario: A failed load is shown, not mistaken for an empty week
+    Given the weekly zone numbers cannot be read
+    When I open the Zone 4–5 weekly detail
+    Then a black card says "Could not load Zone 4–5 minutes" with the reason, instead of "No time in Zone 4–5 yet this week."

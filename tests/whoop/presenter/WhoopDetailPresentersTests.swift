@@ -73,6 +73,56 @@ final class WhoopDetailPresentersTests: XCTestCase {
         XCTAssertEqual(breakdown.zone4And5.reduce(0) { $0 + $1.minutes }, totals.zone4And5Minutes)
     }
 
+    func testZone4And5BreakdownListsIntervalWorkoutsFromStrapMinutesAndStoredZoneTimeAndMatchesTheCard() throws {
+        let store = try WhoopStore.inMemory()
+        let fitnessDb = try Database.inMemory()
+        let day = ISODate("2026-11-26")!
+        let dayStart = try XCTUnwrap(WhoopSubstrateGates.calendarDayBounds(for: day)).dayStartSec
+        let intervalStart = dayStart + 36_000
+        // 20 minutes alternating 30 s at 165 and 30 s at 180 bpm: every minute averages 172.5.
+        for s in 0..<1_200 {
+            let ts = intervalStart + Int64(s)
+            try store.db.execute("INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr) VALUES ('', ?, ?, ?, ?)",
+                                 [.int(ts * 1000), .int(ts), .int(ts), .int(s % 60 < 30 ? 165 : 180)])
+        }
+        let sessions = WorkoutSessionService(fitnessDb: fitnessDb)
+        try sessions.startSession(id: "intervals", performedOn: day, kind: .intervals, sport: "Intervals", startTs: intervalStart)
+        try sessions.finishSession(id: "intervals", endTs: intervalStart + 1_200)
+        let treadmillStart = dayStart + 50_000
+        try sessions.startSession(id: "treadmill", performedOn: day, kind: .intervals, sport: "Treadmill", startTs: treadmillStart)
+        try sessions.finishSession(id: "treadmill", endTs: treadmillStart + 900)
+        try fitnessDb.execute("UPDATE workout_sessions SET zone4_sec = 600, zone5_sec = 300, avg_hr = 168, max_hr = 176 WHERE id = 'treadmill'")
+        let zones = WhoopTrainingZones(source: "manual", boundsBpm: [100, 115, 140, 160, 178], maxHrBpm: 190)
+
+        let breakdown = try WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: store.db, fitnessDb: fitnessDb, endingOn: day, zones: zones)
+        let totals = try WhoopDetailPresenters.trueWeeklyZoneMinutes(whoopDb: store.db, fitnessDb: fitnessDb, endingOn: day, zones: zones)
+
+        XCTAssertEqual(breakdown.zone4And5.map(\.name), ["Intervals", "Treadmill"])
+        XCTAssertEqual(breakdown.zone4And5.map(\.minutes), [20, 15])
+        XCTAssertEqual(breakdown.zone4And5.map(\.avgHr), [173, 168])
+        XCTAssertEqual(breakdown.zone4And5.map(\.peakHr), [180, 176])
+        XCTAssertEqual(totals.zone4And5Minutes, 35)
+        XCTAssertTrue(breakdown.zone2.isEmpty)
+    }
+
+    func testZone4And5BreakdownIsEmptyWhenNoFullMinuteAveragedIntoZone4() throws {
+        let store = try WhoopStore.inMemory()
+        let day = ISODate("2026-11-26")!
+        let start = try XCTUnwrap(WhoopSubstrateGates.calendarDayBounds(for: day)).dayStartSec + 36_000
+        // 5 s spikes to 170 bpm inside minutes that average 142 bpm: Zone 3, not Zone 4–5.
+        for s in 0..<600 {
+            let ts = start + Int64(s)
+            try store.db.execute("INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr) VALUES ('', ?, ?, ?, ?)",
+                                 [.int(ts * 1000), .int(ts), .int(ts), .int(s % 60 < 5 ? 170 : 139)])
+        }
+        let zones = WhoopTrainingZones(source: "manual", boundsBpm: [100, 115, 140, 160, 178], maxHrBpm: 190)
+
+        let breakdown = try WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: store.db, fitnessDb: nil, endingOn: day, zones: zones)
+
+        XCTAssertTrue(breakdown.zone4And5.isEmpty)
+        XCTAssertTrue(breakdown.zone2.isEmpty)
+    }
+
     func testSleepDetailBuildsHypnogramConfidenceRangesAgainstUsualAndFourOvernightSignals() throws {
         let store = try WhoopStore.inMemory()
         let day = ISODate("2026-11-26")!

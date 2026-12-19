@@ -19,6 +19,7 @@ struct WeeklyZoneBreakdownSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rows: [WeeklyZoneContribution] = []
     @State private var windowLabel = ""
+    @State private var loadError: String?
 
     private var total: Int { rows.reduce(0) { $0 + $1.minutes } }
 
@@ -29,8 +30,10 @@ struct WeeklyZoneBreakdownSheet: View {
                     Text("\(total) of \(focus.target) min · \(windowLabel)")
                         .font(.system(size: 15, weight: .bold)).foregroundColor(Theme.text)
                         .accessibilityIdentifier("zone-breakdown-total")
-                    if rows.isEmpty {
-                        Text("No time in \(focus.title) yet this week.").font(.system(size: 13)).foregroundColor(Theme.muted)
+                    if let loadError {
+                        emptyCard("Could not load \(focus.title) minutes: \(loadError)", id: "zone-breakdown-error")
+                    } else if rows.isEmpty {
+                        emptyCard("No time in \(focus.title) yet this week.", id: "zone-breakdown-empty")
                     }
                     ForEach(rows) { row in
                         HStack(alignment: .top, spacing: 10) {
@@ -60,11 +63,25 @@ struct WeeklyZoneBreakdownSheet: View {
         .task { load() }
     }
 
+    private func emptyCard(_ text: String, id: String) -> some View {
+        HStack {
+            Text(text).font(.system(size: 13)).foregroundColor(Theme.muted)
+            Spacer()
+        }
+        .card(padding: 12)
+        .accessibilityIdentifier(id)
+    }
+
     private func load() {
         let window = ((try? services.appDefaults.load()) ?? AppDefaultsSnapshot()).weeklyWindow
-        guard let result = try? WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: whoop.db, fitnessDb: services.db, endingOn: today,
-                                                                          zones: zones, window: window) else { return }
-        rows = focus == .zone2 ? result.zone2 : result.zone4And5
-        windowLabel = result.windowLabel
+        do {
+            let result = try WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: whoop.db, fitnessDb: services.db, endingOn: today,
+                                                                      zones: zones, window: window)
+            rows = focus == .zone2 ? result.zone2 : result.zone4And5
+            windowLabel = result.windowLabel
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+        }
     }
 }
