@@ -153,6 +153,72 @@ final class MealProfileTests: XCTestCase {
         XCTAssertEqual(plannedIron.row.amount ?? 0, 9 + 2 + 9, accuracy: 0.001, "Brunch bowl (11 mg) + Dinner soy (9 mg) = 20 mg")
     }
 
+    private func assertAmounts(_ contributors: [DailyTargetContributor], _ expected: [Double], line: UInt = #line) {
+        XCTAssertEqual(contributors.count, expected.count, line: line)
+        for (contributor, amount) in zip(contributors, expected) {
+            XCTAssertEqual(contributor.amount, amount, accuracy: 0.001, contributor.foodName, line: line)
+        }
+    }
+
+    func testProteinCarbsAndFatRowsListGramsPerFoodLargestFirstAndAddUpToTheTotal() throws {
+        let db = try Database.inMemory()
+        let foods = FoodLibrary(db)
+        let plans = DietPlanService(db)
+        let diet = DietDayService(db)
+        let start = date("2026-11-20")
+
+        let soy = try foods.add(FoodDraft(name: "Soy chunks", kind: .food, unit: "g", baseQuantity: 100, protein: 52, carbs: 33, fat: 1, fiber: 13))
+        let oats = try foods.add(FoodDraft(name: "Rolled Oats", kind: .food, unit: "g", baseQuantity: 100, protein: 12, carbs: 68.5, fat: 9.5, fiber: 10))
+        let bowl = try foods.add(FoodDraft(name: "Protein Bowl", kind: .recipe, unit: "unit", baseQuantity: 1, recipeMakes: 1))
+        try foods.setIngredients(of: bowl, [RecipeLine(foodID: soy, quantity: 100), RecipeLine(foodID: oats, quantity: 50)])
+        try plans.addItem(foodID: bowl, quantity: 1, meal: "Brunch", from: start)
+        try plans.addItem(foodID: soy, quantity: 100, meal: "Dinner", from: start)
+        try diet.setMealEaten(true, meal: "Brunch", on: start)
+        _ = try diet.addExtra(foodID: oats, .amount(40), on: start)
+        let book = try foods.book()
+
+        let eaten = try DailyTargetsBreakdownEvaluator.evaluate(day: try diet.day(start), book: book, plannedMode: false)
+        XCTAssertEqual(eaten.macroRows.map(\.title), ["Protein", "Carbohydrates", "Fat"])
+        let protein = try XCTUnwrap(eaten.macroRows.first { $0.id == "protein" })
+        XCTAssertEqual(protein.amount, 62.8, accuracy: 0.001)
+        XCTAssertEqual(protein.contributors.map(\.foodName), ["Soy chunks", "Rolled Oats", "Rolled Oats"])
+        XCTAssertEqual(protein.contributors.map(\.sourceLabel), ["Brunch", "Brunch", "Extras"])
+        assertAmounts(protein.contributors, [52, 6, 4.8])
+        let carbs = try XCTUnwrap(eaten.macroRows.first { $0.id == "carbs" })
+        XCTAssertEqual(carbs.amount, 94.65, accuracy: 0.001)
+        assertAmounts(carbs.contributors, [34.25, 33, 27.4])
+        let fat = try XCTUnwrap(eaten.macroRows.first { $0.id == "fat" })
+        XCTAssertEqual(fat.amount, 9.55, accuracy: 0.001)
+        XCTAssertEqual(fat.contributors.map(\.foodName), ["Rolled Oats", "Rolled Oats", "Soy chunks"])
+        for row in eaten.macroRows {
+            XCTAssertEqual(row.contributors.reduce(0) { $0 + $1.amount }, row.amount, accuracy: 0.001, "\(row.title) rows add up to the total")
+        }
+
+        let planned = try DailyTargetsBreakdownEvaluator.evaluate(day: try diet.day(start), book: book, plannedMode: true)
+        let plannedProtein = try XCTUnwrap(planned.macroRows.first { $0.id == "protein" })
+        XCTAssertEqual(plannedProtein.amount, 52 + 6 + 52, accuracy: 0.001, "Brunch bowl (58 g) + Dinner soy (52 g); extras are not planned")
+
+        let recipe = try DailyTargetsBreakdownEvaluator.evaluateRecipe(recipeID: bowl, quantity: 1, book: book)
+        let recipeProtein = try XCTUnwrap(recipe.dailyTargets.macroRows.first { $0.id == "protein" })
+        XCTAssertEqual(recipeProtein.amount, 58, accuracy: 0.001)
+        XCTAssertEqual(recipeProtein.contributors.map(\.foodName), ["Soy chunks", "Rolled Oats"])
+    }
+
+    func testMacroRowsShowZeroAndNoContributorsWhenNothingIsEaten() throws {
+        let db = try Database.inMemory()
+        let foods = FoodLibrary(db)
+        let plans = DietPlanService(db)
+        let diet = DietDayService(db)
+        let start = date("2026-11-20")
+        let soy = try foods.add(FoodDraft(name: "Soy chunks", kind: .food, unit: "g", baseQuantity: 100, protein: 52, carbs: 33, fat: 1))
+        try plans.addItem(foodID: soy, quantity: 100, meal: "Dinner", from: start)
+
+        let report = try DailyTargetsBreakdownEvaluator.evaluate(day: try diet.day(start), book: try foods.book(), plannedMode: false)
+
+        XCTAssertEqual(report.macroRows.map(\.amount), [0, 0, 0])
+        XCTAssertTrue(report.macroRows.allSatisfy { $0.contributors.isEmpty })
+    }
+
     func testRecipeAndDailyFiberTargetsUseProportional14GramsPer1000CaloriesWithoutHardcoded28gFloor() throws {
         let db = try Database.inMemory()
         let foods = FoodLibrary(db)

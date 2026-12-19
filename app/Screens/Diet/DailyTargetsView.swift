@@ -1,7 +1,7 @@
 import FitnessCore
 import SwiftUI
 
-/// Whole-day fiber, vitamins, minerals, omegas and functional compounds against their daily targets,
+/// Whole-day fiber, protein, carbohydrates, fat, vitamins, minerals, omegas and functional compounds against their daily targets,
 /// with expandable food/meal contributors sorted highest to lowest.
 struct DailyTargetsView: View {
     let day: DietDay
@@ -16,7 +16,7 @@ struct DailyTargetsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(plannedMode
                      ? "Planned items on \(Format.weekdayDate(day.date)): tap any row to see which planned foods supply it and spot gaps while building your diet."
-                     : "\(Format.weekdayDate(day.date)): whole-day fiber, vitamins, minerals, omegas, and compounds. Tap any row to see contributing foods.")
+                     : "\(Format.weekdayDate(day.date)): whole-day fiber, protein, carbs, fat, vitamins, minerals, omegas, and compounds. Tap any row to see contributing foods.")
                     .font(.system(size: 12)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 if let report {
                     DailyTargetsSectionsView(report: report, showSourceLabel: true)
@@ -60,6 +60,20 @@ struct DailyTargetsSectionsView: View {
                 identifier: "target-fiber")
             .card()
 
+            ForEach(report.macroRows) { macro in
+                expandableBar(
+                    key: macro.id,
+                    name: macro.title,
+                    isFatSoluble: false,
+                    amount: macro.amount,
+                    target: nil,
+                    unit: "g",
+                    progressText: "\(Format.number(macro.amount, maxDecimals: 1)) g",
+                    contributors: macro.contributors,
+                    identifier: "target-\(macro.id)")
+                .card()
+            }
+
             ForEach([NutrientGroup.vitamins, .minerals, .omega, .compounds], id: \.self) { group in
                 let groupRows = report.nutrientRows.filter { $0.row.nutrient.group == group }
                 if !groupRows.isEmpty {
@@ -84,7 +98,7 @@ struct DailyTargetsSectionsView: View {
         }
     }
 
-    private func expandableBar(key: String, name: String, isFatSoluble: Bool, amount: Double, target: Double,
+    private func expandableBar(key: String, name: String, isFatSoluble: Bool, amount: Double, target: Double?,
                                unit: String, progressText: String, contributors: [DailyTargetContributor],
                                identifier: String) -> some View {
         let isOpen = expandedKey == key
@@ -99,19 +113,22 @@ struct DailyTargetsSectionsView: View {
                         Spacer()
                         Text(progressText)
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(amount >= target ? Theme.green : (amount == 0 ? Theme.muted : Theme.amber))
+                            .foregroundColor(target.map { amount >= $0 ? Theme.green : (amount == 0 ? Theme.muted : Theme.amber) }
+                                             ?? (amount == 0 ? Theme.muted : Theme.green))
                             .multilineTextAlignment(.trailing)
                         Image(systemName: isOpen ? "chevron.up" : "chevron.down")
                             .font(.system(size: 10, weight: .bold)).foregroundColor(Theme.muted)
                     }
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Theme.line)
-                            Capsule().fill(amount >= target ? Theme.green : Theme.amber)
-                                .frame(width: proxy.size.width * min(target > 0 ? amount / target : 0, 1))
+                    if let target {
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Theme.line)
+                                Capsule().fill(amount >= target ? Theme.green : Theme.amber)
+                                    .frame(width: proxy.size.width * min(target > 0 ? amount / target : 0, 1))
+                            }
                         }
+                        .frame(height: 5)
                     }
-                    .frame(height: 5)
                 }
                 .padding(.vertical, 6)
                 .contentShape(Rectangle())

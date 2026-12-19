@@ -66,11 +66,21 @@ public struct DailyTargetBreakdownRow: Equatable, Identifiable {
     public let contributors: [DailyTargetContributor]
 }
 
+/// Protein, Carbohydrates or Fat of the day with the grams each food supplies, largest first.
+public struct DailyMacroBreakdownRow: Equatable, Identifiable {
+    public let id: String
+    public let title: String
+    public let amount: Double
+    public let contributors: [DailyTargetContributor]
+}
+
 public struct DailyTargetsBreakdownReport: Equatable {
     public let isPlannedMode: Bool
     public let fiberAmount: Double
     public let fiberTarget: Double
     public let fiberContributors: [DailyTargetContributor]
+    /// Protein, Carbohydrates, Fat, in that order.
+    public let macroRows: [DailyMacroBreakdownRow]
     public let nutrientRows: [DailyTargetBreakdownRow]
 }
 
@@ -231,7 +241,7 @@ public enum DailyTargetsBreakdownEvaluator {
             isPlannedMode: plannedMode,
             scoped: scoped,
             profile: profile,
-            fiberAmount: baseNutrition.fiber,
+            totals: baseNutrition,
             fiberTarget: fiberTarget)
     }
 
@@ -248,33 +258,41 @@ public enum DailyTargetsBreakdownEvaluator {
             isPlannedMode: false,
             scoped: scoped,
             profile: profile,
-            fiberAmount: nutrition.fiber,
+            totals: nutrition,
             fiberTarget: fiberTarget)
         return RecipeNutritionReport(mealProfile: mealProfile, dailyTargets: targets)
     }
 
     private static func buildTargetsReport(isPlannedMode: Bool, scoped: [ScopedLeaf], profile: NutrientProfile,
-                                           fiberAmount: Double, fiberTarget: Double) -> DailyTargetsBreakdownReport {
-        var rawFiber: [(leaf: ScopedLeaf, grams: Double)] = []
-        for item in scoped {
-            let g = item.food.perBase.fiber * (item.quantity / item.food.draft.baseQuantity)
-            if g > 0 { rawFiber.append((item, g)) }
-        }
-        let fiberSum = rawFiber.reduce(0.0) { $0 + $1.grams }
-        let fiberContribs = rawFiber
-            .sorted { $0.grams == $1.grams ? $0.leaf.food.name < $1.leaf.food.name : $0.grams > $1.grams }
-            .map { entry in
-                DailyTargetContributor(
-                    id: "\(entry.leaf.sourceLabel)|\(entry.leaf.food.id)",
-                    sourceLabel: entry.leaf.sourceLabel,
-                    foodID: entry.leaf.food.id,
-                    foodName: entry.leaf.food.name,
-                    quantity: entry.leaf.quantity,
-                    unit: entry.leaf.food.unit,
-                    amount: entry.grams,
-                    vitaminDIU: nil,
-                    percent: fiberSum > 0 ? entry.grams / fiberSum * 100.0 : 0)
+                                           totals: Nutrition, fiberTarget: Double) -> DailyTargetsBreakdownReport {
+        func gramContributors(_ gramsPerBase: (Nutrition) -> Double) -> [DailyTargetContributor] {
+            var raw: [(leaf: ScopedLeaf, grams: Double)] = []
+            for item in scoped {
+                let g = gramsPerBase(item.food.perBase) * (item.quantity / item.food.draft.baseQuantity)
+                if g > 0 { raw.append((item, g)) }
             }
+            let sum = raw.reduce(0.0) { $0 + $1.grams }
+            return raw
+                .sorted { $0.grams == $1.grams ? $0.leaf.food.name < $1.leaf.food.name : $0.grams > $1.grams }
+                .map { entry in
+                    DailyTargetContributor(
+                        id: "\(entry.leaf.sourceLabel)|\(entry.leaf.food.id)",
+                        sourceLabel: entry.leaf.sourceLabel,
+                        foodID: entry.leaf.food.id,
+                        foodName: entry.leaf.food.name,
+                        quantity: entry.leaf.quantity,
+                        unit: entry.leaf.food.unit,
+                        amount: entry.grams,
+                        vitaminDIU: nil,
+                        percent: sum > 0 ? entry.grams / sum * 100.0 : 0)
+                }
+        }
+        let fiberContribs = gramContributors(\.fiber)
+        let macroRows = [
+            DailyMacroBreakdownRow(id: "protein", title: "Protein", amount: totals.protein, contributors: gramContributors(\.protein)),
+            DailyMacroBreakdownRow(id: "carbs", title: "Carbohydrates", amount: totals.carbs, contributors: gramContributors(\.carbs)),
+            DailyMacroBreakdownRow(id: "fat", title: "Fat", amount: totals.fat, contributors: gramContributors(\.fat)),
+        ]
 
         let baseRows = DailyTargetReport.dailyRows(profile)
         let nutrientRows: [DailyTargetBreakdownRow] = baseRows.map { row in
@@ -316,9 +334,10 @@ public enum DailyTargetsBreakdownEvaluator {
 
         return DailyTargetsBreakdownReport(
             isPlannedMode: isPlannedMode,
-            fiberAmount: fiberAmount,
+            fiberAmount: totals.fiber,
             fiberTarget: fiberTarget,
             fiberContributors: fiberContribs,
+            macroRows: macroRows,
             nutrientRows: nutrientRows)
     }
 }
