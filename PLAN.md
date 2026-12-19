@@ -31,7 +31,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
 
 ### A. Bug fixes
 
-- [ ] **T1 — WHOOP sync no longer crashes at ~25–30k rows (memory).**
+- [x] **T1 — WHOOP sync no longer crashes at ~25–30k rows (memory).** (ca8cdc7)
   Who/why: the owner catches up 2+ days, or syncs during a workout, and the app dies around 25–30k rows.
   What: decode and insert in batches of **500** records, each batch inside `autoreleasepool`, clear decoded arrays after
   each flush; never hold the whole session in RAM; publish progress from a light `SyncProgressState` counter at most
