@@ -44,7 +44,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Feature: `tests/whoop/substrate/whoop-substrate.feature`, `tests/whoop/state-machine/whoop-state-machine.feature`.
   Schema: none.
 
-- [ ] **T2 — Profiles & Defaults: meal default times reach the Diet page (decision D1-A).**
+- [x] **T2 — Profiles & Defaults: meal default times reach the Diet page (decision D1-A).** (9bc31f8)
   Root cause found on the owner's real data: plan meals are named `Morning`, `Pre Workout`, `During workout`, `Brunch`,
   `Dinner`; Defaults only offers fixed rows (`Pre-Workout` with a hyphen, Snack, …). The default saved under
   `Pre-Workout` never matches `Pre Workout`, so `AppDefaultsStore.defaultMealTime(forMeal:)` falls into its name guess
