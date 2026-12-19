@@ -40,6 +40,7 @@ __pycache__/
 # macOS and editors
 .DS_Store
 .vscode/
+localdata/
 # Added by code-review-graph
 .code-review-graph/
 .github/instructions/code-review-graph.instructions.md
