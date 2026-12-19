@@ -5,18 +5,17 @@ struct MarkerLibraryView: View {
     @ObservedObject var model: LabsModel
     var chapter: String?
     @StateObject private var searchBox = DebouncedSearch()
+    @StateObject private var library = MarkerLibraryModel()
     @State private var quickFilter: MarkerQuickFilter = .all
     @State private var customFilter = MarkerCustomFilter()
     @State private var showingCustomSheet = false
 
-    private var vm: MarkerLibraryViewModel {
-        let prefs = model.preferences ?? LabPreferences(sex: model.sex, showDrugNotes: model.showDrugNotes)
-        return (try? MarkerLibraryPresenter.build(
-            catalogue: model.catalogue, draws: model.draw, preferences: prefs,
-            genotypes: model.genotypes, today: model.today, fixedChapter: chapter,
-            search: searchBox.committed, quickFilter: quickFilter,
-            customFilter: customFilter.isActive ? customFilter : nil))
-            ?? .empty
+    private var vm: MarkerLibraryViewModel { library.viewModel }
+
+    private var request: MarkerLibraryModel.Request {
+        MarkerLibraryModel.Request(
+            chapter: chapter, search: searchBox.committed, quickFilter: quickFilter,
+            customFilter: customFilter.isActive ? customFilter : nil)
     }
 
     var body: some View {
@@ -27,7 +26,9 @@ struct MarkerLibraryView: View {
                     .listRowBackground(Color.clear)
             }
 
-            if vm.sections.isEmpty {
+            if library.isLoading {
+                Section { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12) }
+            } else if vm.sections.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("No markers match this filter.")
@@ -53,6 +54,13 @@ struct MarkerLibraryView: View {
         }
         .scrollContentBackground(.hidden)
         .screenBackground()
+        .onAppear { library.reload(from: model, request) }
+        .onChange(of: model.draws) { _ in library.reload(from: model, request) }
+        .onChange(of: model.preferences) { _ in library.reload(from: model, request) }
+        .onChange(of: model.genotypes) { _ in library.reload(from: model, request) }
+        .onChange(of: searchBox.committed) { _ in library.refilter(request) }
+        .onChange(of: quickFilter) { _ in library.refilter(request) }
+        .onChange(of: customFilter) { _ in library.refilter(request) }
         .searchable(text: $searchBox.text, prompt: "Marker or alias")
         .onSubmit(of: .search) { searchBox.submit() }
         .navigationTitle(chapter ?? "Markers (\(vm.totalMatched))")

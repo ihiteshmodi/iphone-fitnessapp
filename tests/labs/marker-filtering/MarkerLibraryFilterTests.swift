@@ -71,4 +71,28 @@ final class MarkerLibraryFilterTests: XCTestCase {
         let retestDueCore = MarkerCustomFilter(tier: .core, completion: .retestDue)
         XCTAssertEqual(try ids(custom: retestDueCore), ["glucose"])
     }
+
+    private func snapshot() throws -> MarkerLibrarySnapshot {
+        try MarkerLibraryPresenter.snapshot(
+            catalogue: catalogue, draws: draws, preferences: LabPreferences(sex: .male), genotypes: [], today: date("2026-11-26"))
+    }
+
+    func testSearchingFromASnapshotGivesTheSameListAsBuildingFromTheDatabase() throws {
+        let snap = try snapshot()
+        for search in ["ferritin", "fer", "", "  GLUC "] {
+            let fromSnapshot = MarkerLibraryPresenter.build(snapshot: snap, search: search)
+            let direct = try MarkerLibraryPresenter.build(
+                catalogue: catalogue, draws: draws, preferences: LabPreferences(sex: .male),
+                genotypes: [], today: date("2026-11-26"), search: search)
+            XCTAssertEqual(fromSnapshot, direct, "search: \(search)")
+        }
+        XCTAssertEqual(MarkerLibraryPresenter.build(snapshot: snap, search: "fer").sections.flatMap { $0.rows.map(\.marker.id) }, ["ferritin"])
+        XCTAssertEqual(MarkerLibraryPresenter.build(snapshot: snap, search: "").totalMatched, 6)
+    }
+
+    func testASearchThatMatchesNothingShowsNoSections() throws {
+        let vm = MarkerLibraryPresenter.build(snapshot: try snapshot(), search: "zzz")
+        XCTAssertTrue(vm.sections.isEmpty)
+        XCTAssertEqual(vm.totalMatched, 0)
+    }
 }

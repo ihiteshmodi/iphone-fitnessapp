@@ -109,3 +109,58 @@ final class SearchDebounceTests: XCTestCase {
         contract(real) { RunLoop.main.run(until: Date().addingTimeInterval($0)) }
     }
 }
+
+final class LatestWinsRunnerTests: XCTestCase {
+    private final class Gate: @unchecked Sendable {
+        private let semaphore = DispatchSemaphore(value: 0)
+        func wait() { semaphore.wait() }
+        func open() { semaphore.signal() }
+    }
+
+    @MainActor
+    func testOnlyTheNewestSearchIsPublishedAndTheSlowerOldOneIsThrownAway() async {
+        let oldFinished = expectation(description: "old search finished its work")
+        let published = expectation(description: "newest published")
+        let gate = Gate()
+        var shown: [String] = []
+        let runner = LatestWinsRunner<String, String>(
+            compute: { input in
+                if input == "vit" { gate.wait(); oldFinished.fulfill() }
+                return "result for \(input)"
+            },
+            onResult: { shown.append($0); published.fulfill() })
+
+        runner.submit("vit")
+        runner.submit("vitamin d")
+        await fulfillment(of: [published], timeout: 5)
+        gate.open()
+        await fulfillment(of: [oldFinished], timeout: 5)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertEqual(shown, ["result for vitamin d"])
+    }
+
+    @MainActor
+    func testWorkRunsOffTheMainThreadAndTheResultComesBackOnIt() async {
+        let published = expectation(description: "published")
+        let ranOnMain = LockedBox<Bool?>(nil)
+        var resultOnMain: Bool?
+        let runner = LatestWinsRunner<Int, Int>(
+            compute: { ranOnMain.set(Thread.isMainThread); return $0 * 2 },
+            onResult: { _ in resultOnMain = Thread.isMainThread; published.fulfill() })
+
+        runner.submit(21)
+        await fulfillment(of: [published], timeout: 5)
+
+        XCTAssertEqual(ranOnMain.get(), false)
+        XCTAssertEqual(resultOnMain, true)
+    }
+}
+
+private final class LockedBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: T
+    init(_ value: T) { self.value = value }
+    func set(_ new: T) { lock.lock(); value = new; lock.unlock() }
+    func get() -> T { lock.lock(); defer { lock.unlock() }; return value }
+}

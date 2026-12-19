@@ -22,3 +22,15 @@ Feature: Search waits until I stop typing
   Scenario: Clearing the box shows everything straight away
     When I clear the box
     Then the list is back without waiting
+
+
+  Scenario: Only the newest search is shown
+    Given a search for "vit" is still being worked out in the background
+    When I type on to "vitamin d" and its search finishes first
+    Then the list shows the result for "vitamin d" only
+    And the slower result for "vit" is thrown away and never shown
+
+  Scenario: The search work does not run on the screen thread
+    When a search is started
+    Then the filtering runs off the main thread
+    And the finished list is handed back on the main thread, once

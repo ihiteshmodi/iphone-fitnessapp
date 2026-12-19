@@ -24,3 +24,13 @@ Feature: Filter markers in the bloodwork catalogue
     Then only "Ferritin" matches and empty chapters are hidden
     When I also restrict Chapter to "Metabolic"
     Then 0 markers match
+
+  Scenario: Searching the markers gives the same list as before, from a snapshot read once
+    Given the draws and retest dates have been read once into a snapshot
+    When I search "ferritin", then "fer", then clear the box, using only the snapshot
+    Then "Ferritin" alone is shown for the first two searches and every marker is shown after clearing
+    And the list equals the one built straight from the database for the same search
+
+  Scenario: A search that matches nothing shows an empty list
+    When I search "zzz" using the snapshot
+    Then no sections are shown and the total is 0

@@ -103,20 +103,44 @@ public struct MarkerLibraryViewModel: Equatable {
     public static let empty = MarkerLibraryViewModel(allChapters: [], quickCounts: [:], sections: [])
 }
 
+/// Everything the marker list needs from the database and settings, read once so that searching and filtering
+/// afterwards touch no database and can run on a background thread.
+public struct MarkerLibrarySnapshot {
+    public let catalogue: LabCatalogue
+    public let preferences: LabPreferences
+    public let genotypes: [GenotypeEntry]
+    let latestByMarker: [String: LabResult]
+    let drawsByID: [Int: LabDrawDraft]
+    let dueIDs: Set<String>
+}
+
 public enum MarkerLibraryPresenter {
+    public static func snapshot(catalogue: LabCatalogue, draws: LabDrawService, preferences: LabPreferences,
+                                genotypes: [GenotypeEntry], today: ISODate) throws -> MarkerLibrarySnapshot {
+        let (latestByMarker, drawsByID, _) = try draws.latestResultsSnapshot()
+        let dueIDs = Set((try? DrawPlanner(catalogue: catalogue, draws: draws, sex: preferences.sex, showDrugNotes: preferences.showDrugNotes).retests())?
+            .filter { $0.from.map { today >= $0 } ?? false }
+            .map(\.marker.id) ?? [])
+        return MarkerLibrarySnapshot(
+            catalogue: catalogue, preferences: preferences, genotypes: genotypes,
+            latestByMarker: latestByMarker, drawsByID: drawsByID, dueIDs: dueIDs)
+    }
+
     public static func build(catalogue: LabCatalogue, draws: LabDrawService, preferences: LabPreferences,
                              genotypes: [GenotypeEntry], today: ISODate, fixedChapter: String? = nil,
                              search: String = "", quickFilter: MarkerQuickFilter = .all,
                              customFilter: MarkerCustomFilter? = nil) throws -> MarkerLibraryViewModel {
-        let sex = preferences.sex
+        build(snapshot: try snapshot(catalogue: catalogue, draws: draws, preferences: preferences, genotypes: genotypes, today: today),
+              fixedChapter: fixedChapter, search: search, quickFilter: quickFilter, customFilter: customFilter)
+    }
+
+    public static func build(snapshot: MarkerLibrarySnapshot, fixedChapter: String? = nil, search: String = "",
+                             quickFilter: MarkerQuickFilter = .all, customFilter: MarkerCustomFilter? = nil) -> MarkerLibraryViewModel {
+        let catalogue = snapshot.catalogue
+        let sex = snapshot.preferences.sex
         let visible = catalogue.visibleMarkers(for: sex).filter { fixedChapter == nil || $0.chapter == fixedChapter }
         var allChapters: [String] = []
         for marker in visible where !allChapters.contains(marker.chapter) { allChapters.append(marker.chapter) }
-
-        let (latestByMarker, drawsByID, _) = try draws.latestResultsSnapshot()
-        let dueIDs = Set((try? DrawPlanner(catalogue: catalogue, draws: draws, sex: sex, showDrugNotes: preferences.showDrugNotes).retests())?
-            .filter { $0.from.map { today >= $0 } ?? false }
-            .map(\.marker.id) ?? [])
 
         let searchTrimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchedIDs: Set<String>? = searchTrimmed.isEmpty ? nil : Set(catalogue.search(searchTrimmed).map(\.id))
@@ -124,13 +148,13 @@ public enum MarkerLibraryPresenter {
         let candidateRows: [MarkerLibraryRowViewModel] = visible.compactMap { marker in
             if let searchedIDs, !searchedIDs.contains(marker.id) { return nil }
             let isCore = CoreBloodworkGuide.isCoreMarker(marker.id, catalogue: catalogue, sex: sex)
-            let latest = latestByMarker[marker.id]
+            let latest = snapshot.latestByMarker[marker.id]
             let reading = latest.map {
-                LabReader.read(result: $0, marker: marker, preferences: preferences, draw: drawsByID[$0.drawID], genotypes: genotypes)
+                LabReader.read(result: $0, marker: marker, preferences: snapshot.preferences, draw: snapshot.drawsByID[$0.drawID], genotypes: snapshot.genotypes)
             }
             return MarkerLibraryRowViewModel(
                 marker: marker, isCore: isCore, latest: latest,
-                reading: reading, isRetestDue: dueIDs.contains(marker.id))
+                reading: reading, isRetestDue: snapshot.dueIDs.contains(marker.id))
         }
 
         var quickCounts: [MarkerQuickFilter: Int] = [:]
