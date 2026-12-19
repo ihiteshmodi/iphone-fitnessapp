@@ -77,6 +77,13 @@ struct MainTabs: View {
     @EnvironmentObject private var session: AppSession
 
     var body: some View {
+        VStack(spacing: 0) {
+            LiveHeartRateBanner(tabIndex: session.selectedTab)
+            tabs
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $session.selectedTab) {
             WorkoutTabView()
                 .tabItem { Label("Workout", systemImage: "dumbbell.fill") }

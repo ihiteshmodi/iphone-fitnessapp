@@ -519,6 +519,20 @@ struct AppDefaultsView: View {
                     .font(.system(size: 12)).foregroundColor(Theme.muted)
             }
 
+            Section("Live heart-rate banner") {
+                ForEach(HrBannerSection.allCases, id: \.self) { section in
+                    Toggle(section.title, isOn: Binding(
+                        get: { snap.hrBanner.isEnabled(section) },
+                        set: { on in
+                            if on { snap.hrBanner.enabledSections.insert(section) } else { snap.hrBanner.enabledSections.remove(section) }
+                        }
+                    ))
+                    .accessibilityIdentifier("defaults-hr-banner-\(section.rawValue)")
+                }
+                Text("While a workout is active, a small banner with your live heart rate, zone and time shows above the tabs you switch on. It never shows when no workout is active.")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted)
+            }
+
             Section("Gen5 Step Filter, Divisor & Category Breakdown") {
                 Toggle("Strict walk/run gait filter (ignore class 0)", isOn: $snap.stepFilterGaitOnly)
                 Stepper("stepTicksPerStep: \(String(format: "%.2f", snap.stepTicksPerStep))",

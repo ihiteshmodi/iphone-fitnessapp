@@ -237,6 +237,49 @@ public enum TemperatureUnitPreference: String, CaseIterable, Codable, Equatable,
     }
 }
 
+/// The tabs that can show the live heart-rate banner. The More tab has no switch and never shows it.
+public enum HrBannerSection: String, CaseIterable, Sendable {
+    case workout, body, diet, progress
+
+    public var title: String {
+        switch self {
+        case .workout: return "Workout"
+        case .body: return "Body"
+        case .diet: return "Diet"
+        case .progress: return "Progress"
+        }
+    }
+
+    /// The position of the tab in the tab bar.
+    public init?(tabIndex: Int) {
+        switch tabIndex {
+        case 0: self = .workout
+        case 1: self = .body
+        case 2: self = .diet
+        case 3: self = .progress
+        default: return nil
+        }
+    }
+}
+
+/// Which tabs show the live heart-rate banner while a workout is active. Only Workout is on to start with.
+public struct HrBannerSettings: Equatable, Sendable {
+    public var enabledSections: Set<HrBannerSection>
+
+    public init(enabledSections: Set<HrBannerSection> = [.workout]) {
+        self.enabledSections = enabledSections
+    }
+
+    public func isEnabled(_ section: HrBannerSection) -> Bool { enabledSections.contains(section) }
+
+    public func shouldShow(workoutActive: Bool, tabIndex: Int) -> Bool {
+        guard workoutActive, let section = HrBannerSection(tabIndex: tabIndex) else { return false }
+        return isEnabled(section)
+    }
+
+    static func key(_ section: HrBannerSection) -> String { "app_default.hr_banner.\(section.rawValue)" }
+}
+
 public struct AppDefaultsSnapshot: Equatable, Sendable {
     public var userName: String
     public var heightCm: Double
@@ -247,6 +290,7 @@ public struct AppDefaultsSnapshot: Equatable, Sendable {
     public var stepZones: Set<Int> = Set(0...5)
     /// Whether crossing from one HR zone to another vibrates the phone and/or wakes the lock screen (both off by default).
     public var zoneChangeAlerts: ZoneChangeAlerts = .silent
+    public var hrBanner = HrBannerSettings()
     public var defaultMealTimes: [String: String]
     public var fallbackMealTimeHm: String
     public var mealToSleepWarnHours: Double
@@ -408,6 +452,10 @@ public final class AppDefaultsStore {
         if let v = rows["app_default.step_filter_gait_only"] { snap.stepFilterGaitOnly = (v == "1") }
         if let v = rows["app_default.zone_change_vibrate"] { snap.zoneChangeAlerts.vibrate = (v == "1") }
         if let v = rows["app_default.zone_change_wake"] { snap.zoneChangeAlerts.wakeScreen = (v == "1") }
+        for section in HrBannerSection.allCases {
+            guard let v = rows[HrBannerSettings.key(section)] else { continue }
+            if v == "1" { snap.hrBanner.enabledSections.insert(section) } else { snap.hrBanner.enabledSections.remove(section) }
+        }
         if let v = rows["app_default.step_zones"] {
             let parsed = Set(v.split(separator: ",").compactMap { Int($0) }.filter { (0...5).contains($0) })
             if !parsed.isEmpty { snap.stepZones = parsed }
@@ -488,6 +536,9 @@ public final class AppDefaultsStore {
             try put("app_default.step_filter_gait_only", snap.stepFilterGaitOnly ? "1" : "0")
             try put("app_default.zone_change_vibrate", snap.zoneChangeAlerts.vibrate ? "1" : "0")
             try put("app_default.zone_change_wake", snap.zoneChangeAlerts.wakeScreen ? "1" : "0")
+            for section in HrBannerSection.allCases {
+                try put(HrBannerSettings.key(section), snap.hrBanner.isEnabled(section) ? "1" : "0")
+            }
             try put("app_default.step_zones", snap.stepZones.filter { (0...5).contains($0) }.sorted().map(String.init).joined(separator: ","))
             var writtenMealKeys = Set<String>()
             for (meal, hm) in snap.defaultMealTimes.sorted(by: { $0.key < $1.key }) {

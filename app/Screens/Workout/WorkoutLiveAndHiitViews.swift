@@ -541,6 +541,7 @@ struct WorkoutWhoopLiveBar: View {
             _ = whoop.sendRawCommandFrame(res.toggleHrFrame)
             whoop.toggleLiveHeartRate(true)
             activeSession = res.session
+            session.didChange()
             let hero = currentHeroPresentation(active: res.session, bpm: whoop.liveHrBpm, nowSec: nowSec)
             let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
             LiveWorkoutNotificationDispatcher.shared.apply(decision, hero: hero)
@@ -558,6 +559,7 @@ struct WorkoutWhoopLiveBar: View {
             LiveWorkoutNotificationDispatcher.shared.clearLiveWorkoutCard()
             activeSession = nil
             reload()
+            session.didChange()
             let all = (try? services.workoutSessions.sessions(on: res.session.performedOn)) ?? []
             if let earlier = WorkoutSessionService.mergeCandidate(for: res.session, among: all) {
                 mergeOffer = MergeOffer(first: earlier.startTs <= res.session.startTs ? earlier : res.session,
