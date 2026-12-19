@@ -154,7 +154,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   Feature: `tests/whoop/workout/whoop-workout-and-hiit.feature`, `tests/settings/app-defaults/app-defaults.feature`.
   Schema: four new settings keys (e.g. `app_default.hr_banner.<section>`); missing key = default above.
 
-- [ ] **T11 — "Previously Stopped" badge for stopped supplements (E7).**
+- [x] **T11 — "Previously Stopped" badge for stopped supplements (E7).** (d8afb17) Note: the chip already existed in the Plan Builder, Diet Today and the plan item sheet; this task adds it to the Foods list and Your supplements, replaces the alert with a small sheet, makes the chip a tap gesture (it sits inside buttons), and refreshes it when data changes. Test: `testTheSheetTextShowsTheSavedReasonOrSaysNoneWasSaved`; the on-screen tap check is left to the UI-GATE (no screen test written).
   What: an amber "Previously Stopped" chip on the supplement row in (a) Foods/Supplements list, (b) Plan Builder,
   (c) Diet Today; tap opens a small sheet with stop date and saved reason (reuse `SupplementStopViews`).
   Example: Gokshura stopped 2026-10-02 "stomach upset" → chip on all three rows; tap shows date + reason.
