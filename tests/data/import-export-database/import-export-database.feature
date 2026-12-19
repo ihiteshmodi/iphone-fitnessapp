@@ -62,3 +62,9 @@ Feature: Import and export the database
     Given output/nutrient-values.csv contains Centrum Men Multivitamin, MuscleBlaze Biozyme 5 in 1 Multivitamin, MuscleBlaze MB-Vite Daily Multivitamin, and A to Z Multivitamin
     When BundledReferenceSync runs on a database
     Then all four multivitamins exist as supplement foods recognized by MultivitaminWhatIf with exact Brand-Claim values and zero active diet-plan insertions
+
+  Scenario: The shared import picker accepts a WHOOP .sqlite.gz as well as a plain .sqlite
+    Given a WHOOP backup "whoop-2026-12-19.sqlite.gz" in Files
+    When I choose it in the WHOOP import picker
+    Then it is unpacked to a staging file, checked (integrity, WHOOP tables, upgrade), the current WHOOP database is backed up, and the new one is swapped in
+    And the Fitness database export and import are unchanged (plain .sqlite, no compression)

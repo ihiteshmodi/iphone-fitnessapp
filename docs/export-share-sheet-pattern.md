@@ -104,6 +104,22 @@ before the URL is set and come up empty.
 - **The same pattern for any file:** this app reuses the same `ShareSheet` and `.sheet(item:)` for its markdown reports
   (diet review, labs review). Write the file to the temporary folder, then share its URL.
 
+## Big files: progress first, share sheet last (the WHOOP backup)
+
+The WHOOP database is hundreds of MB, so its export (`app/Screens/Data/WhoopBackupExport.swift`) adds three steps before the
+same share sheet opens:
+
+1. **Work off the main thread** and show the phase: "Preparing a safe copy… N s" (`VACUUM INTO` cannot report a
+   percentage, so it counts seconds), "Compressing NN%" (real percentage), "Checking the file…".
+2. **Compress in 1 MB pieces** to `.sqlite.gz` (`src/shared/foundation/GzipFile.swift`, wrap each piece in an
+   `autoreleasepool` or Foundation keeps every piece in memory until the loop ends).
+3. **Self-check before sharing:** unpack the finished file to a temporary one, run `PRAGMA integrity_check`, and compare every
+   table's row count with the copy that was compressed. Any mismatch throws, removes every temporary file and the share
+   sheet never opens (`src/modules/whoop/backup/WhoopBackupExporter.swift`).
+
+Only after step 3 does the code hand the file `URL` to `.sheet(item:)` as above. The Fitness database (about 1 MB) keeps the
+plain one-step flow.
+
 ## Alternative on iOS 16+: `ShareLink`
 
 SwiftUI's `ShareLink(item: url)` opens the same share sheet with no wrapper. It needs the URL **before** the button is
@@ -122,4 +138,4 @@ wrapper above.
 
 Reference implementation in this repo: `app/Support/Format.swift` (`ShareSheet`), `app/Screens/More/MoreTabView.swift`
 (`export()`, `.sheet(item: $shareItem)`), `app/AppSession.swift` (`exportDatabase()`),
-`src/modules/data/import-export-database/DatabaseFileService.swift` (`export(from:clock:to:)`, `VACUUM INTO`).
+`src/modules/data/import-export-database/DatabaseFileService.swift` (`export(from:clock:to:)`, `VACUUM INTO`); for the compressed variant see `src/modules/whoop/backup/WhoopBackupExporter.swift`.

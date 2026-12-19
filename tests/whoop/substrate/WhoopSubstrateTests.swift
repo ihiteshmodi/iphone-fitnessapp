@@ -105,8 +105,8 @@ final class WhoopSubstrateTests: XCTestCase {
         XCTAssertEqual(summary.latestRecTs, 1_795_666_401)
         XCTAssertEqual(summary.strapTrimHex, "a0a700000a000000")
 
-        let exportedURL = try fileSvc.export(from: store.db, today: date("2026-11-26"), to: tempDir)
-        XCTAssertEqual(exportedURL.lastPathComponent, "whoop-2026-11-26.sqlite")
+        let exportedURL = try WhoopBackupExporter().export(sourcePath: store.db.path, variant: .full, today: date("2026-11-26"), to: tempDir, progress: { _ in })
+        XCTAssertEqual(exportedURL.lastPathComponent, "whoop-2026-11-26.sqlite.gz")
         XCTAssertTrue(FileManager.default.fileExists(atPath: exportedURL.path))
     }
 

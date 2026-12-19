@@ -262,17 +262,9 @@ struct MoreTabView: View {
                 .accessibilityIdentifier("more-load-bundled-whoop-button")
             }
             if whoop.hasWhoopDatabase {
-                Button("Export WHOOP database (.sqlite)") {
-                    do {
-                        shareItem = MoreShareItem(url: try whoop.exportWhoopDatabase())
-                    } catch {
-                        errorMessage = MoreErrorText.message(for: error)
-                    }
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("more-export-whoop-button")
+                WhoopBackupExportButtons(fullIdentifier: "more-export-whoop-button", slimIdentifier: "more-export-whoop-slim-button")
             }
-            Button("Import WHOOP database (.db / .sqlite)") { isWhoopImporterPresented = true }
+            Button("Import WHOOP database (.sqlite.gz / .db / .sqlite)") { isWhoopImporterPresented = true }
                 .buttonStyle(PrimaryButtonStyle(ghost: true))
                 .accessibilityIdentifier("more-import-whoop-button")
         }

@@ -342,18 +342,17 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
         return res
     }
 
-    public func exportWhoopDatabase() throws -> URL {
-        guard let fileService else { throw ValidationError("App data folder unavailable") }
-        if store == nil { openExistingStoreIfAvailable() }
-        guard let store else { throw ValidationError("No WHOOP database to export yet") }
+    /// What a backup needs to start: the live database file and today's date. The work itself runs off the main thread
+    /// (see `WhoopBackupExportModel`), through its own connection, so the live connection is never touched.
+    public func whoopBackupSource() throws -> (path: String, today: ISODate) {
+        guard let path = databasePath else { throw ValidationError("No WHOOP database to export yet") }
+        return (path, clock.today())
+    }
 
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("whoop-export-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    public func noteWhoopBackupDone() {
         let today = clock.today()
-        let out = try fileService.export(from: store.db, today: today, to: directory)
         lastWhoopExport = today
         UserDefaults.standard.set(today.string, forKey: Self.lastWhoopExportKey)
-        return out
     }
 
     // MARK: BLE Lifecycle

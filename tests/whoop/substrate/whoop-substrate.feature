@@ -15,7 +15,7 @@ Feature: WHOOP SQLite substrate (whoop.sqlite), atomic pre-ACK commit, and OpenS
   Scenario: Importing the real openstrap_export database preserves all 547,574 decoded_onehz rows, 328,371 decoded_rr rows, cursors, and battery/backlog telemetry
     Given openstrap_export_1795700891234.db
     When WhoopDatabaseFileService validates and opens/imports it
-    Then summary telemetry reports the exact row counts, latest battery, and latest sync cursor, and exporting writes a clean dated whoop-YYYY-MM-DD.sqlite snapshot
+    Then summary telemetry reports the exact row counts, latest battery, and latest sync cursor, and exporting writes a clean dated whoop-YYYY-MM-DD.sqlite.gz backup
 
   Scenario: Sync provenance separates live app-synced rows from imported/merged OpenStrap history without overwriting newer BLE syncs
     Given a live WhoopStore that synced 2 live 1 Hz seconds (rec_ts 1795750966..1795750967) directly over BLE
@@ -53,3 +53,39 @@ Feature: WHOOP SQLite substrate (whoop.sqlite), atomic pre-ACK commit, and OpenS
     Then 1,000 rows from batches 1 and 2 stay stored, the rec_ts cursor sits at the last stored batch, the strap_trim cursor does not move, and a negative 0x17 ACK is sent
     When the same burst is sent again
     Then every row is stored exactly once (no duplicates) and the strap trim cursor advances
+
+  Scenario: Full WHOOP backup is a lossless .sqlite.gz that imports back with every row equal
+    Given a WHOOP database with 1 Hz rows, RR beats, raw debug frames, scores and cursors
+    When I export "Full backup (.sqlite.gz)"
+    Then the file is named whoop-2026-12-19.sqlite.gz and shows "Preparing a safe copy", then "Compressing NN%" (rising, reaching 100%), then "Checking the file"
+    And only then does the share sheet open
+    When I import that file
+    Then every table has the same rows as before, and the old WHOOP database is first saved in Backups
+
+  Scenario: Slim WHOOP backup leaves out the raw debug frames
+    When I export "Slim (.sqlite.gz, no raw debug frames)"
+    Then the file is named whoop-2026-12-19-slim.sqlite.gz, raw_archive_frames, samples and events are empty, and every other table has the same rows
+    And importing it works and the 1 Hz rows, RR beats, scores and cursors are all there
+
+  Scenario: A backup that fails its self-check is never shared
+    Given the finished .gz does not unpack to the same database (damaged, or a different row count in any table)
+    Then I see an error saying the backup failed its check, no share sheet opens and every temporary file is removed
+
+  Scenario: The old plain WHOOP export button is gone
+    When I open More → WHOOP Telemetry Database or the WHOOP Band screen
+    Then I see the two export buttons (Full, Slim) and no plain ".sqlite" export
+
+  Scenario: Importing recognises a gzip file by its first bytes, not its name
+    Given a .gz backup renamed "backup.db" and a plain database renamed "backup.sqlite.gz"
+    When I import each
+    Then both import correctly
+
+  Scenario: A damaged, cut-off, empty or non-database file is refused and the live WHOOP database is not touched
+    Given a corrupted .gz, a truncated .gz, an empty file, a text file, and a .gz that holds a text file
+    When I import each
+    Then each is refused with a message, the live whoop.sqlite is byte-for-byte unchanged, no backup is made and no staging file is left behind
+
+  Scenario: A real-size WHOOP database round-trips with flat memory
+    Given a temporary copy of the owner's real 782 MB WHOOP database
+    When I export Full, import it into a fresh folder and compare every table
+    Then every table's row count matches, progress never goes backwards and reaches 100%, and memory use grows by well under the file size

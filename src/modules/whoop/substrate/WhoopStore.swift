@@ -1034,6 +1034,7 @@ public final class WhoopStore {
 
 public struct WhoopDatabaseFileService {
     public static let notWhoopDatabase = "This is not a WHOOP / OpenStrap database"
+    public static let failedIntegrity = "This WHOOP database failed its integrity check, so nothing was changed"
     private static let sqliteHeader = Array("SQLite format 3\0".utf8)
     private static let requiredTables: Set<String> = ["decoded_onehz", "decoded_rr", "sync_cursor"]
 
@@ -1056,36 +1057,65 @@ public struct WhoopDatabaseFileService {
         return try WhoopStore(try Database(path: databaseURL.path))
     }
 
-    public func validate(fileAt url: URL) throws {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: url.path) else { throw ValidationError(Self.notWhoopDatabase) }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        let header = (try? handle.read(upToCount: Self.sqliteHeader.count)) ?? Data()
-        guard Array(header) == Self.sqliteHeader else { throw ValidationError(Self.notWhoopDatabase) }
-
-        let probe = try Database(path: url.path, readOnly: true)
+    /// `writableCopy` is for our own staging files: a database left in write-ahead mode cannot be opened read-only when its
+    /// side files are missing, but a private copy can be opened normally (and is tidied up when closed).
+    public func validate(fileAt url: URL, writableCopy: Bool = false) throws {
+        try requireSqliteHeader(url)
+        let probe = try Database(path: url.path, readOnly: !writableCopy)
         let tables = Set(try probe.query("SELECT name FROM sqlite_master WHERE type = 'table'").map { $0.text("name") })
         guard Self.requiredTables.isSubset(of: tables) else { throw ValidationError(Self.notWhoopDatabase) }
     }
 
+    private func requireSqliteHeader(_ url: URL) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { throw ValidationError(Self.notWhoopDatabase) }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let header = (try? handle.read(upToCount: Self.sqliteHeader.count)) ?? Data()
+        guard Array(header) == Self.sqliteHeader else { throw ValidationError(Self.notWhoopDatabase) }
+    }
+
+    /// Puts a plain copy of `source` at `staged` and proves it is a WHOOP database. A gzip file (found by its first bytes,
+    /// never its name) is unpacked and its checksum verified. The file at `source` is never changed.
+    private func stage(_ source: URL, at staged: URL) throws {
+        if GzipFile.hasGzipHeader(source) {
+            try GzipFile.decompress(from: source, to: staged)
+        } else {
+            try requireSqliteHeader(source)
+            try FileManager.default.copyItem(at: source, to: staged)
+        }
+        try validate(fileAt: staged, writableCopy: true)
+    }
+
+    private func requireIntegrity(of staged: URL) throws {
+        let probe = try Database(path: staged.path)
+        let result = try probe.query("PRAGMA integrity_check").map { $0.text("integrity_check") }
+        guard result == ["ok"] else { throw ValidationError(Self.failedIntegrity) }
+    }
+
+    /// Everything is proven on a staging file first (unpack, integrity check, WHOOP tables, upgrade); the live database is
+    /// only backed up and swapped once the staged file is good.
     public func importDatabase(from source: URL, today: ISODate? = nil) throws {
-        try validate(fileAt: source)
         let fm = FileManager.default
         try fm.createDirectory(at: location.directory, withIntermediateDirectories: true)
         let staged = location.directory.appendingPathComponent(".whoop-import-\(UUID().uuidString).tmp")
+        defer {
+            for suffix in ["-wal", "-shm", "-journal"] { try? fm.removeItem(atPath: staged.path + suffix) }
+        }
         do {
-            try fm.copyItem(at: source, to: staged)
-            try validate(fileAt: staged)
-            let stagedStore = try WhoopStore(try Database(path: staged.path))
-            if (try stagedStore.cursorValue("fitnessapp_synced_onehz")) == nil,
-               (try stagedStore.cursorValue("imported_baseline_onehz")) == nil {
-                let totalRows = try stagedStore.count("decoded_onehz")
-                let maxRecTs = try stagedStore.db.query("SELECT MAX(rec_ts) AS m FROM decoded_onehz").first?.optionalInt("m")
-                let stamp = Int64(Date().timeIntervalSince1970)
-                try stagedStore.upsertCursor(name: "imported_baseline_onehz", value: String(totalRows), updatedAt: stamp)
-                if let maxRecTs {
-                    try stagedStore.upsertCursor(name: "imported_baseline_max_ts", value: String(maxRecTs), updatedAt: stamp)
+            try stage(source, at: staged)
+            try requireIntegrity(of: staged)
+            // Upgrades the staged file; its connection is closed before the swap so no write-ahead data is left behind.
+            do {
+                let stagedStore = try WhoopStore(try Database(path: staged.path))
+                if (try stagedStore.cursorValue("fitnessapp_synced_onehz")) == nil,
+                   (try stagedStore.cursorValue("imported_baseline_onehz")) == nil {
+                    let totalRows = try stagedStore.count("decoded_onehz")
+                    let maxRecTs = try stagedStore.db.query("SELECT MAX(rec_ts) AS m FROM decoded_onehz").first?.optionalInt("m")
+                    let stamp = Int64(Date().timeIntervalSince1970)
+                    try stagedStore.upsertCursor(name: "imported_baseline_onehz", value: String(totalRows), updatedAt: stamp)
+                    if let maxRecTs {
+                        try stagedStore.upsertCursor(name: "imported_baseline_max_ts", value: String(maxRecTs), updatedAt: stamp)
+                    }
                 }
             }
             if exists {
@@ -1110,25 +1140,6 @@ public struct WhoopDatabaseFileService {
             try? fm.removeItem(at: staged)
             throw error
         }
-    }
-
-    public func export(from db: Database, today: ISODate, to directory: URL) throws -> URL {
-        let fm = FileManager.default
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        var target = directory.appendingPathComponent("whoop-\(today).sqlite")
-        var suffix = 2
-        while fm.fileExists(atPath: target.path) {
-            target = directory.appendingPathComponent("whoop-\(today)-\(suffix).sqlite")
-            suffix += 1
-        }
-        do {
-            try db.execute("VACUUM INTO ?", [.text(target.path)])
-            try validate(fileAt: target)
-        } catch {
-            try? fm.removeItem(at: target)
-            throw error
-        }
-        return target
     }
 
     /// Creates a compact `VACUUM INTO` copy for `.ipa` bundling by clearing raw packet debug archives and duplicate OpenStrap
@@ -1175,9 +1186,9 @@ public struct WhoopDatabaseFileService {
             for item in items {
                 let ext = item.pathExtension.lowercased()
                 let name = item.lastPathComponent.lowercased()
-                guard ext == "sqlite" || ext == "db" else { continue }
+                guard ext == "sqlite" || ext == "db" || name.hasSuffix(".sqlite.gz") else { continue }
                 guard name != "fitness.sqlite" && name != "whoop.sqlite" && !name.hasPrefix("fitness-") else { continue }
-                if (try? validate(fileAt: item)) != nil {
+                if GzipFile.hasGzipHeader(item) || (try? validate(fileAt: item)) != nil {
                     candidates.append(item)
                 }
             }
@@ -1188,7 +1199,6 @@ public struct WhoopDatabaseFileService {
     /// Non-destructively merges historical OpenStrap / WHOOP records from `source` into `liveStore` using `INSERT OR IGNORE`
     /// so live BLE rows and `strap_trim` cursor in `liveStore` always win on overlap.
     public func mergeDatabase(from source: URL, into liveStore: WhoopStore, nowSec: Int64) throws -> WhoopMergeResult {
-        try validate(fileAt: source)
         let fm = FileManager.default
         try fm.createDirectory(at: location.directory, withIntermediateDirectories: true)
         let staged = location.directory.appendingPathComponent(".whoop-merge-\(UUID().uuidString).tmp")
@@ -1198,7 +1208,7 @@ public struct WhoopDatabaseFileService {
                 try? fm.removeItem(atPath: staged.path + suffix)
             }
         }
-        try fm.copyItem(at: source, to: staged)
+        try stage(source, at: staged)
         do {
             let upgraded = try WhoopStore(try Database(path: staged.path))
             _ = upgraded

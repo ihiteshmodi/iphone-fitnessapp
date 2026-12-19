@@ -2,15 +2,9 @@ import FitnessCore
 import SwiftUI
 
 struct WhoopBandView: View {
-    private struct WhoopShareItem: Identifiable {
-        let id = UUID()
-        let url: URL
-    }
-
     @EnvironmentObject private var whoop: WhoopBLEManager
     @EnvironmentObject private var session: AppSession
 
-    @State private var shareItem: WhoopShareItem?
     @State private var isWhoopImporterPresented = false
     @State private var isWhoopMergePresented = false
     @State private var whoopImportedNotice = false
@@ -62,7 +56,6 @@ struct WhoopBandView: View {
         } message: {
             Text("Sends user-gated 0x1D REBOOT_STRAP. Flash pages stay intact and StandingConnect re-attaches once reboot completes.")
         }
-        .sheet(item: $shareItem) { item in ShareSheet(items: [item.url]) }
         .whoopFileImporter(isPresented: $isWhoopImporterPresented, errorMessage: $errorMessage) {
             whoopImportedNotice = true
         }
@@ -447,11 +440,7 @@ struct WhoopBandView: View {
             }
 
             if whoop.hasWhoopDatabase {
-                Button("Export WHOOP database (.sqlite)") {
-                    run { shareItem = WhoopShareItem(url: try whoop.exportWhoopDatabase()) }
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("export-whoop-database-button")
+                WhoopBackupExportButtons(fullIdentifier: "export-whoop-database-button", slimIdentifier: "export-whoop-slim-button")
 
                 Button("Merge older OpenStrap history (.db / .sqlite)") {
                     isWhoopMergePresented = true
@@ -460,7 +449,7 @@ struct WhoopBandView: View {
                 .accessibilityIdentifier("merge-whoop-database-button")
             }
 
-            Button(whoop.hasWhoopDatabase ? "Replace WHOOP database (.db / .sqlite)" : "Import OpenStrap / WHOOP database (.db / .sqlite)") {
+            Button(whoop.hasWhoopDatabase ? "Replace WHOOP database (.sqlite.gz / .db / .sqlite)" : "Import OpenStrap / WHOOP database (.sqlite.gz / .db / .sqlite)") {
                 isWhoopImporterPresented = true
             }
             .buttonStyle(PrimaryButtonStyle(ghost: true))
