@@ -12,6 +12,8 @@ struct WhoopCoachingSection: View {
     @State private var showSeasonalPrompt = false
     @State private var dismissedCycleRules: Set<String> = []
 
+    private var isDeloadModeOn: Bool { (try? services.settings.load().deload.enabled) ?? false }
+
     private func displayedEvaluation(_ snap: WhoopDashboardSnapshot) -> WhoopCoachingEvaluation {
         let target = previewMode ?? snap.coaching.evaluation.activeMode
         return snap.coaching.evaluationsByMode[target] ?? snap.coaching.evaluation
@@ -45,7 +47,7 @@ struct WhoopCoachingSection: View {
                     seasonalReviewBanner(activeMode, cycleKey: snap.coaching.weeklyCycleKey)
                 }
 
-                if shownEval.deloadTriggered && !dismissedCycleRules.contains("whoop_deload_banner") {
+                if shownEval.deloadRecommended && !isDeloadModeOn && !dismissedCycleRules.contains("whoop_deload_banner") {
                     coachingDeloadBanner(shownEval, cycleKey: snap.coaching.weeklyCycleKey)
                 }
 
@@ -134,21 +136,21 @@ struct WhoopCoachingSection: View {
     private func coachingDeloadBanner(_ ev: WhoopCoachingEvaluation, cycleKey: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                SectionLabel("Deload & Recovery Alert · \(cycleKey)")
+                SectionLabel("Deload recommended · \(cycleKey)")
                 Spacer()
                 Pill(text: "This week", tone: .amber)
             }
-            Text("3+ consecutive Red recovery scores or your scheduled deload block triggered. Turn on Deload Mode or dismiss for this week (\(cycleKey)).")
+            Text("3+ consecutive Red recovery scores, or you reached your scheduled deload week. Nothing changes until you turn Deload Mode on; Not now hides this for this week (\(cycleKey)).")
                 .font(.system(size: 12)).foregroundColor(Theme.muted)
             HStack {
-                Button("Turn on Deload") {
+                Button("Turn on deload") {
                     try? services.settings.setDeloadEnabled(true)
                     session.didChange()
                 }
                 .buttonStyle(CompactButtonStyle())
                 .accessibilityIdentifier("coaching-turn-on-deload-button")
 
-                Button("Dismiss this week") {
+                Button("Not now") {
                     dismissBannerForCycle(ruleID: "whoop_deload_banner", cycleKey: cycleKey)
                 }
                 .buttonStyle(CompactButtonStyle(ghost: true))
@@ -180,7 +182,7 @@ struct WhoopCoachingSection: View {
                     }
                 }
                 .buttonStyle(CompactButtonStyle())
-                Button("Dismiss this week") {
+                Button("Not now") {
                     showSeasonalPrompt = false
                     dismissBannerForCycle(ruleID: "coaching_seasonal_90d", cycleKey: cycleKey)
                 }
@@ -206,8 +208,9 @@ struct WhoopCoachingSection: View {
                 ruleLine("Zone 2 (\(ev.zone2FloorBpm)–\(ev.zone2CeilingBpm) bpm)", value: "\(snap.coaching.weeklyZone2Minutes)/150m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.zone2WeeklyMinimumMet)
                 ruleLine("Gray-zone drift (>\(ev.zone2CeilingBpm) bpm)", value: "\(ev.grayZoneSessionCount) session(s)", ok: ev.grayZoneSessionCount == 0)
                 ruleLine("Split & +5% weekly cap", value: "80/20 · \(ev.weeklyProgressionExceeded ? ">+5% warn" : "≤+5% ✓")", ok: !ev.weeklyProgressionExceeded)
-                ruleLine("Order & 1:2 load spacing", value: ev.sameDayInterferenceWarning ? "<3h gap warn" : "Lift 1st / ≥3–6h gap · 1:2 ✓", ok: !ev.sameDayInterferenceWarning && !ev.spacingViolation)
-                ruleLine("Red Recovery Override", value: ev.keepNormalStrainOverride ? "1 Red + sleep/meal → Normal targets" : (ev.deloadTriggered ? "3+ Red / 4–6wk → Deload" : "Standby (<3 Red)"), ok: !ev.deloadTriggered)
+                ruleLine("Order & 1:2 load spacing", value: spacingText(ev), status: ev.loadSpacingStatus)
+                ruleLine("Intervals away from heavy leg days", value: intervalLegText(ev), status: ev.intervalLegStatus)
+                ruleLine("Red Recovery Override", value: ev.keepNormalStrainOverride ? "1 Red + sleep/meal → Normal targets" : (ev.deloadRecommended ? "Deload recommended (3+ Red / 4–6wk)" : "Standby (<3 Red)"), ok: !ev.deloadRecommended)
             case .maximizingVo2Max:
                 let sp = ev.intensitySplitTarget
                 ruleLine(">85% HRmax (3×/wk)", value: "\(snap.coaching.weeklyZone4And5Minutes)/50m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.vo2WeeklyHighIntensityMet)
@@ -236,13 +239,49 @@ struct WhoopCoachingSection: View {
         .accessibilityIdentifier("coaching-rules-checklist-card")
     }
 
-    private func ruleLine(_ label: String, value: String, ok: Bool) -> some View {
+    private func spacingBadgeText(_ ev: WhoopCoachingEvaluation) -> String {
+        switch ev.loadSpacingStatus {
+        case .notEnoughData: return "1:2 spacing: not enough data"
+        case .warning: return ev.spacingViolation ? "Back-to-back hard" : "Lift/cardio gap <3h"
+        case .ok: return "1:2 spacing ✓"
+        }
+    }
+
+    private func spacingBadgeColor(_ ev: WhoopCoachingEvaluation) -> Color {
+        switch ev.loadSpacingStatus {
+        case .notEnoughData: return Theme.muted
+        case .warning: return Theme.amber
+        case .ok: return Theme.green
+        }
+    }
+
+    private func spacingText(_ ev: WhoopCoachingEvaluation) -> String {
+        switch ev.loadSpacingStatus {
+        case .notEnoughData: return "Not enough data"
+        case .warning: return ev.spacingViolation ? "Back-to-back hard days" : "<3h lift/cardio gap"
+        case .ok: return "Lift 1st / ≥3–6h gap · 1:2 ✓"
+        }
+    }
+
+    private func intervalLegText(_ ev: WhoopCoachingEvaluation) -> String {
+        switch ev.intervalLegStatus {
+        case .notEnoughData: return "Not enough data"
+        case .warning: return "Within 24h of a heavy leg day"
+        case .ok: return "Clear of heavy leg days ✓"
+        }
+    }
+
+    private func ruleLine(_ label: String, value: String, status: WhoopRuleStatus) -> some View {
+        ruleLine(label, value: value, ok: status == .ok, muted: status == .notEnoughData)
+    }
+
+    private func ruleLine(_ label: String, value: String, ok: Bool, muted: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label).font(.system(size: 12, weight: .medium)).foregroundColor(Theme.muted)
             Spacer(minLength: 6)
             Text(value)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(ok ? Theme.green : Theme.amber)
+                .foregroundColor(muted ? Theme.muted : (ok ? Theme.green : Theme.amber))
                 .multilineTextAlignment(.trailing)
         }
     }
@@ -373,9 +412,9 @@ struct WhoopCoachingSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Load (TSB)").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
                     Text("CTL \(Int(ctl.rounded())) · ATL \(Int(atl.rounded()))").font(.system(size: 11)).foregroundColor(Theme.muted)
-                    Text(snap.coaching.evaluation.spacingViolation ? "Back-to-back hard" : "1:2 spacing ✓")
+                    Text(spacingBadgeText(snap.coaching.evaluation))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(snap.coaching.evaluation.spacingViolation ? Theme.amber : Theme.green)
+                        .foregroundColor(spacingBadgeColor(snap.coaching.evaluation))
                 }
                 Spacer(minLength: 0)
             }

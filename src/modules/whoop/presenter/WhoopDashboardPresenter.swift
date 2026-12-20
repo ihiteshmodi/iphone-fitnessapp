@@ -74,6 +74,7 @@ public struct WhoopCoachingDashboardViewModel: Equatable, Sendable {
     public let weeklyLiftingHours: Double
     public let ctlAtlTsb: WhoopCtlAtlTsb?
     public let ctlSeries: [WhoopCoachingSeriesPoint]
+    public let trainingPattern: WhoopTrainingPattern
 }
 
 public struct WhoopDashboardSnapshot: Equatable, Sendable {
@@ -152,7 +153,7 @@ public enum WhoopDashboardPresenter {
             let zones = WhoopReadinessAndStrainEngine.trainingZones(
                 ageYears: ageYears, manualBounds: defaults.manualHrZoneBounds, oneMileMaxHr: defaults.oneMileTrialMaxHr
             )
-            let baseInput = WhoopCoachingInput(
+            var baseInput = WhoopCoachingInput(
                 mode: defaults.whoopCoachingMode,
                 vo2Limiter: defaults.vo2LimiterMode,
                 sleepRestHours: defaults.sleepRestHours,
@@ -173,8 +174,12 @@ public enum WhoopDashboardPresenter {
                         longEnduranceExempt: $0.longEnduranceExempt
                     )
                 },
-                scheduledDeloadWeeks: defaults.deloadScheduleWeeks
+                scheduledDeloadWeeks: defaults.deloadScheduleWeeks,
+                hardTrainingCutoffHours: defaults.hardTrainingCutoffHours
             )
+            let pattern = WhoopTrainingPattern.analyze(
+                on: day, history: try WhoopTrainingHistory.load(fitnessDb: fitnessDb, upTo: day, dayStrain: [:]), sleepOnsetSec: nil)
+            baseInput.apply(pattern)
             let eval = WhoopCoachingEngine.evaluate(baseInput)
             let byMode = Dictionary(uniqueKeysWithValues: WhoopCoachingMode.allCases.map { m -> (WhoopCoachingMode, WhoopCoachingEvaluation) in
                 var copy = baseInput
@@ -212,7 +217,8 @@ public enum WhoopDashboardPresenter {
                     weeklyCycleKey: weekSpan.cycleKey,
                     weeklyLiftingHours: weeklyLiftingMin / 60.0,
                     ctlAtlTsb: nil,
-                    ctlSeries: []
+                    ctlSeries: [],
+                    trainingPattern: pattern
                 ),
                 zones: zones
             )
@@ -419,7 +425,14 @@ public enum WhoopDashboardPresenter {
         let resolvedWeeklyZ2 = Double(trueZoneSummary.zone2Minutes)
         let resolvedWeeklyZ45 = Double(trueZoneSummary.zone4And5Minutes)
 
-        let baseCoachingInput = WhoopCoachingInput(
+        var dayStrain: [ISODate: Double] = [:]
+        for (id, metrics) in byDate {
+            if let d = ISODate(id), let strain = metrics["strain"] { dayStrain[d] = strain }
+        }
+        let trainingPattern = WhoopTrainingPattern.analyze(
+            on: day, history: try WhoopTrainingHistory.load(fitnessDb: fitnessDb, upTo: day, dayStrain: dayStrain), sleepOnsetSec: onsetSec)
+
+        var baseCoachingInput = WhoopCoachingInput(
             mode: defaults.whoopCoachingMode,
             vo2Limiter: defaults.vo2LimiterMode,
             readinessScore: readinessInt,
@@ -452,8 +465,10 @@ public enum WhoopDashboardPresenter {
                 )
             },
             todaySteps: liveSteps,
-            scheduledDeloadWeeks: defaults.deloadScheduleWeeks
+            scheduledDeloadWeeks: defaults.deloadScheduleWeeks,
+            hardTrainingCutoffHours: defaults.hardTrainingCutoffHours
         )
+        baseCoachingInput.apply(trainingPattern)
         let coachEval = WhoopCoachingEngine.evaluate(baseCoachingInput)
         let evaluationsByMode = Dictionary(uniqueKeysWithValues: WhoopCoachingMode.allCases.map { m -> (WhoopCoachingMode, WhoopCoachingEvaluation) in
             var copy = baseCoachingInput
@@ -481,11 +496,11 @@ public enum WhoopDashboardPresenter {
                 rTone = .amber
                 rHeadline = "Red · Context override"
                 rPill = "Keep normal strain"
-                rDetail = "1st Red score aligns with sleep/meal timing rather than training overload. Deload triggers only at 3+ Red days."
+                rDetail = "1st Red score aligns with sleep/meal timing rather than training overload. A deload is recommended only at 3+ Red days, and never starts by itself."
             } else {
                 rTone = .red
-                rHeadline = coachEval.deloadTriggered ? "Rest / Deload advised" : "Low recovery"
-                rPill = coachEval.deloadTriggered ? "3+ Red · Deload" : "Easy day"
+                rHeadline = coachEval.deloadRecommended ? "Rest / Deload recommended" : "Low recovery"
+                rPill = coachEval.deloadRecommended ? "Deload recommended" : "Easy day"
                 rDetail = "Autonomic recovery suppressed below your 28-day baseline (\(scoredDayId))."
             }
         } else {
@@ -691,7 +706,8 @@ public enum WhoopDashboardPresenter {
                 weeklyCycleKey: weekSpan.cycleKey,
                 weeklyLiftingHours: weeklyLiftingMin / 60.0,
                 ctlAtlTsb: ctlAtl,
-                ctlSeries: ctlPoints
+                ctlSeries: ctlPoints,
+                trainingPattern: trainingPattern
             ),
             zones: zones
         )

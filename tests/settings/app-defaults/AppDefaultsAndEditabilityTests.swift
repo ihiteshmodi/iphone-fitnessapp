@@ -244,4 +244,14 @@ final class AppDefaultsAndEditabilityTests: XCTestCase {
         XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Pre-Workout"), "16:45")
         XCTAssertEqual(try defaults.defaultMealTime(forMeal: "Snack"), "17:00")
     }
+
+    func testScheduledDeloadIsAlwaysBetweenFourAndSixWeeks() throws {
+        XCTAssertEqual(AppDefaultsSnapshot(deloadScheduleWeeks: 3).deloadScheduleWeeks, 4)
+        XCTAssertEqual(AppDefaultsSnapshot(deloadScheduleWeeks: 5).deloadScheduleWeeks, 5)
+        XCTAssertEqual(AppDefaultsSnapshot(deloadScheduleWeeks: 8).deloadScheduleWeeks, 6)
+
+        let db = try Database.inMemory()
+        try db.execute("INSERT INTO settings (key, value) VALUES ('app_default.deload_schedule_weeks', '8')")
+        XCTAssertEqual(try AppDefaultsStore(db).load().deloadScheduleWeeks, 6, "a value saved by an older version is read back inside 4-6")
+    }
 }

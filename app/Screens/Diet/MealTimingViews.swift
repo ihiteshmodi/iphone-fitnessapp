@@ -127,7 +127,7 @@ struct PreSleepTimingHoopRow: View {
                 let sessionsOnDay = (try? services.workoutSessions.sessions(on: date)) ?? []
                 if let latestEnd = sessionsOnDay.compactMap(\.endTs).max() {
                     let gapHrs = Double(sleepEpoch - latestEnd) / 3600.0
-                    if gapHrs >= -2.0 && gapHrs < defaults.hardTrainingCutoffHours {
+                    if HardTrainingCutoff.isTooLate(gapHours: gapHrs, cutoffHours: defaults.hardTrainingCutoffHours) {
                         lateHardSessionWarning = String(
                             format: "Evening training cutoff: session ended %.1fh before %@ (<%.1fh sympathetic cooldown).",
                             max(0, gapHrs), bedHm, defaults.hardTrainingCutoffHours

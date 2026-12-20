@@ -17,13 +17,64 @@ final class WhoopCoachingEngineTests: XCTestCase {
         )
         let singleRed = WhoopCoachingEngine.evaluate(input)
         XCTAssertTrue(singleRed.keepNormalStrainOverride)
-        XCTAssertFalse(singleRed.deloadTriggered)
+        XCTAssertFalse(singleRed.deloadRecommended)
 
         // 3 consecutive Red days -> acute Rest / Deload banner fires!
         input.consecutiveRedDays = 3
         let tripleRed = WhoopCoachingEngine.evaluate(input)
         XCTAssertFalse(tripleRed.keepNormalStrainOverride)
-        XCTAssertTrue(tripleRed.deloadTriggered)
+        XCTAssertTrue(tripleRed.deloadRecommended)
+    }
+
+    func testScheduledDeloadWindowIsFourToSixWeeksAndStaysRecommendedUntilTaken() {
+        func recommended(week: Int, schedule: Int) -> Bool {
+            WhoopCoachingEngine.evaluate(WhoopCoachingInput(trainingBlockWeek: week, scheduledDeloadWeeks: schedule)).deloadRecommended
+        }
+        XCTAssertFalse(recommended(week: 3, schedule: 3))
+        XCTAssertTrue(recommended(week: 4, schedule: 3), "a 3-week schedule is read as 4")
+        XCTAssertFalse(recommended(week: 4, schedule: 5))
+        XCTAssertTrue(recommended(week: 5, schedule: 5))
+        XCTAssertTrue(recommended(week: 6, schedule: 5), "still recommended the week after, until a deload is taken")
+        XCTAssertFalse(recommended(week: 5, schedule: 8))
+        XCTAssertTrue(recommended(week: 6, schedule: 8), "an 8-week schedule is read as 6")
+    }
+
+    func testRulesWithoutTrainingDataSayNotEnoughDataInsteadOfOk() {
+        let empty = WhoopCoachingEngine.evaluate(WhoopCoachingInput())
+        XCTAssertEqual(empty.loadSpacingStatus, .notEnoughData)
+        XCTAssertEqual(empty.intervalLegStatus, .notEnoughData)
+
+        let withData = WhoopCoachingEngine.evaluate(WhoopCoachingInput(hasEnoughTrainingData: true))
+        XCTAssertEqual(withData.loadSpacingStatus, .ok)
+        XCTAssertEqual(withData.intervalLegStatus, .ok)
+    }
+
+    func testBackToBackHardDaysAndSameDayGapWarnTheSpacingRow() {
+        let backToBack = WhoopCoachingEngine.evaluate(WhoopCoachingInput(backToBackHardDays: true, hasEnoughTrainingData: true))
+        XCTAssertEqual(backToBack.loadSpacingStatus, .warning)
+
+        let close = WhoopCoachingEngine.evaluate(WhoopCoachingInput(sameDayCardioLiftingGapHours: 1.5, hasEnoughTrainingData: true))
+        XCTAssertEqual(close.loadSpacingStatus, .warning)
+        let apart = WhoopCoachingEngine.evaluate(WhoopCoachingInput(sameDayCardioLiftingGapHours: 5.0, hasEnoughTrainingData: true))
+        XCTAssertEqual(apart.loadSpacingStatus, .ok)
+    }
+
+    func testIntervalsCloseToAHeavyLegDayWarnTheirOwnRow() {
+        let near = WhoopCoachingEngine.evaluate(WhoopCoachingInput(hasEnoughTrainingData: true, intervalNearHeavyLegDay: true))
+        XCTAssertEqual(near.intervalLegStatus, .warning)
+        XCTAssertEqual(near.loadSpacingStatus, .ok)
+    }
+
+    func testHardTrainingTooLateUsesTheOneCutoffFromAppDefaults() {
+        func late(gap: Double?, cutoff: Double = 2.5) -> Bool {
+            WhoopCoachingEngine.evaluate(WhoopCoachingInput(hardTrainingToSleepHours: gap, hardTrainingCutoffHours: cutoff)).hardTrainingTooLateWarning
+        }
+        XCTAssertTrue(late(gap: 2.25))
+        XCTAssertFalse(late(gap: 2.75))
+        XCTAssertTrue(late(gap: 2.75, cutoff: 3.0))
+        XCTAssertFalse(late(gap: nil))
+        XCTAssertTrue(HardTrainingCutoff.isTooLate(gapHours: -1.0, cutoffHours: 2.5), "finished 1 h after planned bedtime")
+        XCTAssertFalse(HardTrainingCutoff.isTooLate(gapHours: -3.0, cutoffHours: 2.5), "far past bedtime is a different night")
     }
 
     func testDynamicSleepNeedNapCreditAndTargetBedtime() {
@@ -101,6 +152,6 @@ final class WhoopCoachingEngineTests: XCTestCase {
         XCTAssertEqual(modeCHighStepsWk3.secondaryEasyDayBonusMin, 30)
         XCTAssertFalse(modeCHighStepsWk3.strictCaffeineViolation)
         XCTAssertEqual(modeCHighStepsWk3.microcycleVolumeMultiplier, 0.50, accuracy: 0.001)
-        XCTAssertTrue(modeCHighStepsWk3.deloadTriggered)
+        XCTAssertTrue(modeCHighStepsWk3.deloadRecommended)
     }
 }

@@ -679,7 +679,7 @@ struct AppDefaultsView: View {
                     .foregroundColor(Theme.muted)
                 Toggle("Require clean form for PR credit", isOn: $snap.requireCleanFormForPR)
                 Stepper("Scheduled deload block: every \(snap.deloadScheduleWeeks) wks",
-                        value: $snap.deloadScheduleWeeks, in: 3...8)
+                        value: $snap.deloadScheduleWeeks, in: ScheduledDeload.weeks)
                 Toggle("Active deload week ON", isOn: $deloadEnabled)
             }
 

@@ -124,7 +124,7 @@ struct RoomForImprovementView: View {
                     .accessibilityIdentifier("turn-on-deload")
             }
             HStack(spacing: 8) {
-                Button(item.kind == .setup ? "Dismiss this week" : "Dismiss") {
+                Button(item.action == .turnOnDeload ? "Not now" : (item.kind == .setup ? "Dismiss this week" : "Dismiss")) {
                     model.dismiss(item)
                 }
                 .accessibilityIdentifier("dismiss-\(item.id)")

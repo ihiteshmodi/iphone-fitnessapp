@@ -15,8 +15,18 @@ Feature: Training rules
 
   Scenario: Weeks since the last deload
     Given the first set was logged 9 weeks ago and no deload was ever logged
-    Then Setup has "Deload due" saying 9 weeks without a deload, every 4-8 weeks
+    Then Setup has "Deload due" (Improve) saying 9 weeks without a deload, every 4-6 weeks
     And with deload mode already on there is nothing
+
+  Scenario: The deload window is 4 to 6 weeks
+    Given the first set was logged 3, 4, 5 and 6 weeks ago in turn
+    Then 3 weeks says nothing, 4 and 5 weeks say "Deload due" (Tip), and 6 weeks says "Deload due" (Improve)
+    And the text always says every 4-6 weeks
+
+  Scenario: A deload is only recommended, never switched on
+    Given 9 weeks without a deload
+    Then "Deload due" offers "Turn on deload" and deload mode stays off until I tap it
+    And after I tap it deload mode is on and the rule goes quiet
 
   Scenario: Weekly hard sets per muscle
     Given 6 sets of Bench press in the last 7 days

@@ -48,9 +48,24 @@ final class TrainingRulesTests: XCTestCase {
         let item = try XCTUnwrap(try setup().first { $0.ruleID == "deload" })
         XCTAssertEqual(item.title, "Deload due")
         XCTAssertTrue(item.detail.contains("9 weeks"))
+        XCTAssertTrue(item.detail.contains("every 4-6 weeks"), item.detail)
 
         try SettingsRepository(db).setDeloadEnabled(true)
         XCTAssertFalse(try setup().contains { $0.ruleID == "deload" })
+    }
+
+    func testTheDeloadWindowIsFourToSixWeeksAndIsOnlyRecommended() throws {
+        for (weeks, title, severity) in [(3, nil, nil), (4, "Deload due", InsightSeverity.tip), (5, "Deload due", .tip), (6, "Deload due", .improve)] as [(Int, String?, InsightSeverity?)] {
+            try db.execute("DELETE FROM set_logs")
+            try db.addSet(exercise: bench, on: today.adding(days: -7 * weeks).string, weight: 60, reps: 8)
+            try db.addSet(exercise: bench, on: today.adding(days: -2).string, weight: 62.5, reps: 8)
+
+            let item = try setup().first { $0.ruleID == "deload" }
+            XCTAssertEqual(item?.title, title, "\(weeks) weeks")
+            XCTAssertEqual(item?.severity, severity, "\(weeks) weeks")
+            XCTAssertEqual(item?.action, title == nil ? nil : .turnOnDeload)
+            XCTAssertFalse(try SettingsRepository(db).load().deload.enabled, "the rule never turns deload mode on by itself")
+        }
     }
 
     func testWeeklyHardSetsPerMuscle() throws {

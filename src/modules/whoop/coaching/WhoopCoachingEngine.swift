@@ -55,6 +55,25 @@ public enum WhoopHrvReboundStage: String, Equatable, Sendable {
     case day3To4ReboundWindow = "day3_to_4_rebound_window"
 }
 
+public enum WhoopRuleStatus: Equatable, Sendable {
+    case ok
+    case warning
+    case notEnoughData
+}
+
+/// The one "hard training too close to bed" rule, shared by the Progress rules and the Diet check-in.
+/// A session that ended more than 2 hours after the planned bedtime belongs to a different night.
+public enum HardTrainingCutoff {
+    public static func isTooLate(gapHours: Double, cutoffHours: Double) -> Bool {
+        gapHours >= -2.0 && gapHours < cutoffHours
+    }
+}
+
+public enum ScheduledDeload {
+    public static let weeks = 4...6
+    public static func clamped(_ weeks: Int) -> Int { min(Self.weeks.upperBound, max(Self.weeks.lowerBound, weeks)) }
+}
+
 public struct WhoopCoachingInput: Equatable, Sendable {
     public var mode: WhoopCoachingMode
     public var vo2Limiter: Vo2LimiterMode
@@ -90,6 +109,9 @@ public struct WhoopCoachingInput: Equatable, Sendable {
     public var todaySteps: Int?
     public var trainingBlockWeek: Int
     public var scheduledDeloadWeeks: Int
+    public var hasEnoughTrainingData: Bool
+    public var intervalNearHeavyLegDay: Bool
+    public var hardTrainingCutoffHours: Double
 
     public init(
         mode: WhoopCoachingMode = .generalHealth,
@@ -125,7 +147,10 @@ public struct WhoopCoachingInput: Equatable, Sendable {
         consecutiveCardioRestDays: Int = 0,
         todaySteps: Int? = nil,
         trainingBlockWeek: Int = 1,
-        scheduledDeloadWeeks: Int = 5
+        scheduledDeloadWeeks: Int = 5,
+        hasEnoughTrainingData: Bool = false,
+        intervalNearHeavyLegDay: Bool = false,
+        hardTrainingCutoffHours: Double = 2.5
     ) {
         self.mode = mode
         self.vo2Limiter = vo2Limiter
@@ -160,7 +185,10 @@ public struct WhoopCoachingInput: Equatable, Sendable {
         self.consecutiveCardioRestDays = consecutiveCardioRestDays
         self.todaySteps = todaySteps
         self.trainingBlockWeek = max(1, trainingBlockWeek)
-        self.scheduledDeloadWeeks = max(4, scheduledDeloadWeeks)
+        self.scheduledDeloadWeeks = ScheduledDeload.clamped(scheduledDeloadWeeks)
+        self.hasEnoughTrainingData = hasEnoughTrainingData
+        self.intervalNearHeavyLegDay = intervalNearHeavyLegDay
+        self.hardTrainingCutoffHours = hardTrainingCutoffHours
     }
 }
 
@@ -176,11 +204,13 @@ public struct WhoopCoachingEvaluation: Equatable, Sendable {
     public let sameDayInterferenceWarning: Bool
     public let strengthBenchmarkProgressRatio: Double
     public let keepNormalStrainOverride: Bool
-    public let deloadTriggered: Bool
+    public let deloadRecommended: Bool
     public let dynamicSleepNeedHours: Double
     public let targetBedtimeHm: String
     public let wakeConsistencyJetLagWarning: Bool
     public let hardTrainingTooLateWarning: Bool
+    public let loadSpacingStatus: WhoopRuleStatus
+    public let intervalLegStatus: WhoopRuleStatus
     // Mode A (`Maximizing VO2 Max`)
     public let promptsOneMileCalibration: Bool
     public let vo2WeeklyHighIntensityMet: Bool
@@ -301,7 +331,7 @@ public enum WhoopCoachingEngine {
             }
         } else {
             microMult = 1.00
-            scheduledDeloadNow = (input.trainingBlockWeek % input.scheduledDeloadWeeks == 0)
+            scheduledDeloadNow = input.trainingBlockWeek >= input.scheduledDeloadWeeks
         }
 
         // 5. Weekly Progression Cap (`+5%` standard; `+10%` permitted in Mode C Week 2)
@@ -311,7 +341,13 @@ public enum WhoopCoachingEngine {
 
         // 6. Spacing & Strength Longevity Benchmark (`3.0 h/wk = 180 min`)
         let sameDayWarn = (input.sameDayCardioLiftingGapHours != nil && input.sameDayCardioLiftingGapHours! < 3.0)
-        let hardLateWarn = (input.hardTrainingToSleepHours != nil && input.hardTrainingToSleepHours! < 2.0)
+        let hardLateWarn = input.hardTrainingToSleepHours.map {
+            HardTrainingCutoff.isTooLate(gapHours: $0, cutoffHours: input.hardTrainingCutoffHours)
+        } ?? false
+        let loadSpacingStatus: WhoopRuleStatus = !input.hasEnoughTrainingData ? .notEnoughData
+            : (input.backToBackHardDays || sameDayWarn ? .warning : .ok)
+        let intervalLegStatus: WhoopRuleStatus = !input.hasEnoughTrainingData ? .notEnoughData
+            : (input.intervalNearHeavyLegDay ? .warning : .ok)
         let strengthRatio = min(2.0, max(0.0, input.weeklyLiftingMin / 180.0))
 
         // 7. Red Recovery Context Override & 3+ Consecutive Red Deload
@@ -324,7 +360,7 @@ public enum WhoopCoachingEngine {
 
         let isRed = (input.readinessScore != nil && input.readinessScore! < 34)
         let acuteRedOverload = (input.consecutiveRedDays >= 3)
-        let deloadTriggered = acuteRedOverload || scheduledDeloadNow
+        let deloadRecommended = acuteRedOverload || scheduledDeloadNow
 
         var keepNormalStrain = false
         if isRed && !acuteRedOverload {
@@ -414,11 +450,13 @@ public enum WhoopCoachingEngine {
             sameDayInterferenceWarning: sameDayWarn,
             strengthBenchmarkProgressRatio: strengthRatio,
             keepNormalStrainOverride: keepNormalStrain,
-            deloadTriggered: deloadTriggered,
+            deloadRecommended: deloadRecommended,
             dynamicSleepNeedHours: dynamicNeed,
             targetBedtimeHm: bedtimeHm,
             wakeConsistencyJetLagWarning: jetLagWarn,
             hardTrainingTooLateWarning: hardLateWarn,
+            loadSpacingStatus: loadSpacingStatus,
+            intervalLegStatus: intervalLegStatus,
             promptsOneMileCalibration: promptMile,
             vo2WeeklyHighIntensityMet: vo2HiMet,
             weeklyCardioCeilingExceeded: ceilingExceeded,

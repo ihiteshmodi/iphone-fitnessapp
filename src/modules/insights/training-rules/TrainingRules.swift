@@ -49,7 +49,7 @@ struct DeloadRule: SetupRule {
         let settings = try SettingsRepository(db).load()
         guard !settings.deload.enabled else { return [] }
         let since = settings.historyStartDate.string
-        let why = "Vault: deload every 4-8 weeks, or sooner when a key lift drops 2 sessions in a row: about 40-60% of your sets, moderate weights, several reps short of failure, same days."
+        let why = "Vault: deload every 4-6 weeks, or sooner when a key lift drops 2 sessions in a row: about 40-60% of your sets, moderate weights, several reps short of failure, same days."
 
         for name in try dropping(db, since: since) {
             return [Insight(ruleID: id, kind: .setup, severity: .improve, title: "Deload suggested",
@@ -63,9 +63,9 @@ struct DeloadRule: SetupRule {
         let firstSet = try db.query("SELECT MIN(performed_on) AS d FROM set_logs WHERE performed_on >= ?", [.text(since)]).first?.optionalText("d")
         if let start = (lastDeload ?? firstSet).flatMap(ISODate.init) {
             let weeks = day.days(since: start) / 7
-            if weeks >= 4 {
-                return [Insight(ruleID: id, kind: .setup, severity: weeks >= 8 ? .improve : .tip, title: "Deload due",
-                                detail: "\(weeks) weeks without a deload\(lastDeload == nil ? " logged" : ""). Plan one every 4-8 weeks.", why: why, action: .turnOnDeload)]
+            if weeks >= ScheduledDeload.weeks.lowerBound {
+                return [Insight(ruleID: id, kind: .setup, severity: weeks >= ScheduledDeload.weeks.upperBound ? .improve : .tip, title: "Deload due",
+                                detail: "\(weeks) weeks without a deload\(lastDeload == nil ? " logged" : ""). Plan one every \(ScheduledDeload.weeks.lowerBound)-\(ScheduledDeload.weeks.upperBound) weeks.", why: why, action: .turnOnDeload)]
             }
         }
         for name in try stalled(db, since: since) {

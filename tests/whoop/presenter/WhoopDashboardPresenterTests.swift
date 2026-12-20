@@ -93,4 +93,57 @@ final class WhoopDashboardPresenterTests: XCTestCase {
         XCTAssertEqual(snap.sleep.onsetSec, 1_795_622_820)
         XCTAssertEqual(snap.sleep.offsetSec, 1_795_655_730)
     }
+
+    func testCoachingRulesAreFedFromRealSessionsAndSetLogs() throws {
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+        try WhoopAnalyticsStore(whoopDb).writeMetric(date: "2026-12-16", key: "readiness", value: 70.0)
+
+        let squat = try fitnessDb.addExercise("Back squat", muscle: "Quads")
+        let rdl = try fitnessDb.addExercise("Romanian deadlift", muscle: "Hamstrings")
+        for _ in 0..<5 { try fitnessDb.addSet(exercise: squat, on: "2026-12-14", weight: 100, reps: 5) }
+        for _ in 0..<3 { try fitnessDb.addSet(exercise: rdl, on: "2026-12-14", weight: 80, reps: 8) }
+        try fitnessDb.addSet(exercise: squat, on: "2026-11-09", weight: 60, reps: 8, deload: true)
+        let service = WorkoutSessionService(fitnessDb: fitnessDb)
+        _ = try service.startSession(id: "tue-intervals", performedOn: date("2026-12-15"), kind: .intervals, sport: "HIIT", startTs: 1_797_000_000)
+        _ = try service.finishSession(id: "tue-intervals", endTs: 1_797_002_700)
+
+        let snap = try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: date("2026-12-16"))
+        XCTAssertTrue(snap.coaching.trainingPattern.intervalNearHeavyLegDay)
+        XCTAssertEqual(snap.coaching.evaluation.intervalLegStatus, .warning)
+        XCTAssertEqual(snap.coaching.evaluation.loadSpacingStatus, .ok)
+        XCTAssertEqual(snap.coaching.trainingPattern.trainingBlockWeek, 6)
+        XCTAssertTrue(snap.coaching.evaluation.deloadRecommended)
+        XCTAssertFalse(try SettingsRepository(fitnessDb).load().deload.enabled, "a recommendation never turns Deload Mode on")
+    }
+
+    func testThreeRedDaysRecommendADeloadWithoutStartingOne() throws {
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+        let store = WhoopAnalyticsStore(whoopDb)
+        for (day, score) in [("2026-12-14", 28.0), ("2026-12-15", 31.0), ("2026-12-16", 22.0)] {
+            try store.writeMetric(date: day, key: "readiness", value: score)
+        }
+
+        let snap = try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: date("2026-12-16"))
+        XCTAssertTrue(snap.coaching.evaluation.deloadRecommended)
+        XCTAssertEqual(snap.readinessHeadline, "Rest / Deload recommended")
+        XCTAssertFalse(try SettingsRepository(fitnessDb).load().deload.enabled)
+    }
+
+    func testNoTrainingDataNeverShowsAGreenRule() throws {
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+        try WhoopAnalyticsStore(whoopDb).writeMetric(date: "2026-12-16", key: "readiness", value: 70.0)
+
+        for db in [nil, whoopDb] {
+            let snap = try WhoopDashboardPresenter.build(whoopDb: db, fitnessDb: fitnessDb, on: date("2026-12-16"))
+            XCTAssertEqual(snap.coaching.evaluation.loadSpacingStatus, .notEnoughData)
+            XCTAssertEqual(snap.coaching.evaluation.intervalLegStatus, .notEnoughData)
+            XCTAssertFalse(snap.coaching.evaluation.deloadRecommended)
+        }
+    }
 }

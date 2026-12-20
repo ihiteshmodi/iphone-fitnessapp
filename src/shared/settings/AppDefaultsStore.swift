@@ -382,7 +382,7 @@ public struct AppDefaultsSnapshot: Equatable, Sendable {
         self.targetWakeHm = targetWakeHm
         self.warmupPercents = warmupPercents
         self.requireCleanFormForPR = requireCleanFormForPR
-        self.deloadScheduleWeeks = max(3, deloadScheduleWeeks)
+        self.deloadScheduleWeeks = ScheduledDeload.clamped(deloadScheduleWeeks)
         self.weeklyWindow = weeklyWindow
     }
 }
@@ -497,7 +497,7 @@ public final class AppDefaultsStore {
             }
         }
         if let v = rows["app_default.require_clean_form_pr"] { snap.requireCleanFormForPR = (v == "1") }
-        if let v = rows["app_default.deload_schedule_weeks"].flatMap(Int.init) { snap.deloadScheduleWeeks = max(3, v) }
+        if let v = rows["app_default.deload_schedule_weeks"].flatMap(Int.init) { snap.deloadScheduleWeeks = ScheduledDeload.clamped(v) }
         if let v = rows["app_default.weekly_window_mode"].flatMap(WeeklyWindowMode.init(rawValue:)) {
             snap.weeklyWindow.mode = v
         }
@@ -570,7 +570,7 @@ public final class AppDefaultsStore {
             try put("app_default.target_wake_hm", wakeHm)
             try put("app_default.warmup_percents", snap.warmupPercents.map { String($0) }.joined(separator: ","))
             try put("app_default.require_clean_form_pr", snap.requireCleanFormForPR ? "1" : "0")
-            try put("app_default.deload_schedule_weeks", String(max(3, snap.deloadScheduleWeeks)))
+            try put("app_default.deload_schedule_weeks", String(ScheduledDeload.clamped(snap.deloadScheduleWeeks)))
             try put("app_default.weekly_window_mode", snap.weeklyWindow.mode.rawValue)
             try put("app_default.weekly_window_start_weekday", String(min(7, max(1, snap.weeklyWindow.startWeekday))))
             try put("app_default.weekly_window_rolling_days", String(min(28, max(3, snap.weeklyWindow.rollingDays))))
