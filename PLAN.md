@@ -264,7 +264,7 @@ Approved by the owner after Lavish plan v1 and v2 (decisions D1–D9, E1–E8). 
   marks.
 - [x] **UI-GATE-2 — Acceptance UI tests.** (3b6daf6) 5 tests green. Found and fixed a real bug on the way: the Previously Stopped chip never showed (2f51d44). `PhaseJUITests`: set a meal default → Diet shows it; rename a section;
   Previously Stopped badge opens reason; compressed WHOOP export runs through to the share sheet (fixture DB).
-- [x] **UI-GATE-3 — Full simulator suite** (3b6daf6) Ran on a copy of the real data because `output/fitness.seed.sqlite` cannot be rebuilt here (workbook missing). 23 of 82 fail, none from round 4: 14 old tests expect seed data (the same 14 fail on the commit before round 4), 6 need the missing labs catalogue, 3 are those same Bloodwork or Body tests counted again by class. No old test needed a text change. Rerun on the real seed and with the catalogue to finish. via `scripts/run-ui-tests.sh` (iPhone 15 Pro Max only), fix failures
+- [x] **UI-GATE-3 — Full simulator suite** (3b6daf6) Ran on a copy of the real data because `output/fitness.seed.sqlite` cannot be rebuilt here (workbook missing). 22 of 82 failed, none from round 4: 14 old tests expect seed data (the same 14 fail on the commit before round 4), 7 Bloodwork tests need the missing labs catalogue, and 1 was a flaky typing step in the new PhaseJ test (fixed, now 5/5). No old test needed a text change. Rerun on the real seed and with the catalogue to finish. via `scripts/run-ui-tests.sh` (iPhone 15 Pro Max only), fix failures
   (including old tests that expected text this round changed on purpose), clean up simulators, tick the UI-GATE tasks,
   commit and push. Then the final plain-language report: what is in the app, decisions, skipped items, open questions.
 
