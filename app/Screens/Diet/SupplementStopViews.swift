@@ -11,7 +11,10 @@ struct PreviouslyStoppedBadge: View {
     @State private var showingReason = false
 
     var body: some View {
-        Group {
+        // The zero-size stand-in keeps the view non-empty; SwiftUI never runs the lookup on a view with no content.
+        ZStack {
+            Color.clear.frame(width: 0, height: 0)
+                .task(id: session.revision) { stop = try? services.supplementStops.stop(for: foodID) }
             if let stop {
                 Pill(text: "Previously Stopped", tone: .amber)
                     .contentShape(Rectangle())
@@ -25,7 +28,6 @@ struct PreviouslyStoppedBadge: View {
                     }
             }
         }
-        .task(id: session.revision) { stop = try? services.supplementStops.stop(for: foodID) }
     }
 }
 
