@@ -70,6 +70,29 @@ final class WhoopDashboardPresenterTests: XCTestCase {
         XCTAssertEqual(younger.boundsBpm[1], 116, "a younger age gives a higher estimated maximum, so Zone 2 starts higher")
     }
 
+    func testDefaultsPreviewUsesTheSameZonesAsTheWorkoutCard() throws {
+        let day = try XCTUnwrap(ISODate("2026-12-20"))
+        let fitnessDb = try Database.inMemory()
+        let whoopDb = try Database(path: ":memory:")
+        try WhoopSubstrateSchema.apply(to: whoopDb)
+        try LabSettings(fitnessDb).setBirthDate(try XCTUnwrap(ISODate("1998-06-09")))
+        try fitnessDb.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('app_default.one_mile_max_hr', '210')")
+        let store = WhoopAnalyticsStore(whoopDb)
+
+        // No resting heart rate on file: 60% to 70% of 210.
+        let withoutResting = WhoopDashboardPresenter.zonesForDefaults(whoopDb: whoopDb, ageYears: 28, manualBounds: nil, oneMileMaxHr: 210, on: day)
+        XCTAssertEqual(withoutResting.boundsBpm[1], 126)
+        XCTAssertEqual(withoutResting.boundsBpm[2] - 1, 146)
+
+        for d in 1...20 { try store.writeMetric(date: String(format: "2026-12-%02d", d), key: "rhr", value: 55) }
+        let preview = WhoopDashboardPresenter.zonesForDefaults(whoopDb: whoopDb, ageYears: 28, manualBounds: nil, oneMileMaxHr: 210, on: day)
+        XCTAssertEqual(preview.boundsBpm[1], 148, "55 + 60% of (210 − 55)")
+        XCTAssertEqual(preview.boundsBpm[2] - 1, 163)
+
+        let card = try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: day).zones
+        XCTAssertEqual(preview.boundsBpm, card.boundsBpm, "Defaults shows what the Workout card counts with")
+    }
+
     func testDayWithoutOvernightMetricsBindsHeaderToSelectedDayAndShowsDashesForRecoveryAndSleep() throws {
         let fitnessDb = try Database.inMemory()
         let whoopDb = try Database(path: ":memory:")

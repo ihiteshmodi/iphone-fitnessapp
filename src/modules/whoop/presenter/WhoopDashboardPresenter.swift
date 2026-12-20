@@ -107,6 +107,38 @@ public struct WhoopDashboardSnapshot: Equatable, Sendable {
 /// Pure Swift presenter combining `whoop.sqlite` (`metric_series`, `day_result`, `decoded_onehz`, `sleep_override`,
 /// `sleep_nap`, `activity_suggestions`) with `fitness.sqlite` (`AppDefaultsStore`, `LastMealToSleepEvaluator`, `body_measurements`, `set_logs`).
 public enum WhoopDashboardPresenter {
+    /// The zones the Workout tab counts with: the highest heart rate on file and the resting heart rates before `day` feed the
+    /// calculation. One function, so Profile & Defaults can show exactly the same bounds.
+    public static func trainingZones(ageYears: Double, manualBounds: [Int]?, oneMileMaxHr: Int?,
+                                     history: [WhoopDatedMetric], on day: ISODate) -> WhoopTrainingZones {
+        let ceilingObs = WhoopReadinessAndStrainEngine.valuesBefore(key: "hr_ceiling_bpm", dayId: day.string, history: history).max().map(Int.init)
+        let rhr28 = WhoopReadinessAndStrainEngine.valuesBefore(key: "rhr", dayId: day.string, history: history)
+        return WhoopReadinessAndStrainEngine.trainingZones(
+            ageYears: ageYears, manualBounds: manualBounds, oneMileMaxHr: oneMileMaxHr,
+            observedCeilingBpm: ceilingObs, rhrHistory28d: rhr28
+        )
+    }
+
+    /// The two daily series the zones need, read from the WHOOP database (empty without one).
+    public static func zoneHistory(whoopDb: Database?, before day: ISODate) -> [WhoopDatedMetric] {
+        guard let whoopDb else { return [] }
+        let rows = (try? whoopDb.query(
+            "SELECT date, key, value FROM metric_series WHERE key IN ('hr_ceiling_bpm', 'rhr') AND date < ? AND value IS NOT NULL ORDER BY date ASC",
+            [.text(day.string)]
+        )) ?? []
+        return rows.compactMap { row in
+            guard let value = row.optionalDouble("value"), value.isFinite else { return nil }
+            return WhoopDatedMetric(date: row.text("date"), key: row.text("key"), value: value)
+        }
+    }
+
+    /// Zones for the Profile & Defaults preview, worked out the same way as the Workout card.
+    public static func zonesForDefaults(whoopDb: Database?, ageYears: Double, manualBounds: [Int]?, oneMileMaxHr: Int?,
+                                        on day: ISODate) -> WhoopTrainingZones {
+        trainingZones(ageYears: ageYears, manualBounds: manualBounds, oneMileMaxHr: oneMileMaxHr,
+                      history: zoneHistory(whoopDb: whoopDb, before: day), on: day)
+    }
+
     /// The HR zones used to attribute steps to a zone (the same bounds as the Steps & Zones screen).
     static func stepCountingZones(defaults: AppDefaultsSnapshot, ageYears: Double) -> WhoopTrainingZones {
         WhoopReadinessAndStrainEngine.trainingZones(ageYears: ageYears, manualBounds: defaults.manualHrZoneBounds, oneMileMaxHr: defaults.oneMileTrialMaxHr)
@@ -411,12 +443,8 @@ public enum WhoopDashboardPresenter {
         let yesterdayStrain = byDate[prevDayId]?["strain"]
 
         // Compute HR zones BEFORE coaching so weekly Zone 2 / Zone 4–5 minutes use genuine heart-rate zones (never active_min!)
-        let ceilingObs = WhoopReadinessAndStrainEngine.valuesBefore(key: "hr_ceiling_bpm", dayId: day.string, history: datedHistory).max().map(Int.init)
-        let rhr28 = WhoopReadinessAndStrainEngine.valuesBefore(key: "rhr", dayId: day.string, history: datedHistory)
-        let zones = WhoopReadinessAndStrainEngine.trainingZones(
-            ageYears: ageYears, manualBounds: defaults.manualHrZoneBounds,
-            oneMileMaxHr: defaults.oneMileTrialMaxHr, observedCeilingBpm: ceilingObs, rhrHistory28d: rhr28
-        )
+        let zones = trainingZones(ageYears: ageYears, manualBounds: defaults.manualHrZoneBounds,
+                                  oneMileMaxHr: defaults.oneMileTrialMaxHr, history: datedHistory, on: day)
 
         let trueZoneSummary = try WhoopDetailPresenters.trueWeeklyZoneMinutes(
             whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: ISODate(scoredDayId) ?? day,

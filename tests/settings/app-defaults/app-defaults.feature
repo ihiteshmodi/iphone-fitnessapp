@@ -50,6 +50,12 @@ Feature: Centralized AppDefaultsStore, Meal Timestamps (ate_at), Check-In Cutoff
     When I save 25:99 for Brunch
     Then I see "Time for Brunch must be HH:MM (00:00–23:59)" and Brunch is still 12:30
 
+  Scenario: The Zone 2 range in Profiles & Defaults is the range the Workout tab counts with
+    Given a tested max heart rate of 210 and a resting heart rate of 55 on file for 20 days
+    When I open Profiles & Defaults
+    Then Zone 2 reads 148–163 bpm (55 + 60% to 70% of the 155 between resting and max), the same as the Workout card
+    And with no resting heart rate on file it reads 126–146 bpm (60% to 70% of 210), as the Workout card would
+
   Scenario: The zone-change switches explain what they do
     When I open Profiles & Defaults
     Then "Wake Screen / Banner on HR Zone Change" says that off means no zone-change notification at all, and "Vibrate on HR Zone Change" says it vibrates the phone on its own

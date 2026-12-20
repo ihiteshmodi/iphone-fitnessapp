@@ -160,12 +160,17 @@ final class PhaseKUITests: PhaseJTestCase {
         let maxHr = app.textFields.matching(NSPredicate(format: "placeholderValue == 'Optional BPM'")).firstMatch
         XCTAssertTrue(reveal(maxHr))
         clearAndType("195", into: maxHr)
+        // The five zone rows read "lo–hi bpm"; Zone 2 is the second.
+        let zoneRanges = app.staticTexts.matching(NSPredicate(format: "label MATCHES '^[0-9]+–[0-9]+ bpm$'"))
+        XCTAssertTrue(zoneRanges.element(boundBy: 1).waitForExistence(timeout: 5), "Defaults lists the zone ranges")
+        let preview = zoneRanges.element(boundBy: 1).label
         app.buttons["app-defaults-save"].tap()
         app.goBack() // the number pad has no return key; leaving the screen closes it and uncovers the tab bar
 
         app.tabButton("Workout").tap()
         let after = try XCTUnwrap(zone2RangeOnTheCard())
         XCTAssertNotEqual(after, before, "the Workout card follows the tested max heart rate")
+        XCTAssertTrue(preview.contains("\(after) bpm"), "Profile & Defaults previewed the range the card now shows: \(preview) vs \(after)")
         let cardTotal = cardMinutes()
         openZoneSheet("workout-zone2-card")
         assertSheetUses(range: after, requireCards: false)

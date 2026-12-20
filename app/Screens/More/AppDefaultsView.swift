@@ -352,6 +352,7 @@ struct AppDefaultsView: View {
     @State private var newPresetName = ""
     @State private var stepBreakdown: WhoopStepsEngine.StepBreakdown?
     @State private var deloadEnabled = false
+    @State private var zoneHistory: [WhoopDatedMetric] = []
     @State private var savedBanner = false
     @State private var errorMessage: String?
 
@@ -364,10 +365,14 @@ struct AppDefaultsView: View {
     private var computedZones: WhoopTrainingZones {
         let mileHr = Int(oneMileMaxHrText.trimmingCharacters(in: .whitespaces))
         let manual: [Int]? = useManualHrZones && manualZoneFloors.count == 5 ? manualZoneFloors : nil
-        return WhoopReadinessAndStrainEngine.trainingZones(
-            ageYears: Double(computedAgeYears),
-            manualBounds: manual,
-            oneMileMaxHr: mileHr
+        return zones(manualBounds: manual, oneMileMaxHr: mileHr)
+    }
+
+    /// The same calculation the Workout tab counts with, so the preview here is the range that is really used.
+    private func zones(manualBounds: [Int]?, oneMileMaxHr: Int?) -> WhoopTrainingZones {
+        WhoopDashboardPresenter.trainingZones(
+            ageYears: Double(computedAgeYears), manualBounds: manualBounds, oneMileMaxHr: oneMileMaxHr,
+            history: zoneHistory, on: services.clock.today()
         )
     }
 
@@ -718,6 +723,7 @@ struct AppDefaultsView: View {
 
     private func load() {
         let today = services.clock.today()
+        zoneHistory = WhoopDashboardPresenter.zoneHistory(whoopDb: whoop.db, before: today)
         if let loaded = try? services.appDefaults.load() {
             snap = loaded
             mealRows = (try? services.appDefaults.mealDefaultRows(on: today)) ?? []
@@ -729,7 +735,7 @@ struct AppDefaultsView: View {
                 manualZoneFloors = manual
             } else {
                 useManualHrZones = false
-                let autoZ = WhoopReadinessAndStrainEngine.trainingZones(ageYears: Double(computedAgeYears), oneMileMaxHr: loaded.oneMileTrialMaxHr)
+                let autoZ = zones(manualBounds: nil, oneMileMaxHr: loaded.oneMileTrialMaxHr)
                 manualZoneFloors = autoZ.boundsBpm
             }
             let p1 = loaded.warmupPercents.first.map { Int(($0 * 100.0).rounded()) } ?? 70
@@ -817,7 +823,7 @@ struct AppDefaultsView: View {
                 copy.zone2CeilingBpm = max(manualZoneFloors[1] + 5, manualZoneFloors[2] - 1)
             } else {
                 copy.manualHrZoneBounds = nil
-                let autoZ = WhoopReadinessAndStrainEngine.trainingZones(ageYears: Double(computedAgeYears), oneMileMaxHr: copy.oneMileTrialMaxHr)
+                let autoZ = zones(manualBounds: nil, oneMileMaxHr: copy.oneMileTrialMaxHr)
                 copy.zone2FloorBpm = autoZ.boundsBpm[1]
                 copy.zone2CeilingBpm = max(autoZ.boundsBpm[1] + 5, autoZ.boundsBpm[2] - 1)
             }
