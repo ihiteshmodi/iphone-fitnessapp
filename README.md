@@ -292,7 +292,7 @@ There are no environment variables or secrets. The app is configured by settings
 | `output/fitness.sqlite` | If presNon-personal coach routine & workout templates; in the repository, bundled, and synced silently on launch | bundled | No |
 | `output/nutrient-values.csv` | Approved reference nutrient & glycemic-index values for foods (`name,key,amount`); in the repository, bundled, and synced silently on launch | bundled | No |
 | `output/supplement-library.json` | The vault's supplement library; in the repository and bundled (More → Supplements) | absent (library hidden) | No |
-| `output/labs-catalogue.json` | The bloodwork and genetics catalogue compiled by `tools/labs-catalogue/compile_clinical_rules.py` (and `merge_catalogue.py`); bundled when present. The vault's content, so it stays out of the repository | absent (Labs hidden) | No |
+| `output/labs-catalogue.json` | The bloodwork and genetics catalogue compiled by `tools/labs-catalogue/compile_clinical_rules.py` (and `merge_catalogue.py`); in the repository (owner's choice) and bundled when present | absent (Labs hidden) | No |
 | `-UITestImportPath <file>` | Simulator tests only: import this database at launch | unset | No |
 | `-UITestInitialTab <0-4>` | Simulator tests only: start on a tab (0 Workout, 1 Body, 2 Diet, 3 Progress, 4 More) | `0` | No |
 
