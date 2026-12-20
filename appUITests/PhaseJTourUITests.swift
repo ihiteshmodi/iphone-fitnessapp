@@ -166,13 +166,15 @@ final class PhaseJTourUITests: PhaseJTestCase {
         sleep(2)
         if element("labs-confirm-male").exists { element("labs-confirm-male").tap(); sleep(1) }
         guard open(element("labs-marker-library"), snap: "j25-markers-list") else { return }
+        // The search box of a pushed screen stays folded away until the list is pulled down.
         let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 3) { app.swipeDown(); sleep(1) }
         if search.waitForExistence(timeout: 5) {
             search.tap()
             search.typeText("vitamin d")
             sleep(2)
             snap("j26-markers-search-vitamin-d")
-        }
+        } else { snap("j26-markers-search-MISSING") }
     }
 
     // MARK: More
