@@ -129,6 +129,33 @@ final class AiExportSectionsTests: XCTestCase {
         XCTAssertEqual(rows.first { ($0["site"] as? String) == "Body Fat" }?["unit"] as? String, "%")
     }
 
+    func testWithNoMeasurementInTheRangeEachSitesLatestReadingBeforeTheEndIsGivenAndTagged() throws {
+        let measurements = MeasurementService(db, clock: FixedClock(today))
+        _ = try measurements.logReading(site: "Waist", inches: 34, on: "2026-05-01")
+        _ = try measurements.logReading(site: "Waist", inches: 33.8, on: "2026-06-01")
+        _ = try measurements.logReading(site: "Chest", inches: 40, on: "2026-04-10")
+
+        let rows = try XCTUnwrap(try json(AiExportSelection(sections: [.body]))["body_measurements"] as? [[String: Any]])
+
+        XCTAssertEqual(rows.map { $0["site"] as? String }, ["Chest", "Waist"])
+        XCTAssertEqual(rows.map { $0["as_of_date"] as? String }, ["2026-04-10", "2026-06-01"])
+        XCTAssertEqual(rows.compactMap { $0["outside_export_window"] as? Bool }, [true, true])
+        let waist = try XCTUnwrap(rows.last?["readings"] as? [[String: Any]])
+        XCTAssertEqual(waist.map { $0["value"] as? Double }, [33.8])
+    }
+
+    func testMeasurementsInTheRangeCarryNoTagsAndOneAfterTheEndLeavesTheSectionEmpty() throws {
+        let measurements = MeasurementService(db, clock: FixedClock(today))
+        _ = try measurements.logReading(site: "Waist", inches: 33.5, on: "2026-10-12")
+
+        let inside = try XCTUnwrap(try json(AiExportSelection(sections: [.body]))["body_measurements"] as? [[String: Any]])
+        XCTAssertNil(inside.first?["as_of_date"])
+        XCTAssertNil(inside.first?["outside_export_window"])
+
+        let beforeIt = try json(AiExportSelection(sections: [.body]), range: .custom(from: date("2026-09-01"), to: date("2026-09-30")))
+        XCTAssertEqual((beforeIt["body_measurements"] as? [Any])?.count, 0)
+    }
+
     // MARK: Workouts
 
     func testEachSessionHasItsSummaryZoneMinutesAndExercisesAsWeightRepsSets() throws {

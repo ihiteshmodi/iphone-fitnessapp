@@ -18,16 +18,26 @@ struct BloodworkExport {
         genotypes = try GeneticsService(db, catalogue: catalogue).entries()
     }
 
+    /// The draws inside the range; with none inside, the latest draw on or before the end date, tagged as outside the window.
     func draws(span: (from: ISODate, to: ISODate, label: String), selection: AiMarkerSelection) throws -> [[String: Any]] {
-        let inRange = try draws.draws().filter { $0.draft.date >= span.from && $0.draft.date <= span.to }.sorted { $0.draft.date < $1.draft.date }
-        let results = try inRange.map { draw in (draw, try draws.results(inDraw: draw.id)) }
+        let upToEnd = try draws.draws().filter { $0.draft.date <= span.to }
+        let inRange = upToEnd.filter { $0.draft.date >= span.from }.sorted { $0.draft.date < $1.draft.date }
+        let isBaseline = inRange.isEmpty
+        let chosen = isBaseline ? Array(upToEnd.prefix(1)) : inRange
+        let results = try chosen.map { draw in (draw, try draws.results(inDraw: draw.id)) }
         let allowed = try allowedMarkers(selection, results: results)
         return results.compactMap { draw, rows in
             let kept = rows.filter { allowed.contains($0.markerID) }
             guard !kept.isEmpty else { return nil }
-            return ["date": draw.draft.date.string, "time": draw.draft.time ?? NSNull(), "lab": draw.draft.lab ?? NSNull(),
-                    "context": context(draw.draft), "results": kept.compactMap { resultObject($0, draw: draw.draft) }]
+            var object: [String: Any] = ["date": draw.draft.date.string, "time": draw.draft.time ?? NSNull(), "lab": draw.draft.lab ?? NSNull(),
+                                         "context": context(draw.draft), "results": kept.compactMap { resultObject($0, draw: draw.draft) }]
+            if isBaseline { object.merge(Self.baselineTags(asOf: draw.draft.date)) { _, new in new } }
+            return object
         }
+    }
+
+    static func baselineTags(asOf date: ISODate) -> [String: Any] {
+        ["as_of_date": date.string, "outside_export_window": true]
     }
 
     private func allowedMarkers(_ selection: AiMarkerSelection, results: [(LabDraw, [LabResult])]) throws -> Set<String> {
@@ -97,9 +107,18 @@ struct BloodworkExport {
             .map { ["tier": $0.kind, "min": bound($0.low), "max": bound($0.high)] }
     }
 
-    func patterns() throws -> [String: Any] {
-        let snapshot = try LabLatestSnapshot.build(catalogue: catalogue, db: db, draws: draws, preferences: preferences, genotypes: genotypes)
-        return [
+    /// Patterns on the newest value of each marker on or before the end date. When no draw sits inside the range they carry the date
+    /// of the newest draw and the outside-window tag; with no draw at all before the end date the lists are empty and untagged.
+    func patterns(span: (from: ISODate, to: ISODate, label: String)) throws -> [String: Any] {
+        let snapshot = try LabLatestSnapshot.build(catalogue: catalogue, db: db, draws: draws, preferences: preferences, genotypes: genotypes, upTo: span.to)
+        let newest = try draws.latestResultsSnapshot(upTo: span.to).newestDate
+        var section = patternObjects(snapshot)
+        if let newest, newest < span.from { section.merge(Self.baselineTags(asOf: newest)) { _, new in new } }
+        return section
+    }
+
+    private func patternObjects(_ snapshot: LabLatestSnapshot) -> [String: Any] {
+        [
             "patterns": snapshot.activePatterns.map { ["name": $0.name, "draw_date": $0.drawDate.string,
                                                        "phenotypes": $0.matchedPhenotypes.map(\.name)] as [String: Any] },
             "simple_patterns": snapshot.simplePatterns.map { ["name": $0.name, "markers": $0.markerIDs, "detail": $0.detail] as [String: Any] },

@@ -78,17 +78,17 @@ public struct AiAnalysisExportService {
         }
         if ticked.contains(.body) {
             sections.append(("body_weight", "Every weigh-in in the range, in kg.", try bodyWeights(span: span)))
-            sections.append(("body_measurements", "Body measurements in the range, one entry per site with its unit and each reading's date and value.",
+            sections.append(("body_measurements", "Body measurements in the range, one entry per site with its unit and each reading's date and value. With none in the range, each site's latest reading on or before the end date, tagged.",
                              try bodyMeasurements(span: span)))
         }
         if ticked.contains(.bloodwork), let catalogue {
             let bloodwork = try BloodworkExport(db: db, catalogue: catalogue, today: today)
             sections.append(("lab_draws",
-                             "Each blood draw in the range with its context (fasting hours, alcohol, biotin, illness and similar) and its results: value, unit, the vault status, the lab's range and the optimal range. calculated is true for ratios computed from other results.",
+                             "Each blood draw in the range (or, when none is in the range, the latest one before it, tagged) with its context (fasting hours, alcohol, biotin, illness and similar) and its results: value, unit, the vault status, the lab's range and the optimal range. calculated is true for ratios computed from other results.",
                              try bloodwork.draws(span: span, selection: markers)))
             sections.append(("lab_patterns",
-                             "Multi-marker patterns, simple patterns and discordances active on the newest value of each marker as of today (not limited to the range).",
-                             try bloodwork.patterns()))
+                             "Multi-marker patterns, simple patterns and discordances active on the newest value of each marker on or before the end of the range (not limited to the range).",
+                             try bloodwork.patterns(span: span)))
         }
         if ticked.contains(.workouts) {
             let withCurve = ticked.contains(.workoutHrCurve)
@@ -117,6 +117,8 @@ public struct AiAnalysisExportService {
         "owner_ratio_zones": "For computed ratios only: the owner's zones, each running up to up_to (null for no upper limit) with the status of values in that zone.",
         "vault_low_high_bands": "Bands the vault names low, critical_low, high or critical_high, with their min and max. A value inside one counts as low or high even when it is inside the standard range.",
         "calculated": "True for ratios and other values computed from other results.",
+        "as_of_date": "Only on body_measurements, lab_draws and lab_patterns, and only when nothing was recorded inside the date range: the day the data was recorded. It is the latest record on or before the end of the range.",
+        "outside_export_window": "True on the same entries: the data is older than the start of the range and is given as the latest known state, not as something that happened inside the range.",
     ]
 
     // MARK: Output
@@ -257,13 +259,27 @@ public struct AiAnalysisExportService {
     private func bodyMeasurements(span: (from: ISODate, to: ISODate, label: String)) throws -> [[String: Any]] {
         let units = Dictionary(try db.query("SELECT site, unit FROM measurement_targets").map { ($0.text("site").lowercased(), $0.text("unit")) },
                                uniquingKeysWith: { first, _ in first })
-        let rows = try db.query("""
+        var rows = try db.query("""
             SELECT measured_on, site, inches FROM body_measurements WHERE measured_on BETWEEN ? AND ?
             ORDER BY site COLLATE NOCASE, measured_on, id
             """, [.text(span.from.string), .text(span.to.string)])
+        // Nothing inside the range: each site's latest reading on or before the end date stands in, tagged.
+        let isBaseline = rows.isEmpty
+        if isBaseline {
+            rows = try db.query("""
+                SELECT measured_on, site, inches FROM body_measurements m WHERE measured_on <= ?
+                AND id = (SELECT id FROM body_measurements WHERE site = m.site AND measured_on <= ? ORDER BY measured_on DESC, id DESC LIMIT 1)
+                ORDER BY site COLLATE NOCASE
+                """, [.text(span.to.string), .text(span.to.string)])
+        }
         return Dictionary(grouping: rows, by: { $0.text("site") }).sorted { $0.key.lowercased() < $1.key.lowercased() }.map { site, readings in
-            ["site": site, "unit": units[site.lowercased()] ?? MeasurementUnit.inferred(for: site).rawValue,
-             "readings": readings.map { ["date": $0.text("measured_on"), "value": $0.double("inches")] as [String: Any] }]
+            var entry: [String: Any] = ["site": site, "unit": units[site.lowercased()] ?? MeasurementUnit.inferred(for: site).rawValue,
+                                        "readings": readings.map { ["date": $0.text("measured_on"), "value": $0.double("inches")] as [String: Any] }]
+            if isBaseline, let latest = readings.map({ $0.text("measured_on") }).max() {
+                entry["as_of_date"] = latest
+                entry["outside_export_window"] = true
+            }
+            return entry
         }
     }
 

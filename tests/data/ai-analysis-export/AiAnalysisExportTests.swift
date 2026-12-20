@@ -218,4 +218,62 @@ final class AiAnalysisExportTests: XCTestCase {
 
         XCTAssertNotNil(json["lab_patterns"] as? [String: Any])
     }
+
+    // MARK: Baseline snapshot when nothing is inside the range
+
+    private func custom(_ from: String, _ to: String) -> AiExportRange { .custom(from: date(from), to: date(to)) }
+
+    func testWithNoDrawInTheRangeTheLatestDrawBeforeItsEndIsGivenAndTagged() throws {
+        try addDraws()
+
+        let draws = try array(try export(custom("2026-10-01", "2026-10-20")), "lab_draws")
+
+        XCTAssertEqual(draws.map { $0["date"] as? String }, ["2026-09-15"])
+        XCTAssertEqual(draws.first?["as_of_date"] as? String, "2026-09-15")
+        XCTAssertEqual(draws.first?["outside_export_window"] as? Bool, true)
+        XCTAssertFalse(((draws.first?["results"] as? [[String: Any]]) ?? []).isEmpty)
+    }
+
+    func testDrawsInsideTheRangeAreTheOnlyOnesListedAndCarryNoTags() throws {
+        try addDraws()
+
+        let draws = try array(try export(custom("2026-09-01", "2026-10-20")), "lab_draws")
+
+        XCTAssertEqual(draws.map { $0["date"] as? String }, ["2026-09-15"])
+        XCTAssertNil(draws.first?["as_of_date"])
+        XCTAssertNil(draws.first?["outside_export_window"])
+    }
+
+    func testADrawOnlyAfterTheEndDateLeavesTheSectionsEmptyAndUntagged() throws {
+        try addDraws()
+
+        let json = try export(custom("2026-03-01", "2026-03-31"))
+
+        XCTAssertEqual(try array(json, "lab_draws").count, 0)
+        let patterns = try XCTUnwrap(json["lab_patterns"] as? [String: Any])
+        XCTAssertNil(patterns["as_of_date"])
+        XCTAssertNil(patterns["outside_export_window"])
+        XCTAssertEqual((patterns["discordances"] as? [Any])?.count, 0)
+    }
+
+    func testPatternsFollowTheSameRuleAndAreCutOffAtTheEndDate() throws {
+        try addDraws()
+
+        let outside = try XCTUnwrap(try export(custom("2026-10-01", "2026-10-20"))["lab_patterns"] as? [String: Any])
+        let inside = try XCTUnwrap(try export(custom("2026-09-01", "2026-10-20"))["lab_patterns"] as? [String: Any])
+        let beforeAnyDraw = try XCTUnwrap(try export(custom("2026-03-01", "2026-03-31"))["lab_patterns"] as? [String: Any])
+
+        XCTAssertEqual(outside["as_of_date"] as? String, "2026-09-15")
+        XCTAssertEqual(outside["outside_export_window"] as? Bool, true)
+        XCTAssertNil(inside["as_of_date"])
+        XCTAssertNil(beforeAnyDraw["as_of_date"])
+    }
+
+    func testTheGuideExplainsTheTwoBaselineTags() throws {
+        let guide = try XCTUnwrap(try export()["guide"] as? [String: Any])
+        let fields = try XCTUnwrap(guide["result_fields"] as? [String: String])
+
+        XCTAssertFalse((fields["as_of_date"] ?? "").isEmpty)
+        XCTAssertFalse((fields["outside_export_window"] ?? "").isEmpty)
+    }
 }

@@ -216,8 +216,8 @@ public struct LabLatestSnapshot: Equatable {
     ]
 
     public static func build(catalogue: LabCatalogue, db: Database, draws: LabDrawService,
-                             preferences: LabPreferences, genotypes: [GenotypeEntry]) throws -> LabLatestSnapshot {
-        let (byMarker, drawsByID, newestDate) = try draws.latestResultsSnapshot()
+                             preferences: LabPreferences, genotypes: [GenotypeEntry], upTo: ISODate? = nil) throws -> LabLatestSnapshot {
+        let (byMarker, drawsByID, newestDate) = try draws.latestResultsSnapshot(upTo: upTo)
         guard !byMarker.isEmpty else { return .empty }
 
         let latestValues = Array(byMarker.values)
@@ -225,7 +225,7 @@ public struct LabLatestSnapshot: Equatable {
         let activePatterns = LabPatternEvaluator.evaluateLatest(
             resultsByMarker: byMarker, drawsByID: drawsByID, fallbackDate: newestDate,
             catalogue: catalogue, preferences: preferences, context: ctx,
-            history: ["hs-crp": (try? draws.history(of: "hs-crp")) ?? []])
+            history: ["hs-crp": ((try? draws.history(of: "hs-crp")) ?? []).filter { result in upTo.map { result.date <= $0 } ?? true }])
         let simplePatterns = LabPatternEvaluator.evaluateSimplePatterns(
             resultsByMarker: byMarker, drawsByID: drawsByID, catalogue: catalogue, preferences: preferences)
         let discordances = LabPatternEvaluator.discordances(in: latestValues, catalogue: catalogue, preferences: preferences)

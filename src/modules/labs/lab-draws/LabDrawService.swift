@@ -288,8 +288,9 @@ public final class LabDrawService {
     }
 
     /// Strictly the newest logged result per marker across all draws (plus derived formulas when inputs span split draws).
-    public func latestResultsSnapshot() throws -> (byMarker: [String: LabResult], drawsByID: [Int: LabDrawDraft], newestDate: ISODate?) {
-        let allDraws = try draws()
+    /// `upTo` leaves out draws after that day, so the snapshot is what was newest on it.
+    public func latestResultsSnapshot(upTo: ISODate? = nil) throws -> (byMarker: [String: LabResult], drawsByID: [Int: LabDrawDraft], newestDate: ISODate?) {
+        let allDraws = try draws().filter { draw in upTo.map { draw.draft.date <= $0 } ?? true }
         let drawsByID = Dictionary(uniqueKeysWithValues: allDraws.map { ($0.id, $0.draft) })
         var latest: [String: LabResult] = [:]
         for item in allDraws {

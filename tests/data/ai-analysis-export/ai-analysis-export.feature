@@ -78,3 +78,27 @@ Feature: Combined AI-analysis export
     When every box is unticked
     Then the Export button is disabled and a short hint says to tick at least one thing
     And if the service is called with nothing ticked it refuses with "Tick at least one thing to export."
+
+  # T6: baseline snapshot when nothing is inside the range
+
+  Scenario: No blood draw in the range gives the latest draw before its end, tagged
+    Given the last blood draw was on 15 Sep and the range is 1 Oct to 20 Oct
+    When I export
+    Then lab_draws holds the 15 Sep draw with "as_of_date": "2026-09-15" and "outside_export_window": true
+    And lab_patterns carries the same two tags and is worked out from the newest value of each marker on or before 20 Oct
+
+  Scenario: A draw inside the range is the only one listed, with no tags
+    Given a draw on 15 Sep and the range is 1 Sep to 20 Oct
+    Then lab_draws holds only that draw and neither it nor lab_patterns has the tags
+
+  Scenario: Nothing before the end date leaves the sections empty
+    Given the only draw is dated 1 Apr and the range is 1 Mar to 31 Mar
+    Then lab_draws is empty, lab_patterns has empty lists, and neither has a tag
+
+  Scenario: No body measurement in the range gives each site's latest reading before the end, tagged
+    Given a waist of 33.8 in on 1 Jun and a chest of 40 in on 10 Apr, and the range is Last 3 months
+    Then body_measurements lists the waist with "as_of_date": "2026-06-01" and the chest with "as_of_date": "2026-04-10", both with "outside_export_window": true
+    And a reading inside the range means only the readings inside the range are listed, with no tags
+
+  Scenario: The guide explains the two tags
+    Then the guide says in plain words what as_of_date and outside_export_window mean
