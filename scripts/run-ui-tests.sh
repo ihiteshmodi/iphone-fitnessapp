@@ -15,7 +15,8 @@
 set -u
 cd "$(dirname "$0")/.."
 
-UDID="${SIM_UDID:-3D385AA0-10AA-4330-BF75-C068445C799E}"   # iPhone 15 Pro Max, the only device the app is used on
+# iPhone 15 Pro Max, the only device the app is used on. The id differs from Mac to Mac, so it is looked up by name.
+UDID="${SIM_UDID:-$(xcrun simctl list devices available | sed -nE 's/^ *iPhone 15 Pro Max \(([0-9A-F-]{36})\).*/\1/p' | head -1)}"
 CLASS_LIMIT_SECONDS="${CLASS_LIMIT_SECONDS:-600}"
 QUIET_WARNING_SECONDS=60
 BAR_WIDTH=24
@@ -33,7 +34,7 @@ stage_database() {
   else
     rm -f /Users/Shared/whoop-ui-seed.sqlite
   fi
-  if [ "$1" = "DietUITests" ] || [ "$1" = "PhaseAUITests" ] || [ "$1" = "PhaseDUITests" ] || [ "$1" = "PhaseGUITests" ] || [ "$1" = "PhaseHUITests" ] || [ "$1" = "PhaseIUITests" ]; then
+  if [ "$1" = "DietUITests" ] || [ "$1" = "PhaseAUITests" ] || [ "$1" = "PhaseDUITests" ] || [ "$1" = "PhaseGUITests" ] || [ "$1" = "PhaseHUITests" ] || [ "$1" = "PhaseIUITests" ] || [ "$1" = "PhaseJUITests" ]; then
     python3 tools/diet-import/demo_diet.py --db /Users/Shared/fitness-ui-seed.sqlite --replace >/dev/null
   fi
 }
@@ -60,7 +61,7 @@ stop_everything() {
 trap 'stop_everything; exit 130' INT TERM
 trap clean_up EXIT
 
-classes=(WorkoutFlowUITests BodyProgressUITests MorePlanDataUITests DietUITests PhaseAUITests PhaseBUITests PhaseCUITests PhaseDUITests PhaseEUITests PhaseFUITests PhaseGUITests PhaseHUITests PhaseIUITests)
+classes=(WorkoutFlowUITests BodyProgressUITests MorePlanDataUITests DietUITests PhaseAUITests PhaseBUITests PhaseCUITests PhaseDUITests PhaseEUITests PhaseFUITests PhaseGUITests PhaseHUITests PhaseIUITests PhaseJUITests)
 [ $# -gt 0 ] && classes=("$@")
 
 total=0

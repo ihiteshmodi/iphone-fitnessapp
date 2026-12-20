@@ -183,7 +183,7 @@ xcodegen generate                            # creates FitnessApp.xcodeproj from
 scripts/run-ui-tests.sh WorkoutFlowUITests   # one UI test class, live progress, Ctrl-C to stop
 ```
 
-The UI test runner shows a live progress bar and stops when the tests finish. It runs on the iPhone 15 Pro Max simulator, the only device the app is used on (set `SIM_UDID` to use another). It uses `output/fitness.seed.sqlite` (build it with `tools/seed-db/build_seed_db.py`); `DietUITests` and `PhaseAUITests` add the made-up demo diet on top.
+The UI test runner shows a live progress bar and stops when the tests finish. It runs on the iPhone 15 Pro Max simulator, the only device the app is used on (it finds the simulator by name; set `SIM_UDID` to use another). It uses `output/fitness.seed.sqlite` (build it with `tools/seed-db/build_seed_db.py`), or the database named in `UI_SEED_DB`; `DietUITests` and the `PhaseA`, `D`, `G`, `H`, `I` and `J` classes add the made-up demo diet on top. `PhaseJUITests` covers round 4 (meal default times, meal rename, Previously Stopped, compressed WHOOP export; the WHOOP test needs `UI_WHOOP_SEED_DB`), and `PhaseJTourUITests` is its screenshot tour.
 
 Layout review: `PhaseATourUITests` screenshots every Phase A screen. Run it on a migrated copy of your own database to see real names and amounts:
 
