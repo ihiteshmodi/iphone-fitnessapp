@@ -86,6 +86,7 @@ let package = Package(
                 "labs/lab-history/lab-history.feature",
                 "labs/genetics/genetics.feature",
                 "labs/dashboard/dashboard.feature",
+                "labs/lab-changes/lab-changes.feature",
                 "labs/formulas/formulas.feature",
                 "labs/test-first/test-first.feature",
                 "labs/labs-review/labs-review.feature",

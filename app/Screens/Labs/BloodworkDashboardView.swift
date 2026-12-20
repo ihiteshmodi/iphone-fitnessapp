@@ -7,6 +7,7 @@ enum TestedDashboardFilter: String, CaseIterable, Identifiable {
     case needsAttention = "Needs attention"
     case inLabNotOptimal = "In lab · not optimal"
     case optimal = "Optimal"
+    case changes = "Changes"
 
     var id: String { rawValue }
 }
@@ -14,6 +15,7 @@ enum TestedDashboardFilter: String, CaseIterable, Identifiable {
 /// Scannable Bloodwork Dashboard Hub: compact summary & drill-down cards instead of one long scrolling dump.
 struct BloodworkDashboardView: View {
     @ObservedObject var model: LabsModel
+    @State private var overallChanges: LabChanges?
 
     private var snapshot: LabLatestSnapshot {
         model.dashboard?.snapshot ?? .empty
@@ -37,7 +39,10 @@ struct BloodworkDashboardView: View {
         .screenBackground()
         .navigationTitle("Bloodwork Dashboard")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { model.load() }
+        .onAppear {
+            model.load()
+            overallChanges = model.changes(.overall)
+        }
     }
 
     private var summaryCard: some View {
@@ -133,9 +138,28 @@ struct BloodworkDashboardView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("labs-dashboard-open-all-tested")
+
+            Divider().overlay(Theme.line)
+
+            NavigationLink {
+                TestedMarkersListView(model: model, initialFilter: .changes)
+            } label: {
+                hubRow(
+                    icon: "arrow.up.arrow.down.circle.fill",
+                    iconColor: Theme.amber,
+                    title: "Changes",
+                    subtitle: changesSubtitle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("labs-dashboard-open-changes")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+
+    private var changesSubtitle: String {
+        guard let overallChanges else { return "Improved and deteriorated markers between draws" }
+        return "\(overallChanges.deteriorated.count) deteriorated · \(overallChanges.improved.count) improved, first draw to latest"
     }
 
     @ViewBuilder
@@ -355,6 +379,8 @@ struct TestedMarkersListView: View {
                 return row.isInLabSuboptimal
             case .optimal:
                 return row.isOptimalOrWithinLab
+            case .changes:
+                return false
             }
         }
     }
@@ -369,7 +395,9 @@ struct TestedMarkersListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 filterControls
-                if filteredRows.isEmpty {
+                if filter == .changes {
+                    LabChangesView(model: model, chapter: fixedChapter, search: searchBox.committed)
+                } else if filteredRows.isEmpty {
                     Text("No tested markers match this filter.")
                         .font(.system(size: 13))
                         .foregroundColor(Theme.muted)

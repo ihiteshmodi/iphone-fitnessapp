@@ -295,7 +295,7 @@ public struct LabLatestSnapshot: Equatable {
                                  discordances: discordances, epistaticMatches: epistatic, cleanCompanionChecks: cleanChecks)
     }
 
-    private static func classify(result: LabResult, marker: LabMarker, reading: LabReading, sex: LabSex) -> LabRangeClassification {
+    static func classify(result: LabResult, marker: LabMarker, reading: LabReading, sex: LabSex) -> LabRangeClassification {
         let val = reading.value ?? result.defaultValue
         let labBands = marker.visibleBands(for: sex).filter { $0.kind == "lab" && $0.condition == nil }
         let toDef = { (bound: Double?, unit: String?) -> Double? in

@@ -85,6 +85,15 @@ final class LabsModel: ObservableObject {
         }
     }
 
+    /// Which markers got better or worse in `range`, read the same way as on the marker page.
+    func changes(_ range: LabChangeRange) -> LabChanges? {
+        let prefs = preferences ?? LabPreferences(sex: sex, showDrugNotes: showDrugNotes)
+        let overrides = Dictionary(((try? services.markerOverrides.overrides()) ?? []).map { ($0.markerID, $0) },
+                                   uniquingKeysWith: { first, _ in first })
+        return try? LabChanges.build(range: range, catalogue: catalogue, draws: draw, preferences: prefs,
+                                     genotypes: genotypes, overrides: overrides)
+    }
+
     func confirmSex(_ chosen: LabSex) {
         do {
             try services.labSettings.setSex(chosen)
