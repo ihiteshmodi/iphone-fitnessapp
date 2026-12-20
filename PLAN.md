@@ -87,7 +87,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
 
 ### B. Diet, banner, exports
 
-- [ ] **T4 — Diet → Daily targets: Protein, Carbohydrates and Fat match Fiber (D2, D2b).**
+- [x] a917f88 **T4 — Diet → Daily targets: Protein, Carbohydrates and Fat match Fiber (D2, D2b).**
   Who/why: Fiber shows `x / y g` with a bar; the other three show grams only.
   What: each of the three rows shows `consumed / target g` and the same progress track under the header; all four rows
   stay collapsed by default and open to the per-food gram list (planned foods first, then "Extras · food"). Target =
@@ -102,7 +102,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   `app/Screens/Diet/DailyTargetsView.swift` (pass the target into `expandableBar`).
   Feature: `tests/diet/daily-targets/daily-targets-macros.feature`.
 
-- [ ] **T5 — Live HR banner: one root overlay, same toggle keys (D3).**
+- [x] c25a86e **T5 — Live HR banner: one root overlay, same toggle keys (D3).**
   What: the banner lives on the root container (`MainTabs` in `app/FitnessApp.swift`) and shows on Workout, Body, Diet
   and Progress **only while a workout is active**; hidden when none runs; never on More. Prove with a test that the
   switches in Profiles & Defaults and the banner read and write the **same stored keys** through one shared key
@@ -114,7 +114,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   `src/shared/settings/AppDefaultsStore.swift`, `app/Screens/More/AppDefaultsView.swift`. Tests next to
   `tests/whoop/workout/HrBannerTests.swift`; scenarios at the end of the two existing HR-banner feature files.
 
-- [ ] **T6 — Unified export: baseline snapshot fallback (D4).**
+- [x] c944a8d **T6 — Unified export: baseline snapshot fallback (D4).**
   What: time-series sections stay strictly inside the chosen range. For `body_measurements`, `lab_draws` and
   `lab_patterns` (discordances sit inside it): all entries inside the range when any exist; if **none** are inside,
   use the **latest snapshot on or before the end date**, tagged `"as_of_date": "YYYY-MM-DD"` and
@@ -126,7 +126,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   Files: `src/modules/data/ai-analysis-export/AiAnalysisExportService.swift`, `BloodworkExport.swift`.
   Feature: `tests/data/ai-analysis-export/ai-analysis-export.feature` (+ golden under `tests/golden/ai-analysis-export`).
 
-- [ ] **T7 — Food JSON import: template and agent-filled files, exact error messages.**
+- [x] 00c1885 **T7 — Food JSON import: template and agent-filled files, exact error messages.**
   What: `_help`, `schema_version` and any other metadata key are ignored, never rejected; optional numbers accept
   `140` and `31.0` alike; when a file fails, the alert names the **exact field path and the type mismatch**
   (e.g. `foods[1].fat: expected a number, found text "lots"`) instead of a generic message.
