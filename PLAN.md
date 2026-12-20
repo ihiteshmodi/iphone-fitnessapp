@@ -140,7 +140,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
 
 ## Final gate (separate agent, only when T1–T7 are all `[x]`)
 
-- [ ] **UI-GATE-1 — Screenshot tour + Lavish review.** _(tour run, 18 shots in the Lavish gallery; waiting for the owner's marks)_ New `PhaseKTourUITests` (short tests, each < 3 min, own screen):
+- [x] 6e6cc21 **UI-GATE-1 — Screenshot tour + Lavish review.** _(tour run on a copy of the real data, 18 shots reviewed by the owner in the Lavish gallery: approved, nothing to fix)_ New `PhaseKTourUITests` (short tests, each < 3 min, own screen):
   Zone 2 and Zone 4–5 sheets (this week, previous week, empty week, Custom range), Diet Daily targets (four rows
   collapsed, one open), HR banner on Body / Diet / Progress during a running workout. Run on a copy of the owner's real
   data. Export screenshots into the session folder, build a Lavish gallery (relative image paths), and wait on
