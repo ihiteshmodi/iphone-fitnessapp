@@ -146,7 +146,11 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   data. Export screenshots into the session folder, build a Lavish gallery (relative image paths), and wait on
   `npx -y lavish-axi poll`. **Do not look at screenshots**; fix only those the owner marks.
 - [ ] **UI-GATE-2 — Acceptance UI tests.** `PhaseKUITests`: Prev Week changes the dates and totals; the HR banner shows
-  on Diet while a workout runs and is gone when it ends.
+  on Diet while a workout runs and is gone when it ends. Also check that nothing about the zones is fixed: after a
+  change of age, a new tested max heart rate (e.g. a 3-minute or 2-minute max test), or hand-set zone bounds, the
+  Zone 2 and Zone 4–5 sheets show the new bpm range on every card's heart-rate track (e.g. `120–139 bpm` becomes the
+  new range), and the Zone 2 / Zone 4–5 totals are counted with the new bounds. The zone calculation itself is already
+  covered by `swift test`; this is the check that the screens pick the change up.
 - [ ] **UI-GATE-3 — Full simulator suite** via `scripts/run-ui-tests.sh` (iPhone 15 Pro Max only); fix failures
   (including old tests that expected text this round changed on purpose), clean up simulators, tick the UI-GATE tasks,
   commit and push. **Carried over from Round 4:** also run it on the real seed database and with
