@@ -151,7 +151,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   Zone 2 and Zone 4–5 sheets show the new bpm range on every card's heart-rate track (e.g. `120–139 bpm` becomes the
   new range), and the Zone 2 / Zone 4–5 totals are counted with the new bounds. The zone calculation itself is already
   covered by `swift test`; this is the check that the screens pick the change up.
-- [ ] **UI-GATE-3 — Full simulator suite** _(run once on a copy of the real data: 88 tests, 38 failed, all in old classes that need the missing `output/fitness.seed.sqlite` or the demo diet, which cannot replace the real plan; all of PhaseK, B, C, E, F, H, I pass; waiting on the owner's decision)_ via `scripts/run-ui-tests.sh` (iPhone 15 Pro Max only); fix failures
+- [x] c77cd07 **UI-GATE-3 — Full simulator suite** _(run once on a copy of the real data: 88 tests, 38 failed, all in old classes that need the missing `output/fitness.seed.sqlite` (the owner has no spreadsheet or seed any more) or the demo diet, which cannot replace the real plan. Owner agreed to leave those old tests as they are. All of PhaseB, C, E, F, H, I and K pass.)_ via `scripts/run-ui-tests.sh` (iPhone 15 Pro Max only); fix failures
   (including old tests that expected text this round changed on purpose), clean up simulators, tick the UI-GATE tasks,
   commit and push. **Carried over from Round 4:** also run it on the real seed database and with
   `output/labs-catalogue.json` present (22 old failures last time came from the missing seed and catalogue, not from
