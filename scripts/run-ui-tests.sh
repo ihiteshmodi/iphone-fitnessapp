@@ -61,7 +61,7 @@ stop_everything() {
 trap 'stop_everything; exit 130' INT TERM
 trap clean_up EXIT
 
-classes=(WorkoutFlowUITests BodyProgressUITests MorePlanDataUITests DietUITests PhaseAUITests PhaseBUITests PhaseCUITests PhaseDUITests PhaseEUITests PhaseFUITests PhaseGUITests PhaseHUITests PhaseIUITests PhaseJUITests)
+classes=(WorkoutFlowUITests BodyProgressUITests MorePlanDataUITests DietUITests PhaseAUITests PhaseBUITests PhaseCUITests PhaseDUITests PhaseEUITests PhaseFUITests PhaseGUITests PhaseHUITests PhaseIUITests PhaseJUITests PhaseKUITests)
 [ $# -gt 0 ] && classes=("$@")
 
 total=0
