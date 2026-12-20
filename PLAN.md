@@ -140,18 +140,18 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
 
 ## Final gate (separate agent, only when T1–T7 are all `[x]`)
 
-- [ ] **UI-GATE-1 — Screenshot tour + Lavish review.** New `PhaseKTourUITests` (short tests, each < 3 min, own screen):
+- [ ] **UI-GATE-1 — Screenshot tour + Lavish review.** _(tour run, 18 shots in the Lavish gallery; waiting for the owner's marks)_ New `PhaseKTourUITests` (short tests, each < 3 min, own screen):
   Zone 2 and Zone 4–5 sheets (this week, previous week, empty week, Custom range), Diet Daily targets (four rows
   collapsed, one open), HR banner on Body / Diet / Progress during a running workout. Run on a copy of the owner's real
   data. Export screenshots into the session folder, build a Lavish gallery (relative image paths), and wait on
   `npx -y lavish-axi poll`. **Do not look at screenshots**; fix only those the owner marks.
-- [ ] **UI-GATE-2 — Acceptance UI tests.** `PhaseKUITests`: Prev Week changes the dates and totals; the HR banner shows
+- [x] 016319b **UI-GATE-2 — Acceptance UI tests.** `PhaseKUITests`: Prev Week changes the dates and totals; the HR banner shows
   on Diet while a workout runs and is gone when it ends. Also check that nothing about the zones is fixed: after a
   change of age, a new tested max heart rate (e.g. a 3-minute or 2-minute max test), or hand-set zone bounds, the
   Zone 2 and Zone 4–5 sheets show the new bpm range on every card's heart-rate track (e.g. `120–139 bpm` becomes the
   new range), and the Zone 2 / Zone 4–5 totals are counted with the new bounds. The zone calculation itself is already
   covered by `swift test`; this is the check that the screens pick the change up.
-- [ ] **UI-GATE-3 — Full simulator suite** via `scripts/run-ui-tests.sh` (iPhone 15 Pro Max only); fix failures
+- [ ] **UI-GATE-3 — Full simulator suite** _(run once on a copy of the real data: 88 tests, 38 failed, all in old classes that need the missing `output/fitness.seed.sqlite` or the demo diet, which cannot replace the real plan; all of PhaseK, B, C, E, F, H, I pass; waiting on the owner's decision)_ via `scripts/run-ui-tests.sh` (iPhone 15 Pro Max only); fix failures
   (including old tests that expected text this round changed on purpose), clean up simulators, tick the UI-GATE tasks,
   commit and push. **Carried over from Round 4:** also run it on the real seed database and with
   `output/labs-catalogue.json` present (22 old failures last time came from the missing seed and catalogue, not from
