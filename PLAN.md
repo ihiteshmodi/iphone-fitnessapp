@@ -49,7 +49,7 @@ model under `src/modules/whoop/` (range stepping, cumulative points, target met,
 positions) so everything is tested with `swift test`. Feature: `tests/whoop/workout/zone-detail-sheets.feature`.
 Schema: none. T1 → T2 → T3 are done in that order (same sheet).
 
-- [x] **T1 — Week / date-range switcher and cumulative line chart (Layer 1).**
+- [x] 65d01da **T1 — Week / date-range switcher and cumulative line chart (Layer 1).**
   Who/why: the owner wants to look back at any week and see whether the weekly target was met.
   What:
   - Top bar: `‹ Prev Week` · `YYYY-MM-DD → YYYY-MM-DD` · `Next Week ›` and a **Custom** calendar pill (any week or any
@@ -68,7 +68,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   range with 0 min shows no badge; a load error shows the existing error card and keeps the switcher.
   The test pins the list of points (day, running total), not a picture.
 
-- [x] **T2 — Proportional stacked source bar and legend (Layer 2).**
+- [x] d3f7521 **T2 — Proportional stacked source bar and legend (Layer 2).**
   What: one thin horizontal stacked bar under the chart: **Emerald** = Strength, **Slate grey** = Outside workouts,
   **Bright blue** = Post-Meal Walk, and one more distinct hue (violet `#A78BFA`) for Cardio / HIIT when present. Legend
   row underneath: colour dot, name, `%`, `(Xm)`. One shared category-colour function, also used by T3.
@@ -77,7 +77,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   `Strength 52% (79m) · Outside workouts 27% (41m) · Post-Meal Walk 21% (32m)`.
   Failure example: a 0-min range draws no bar (only the T1 message).
 
-- [ ] **T3 — Upgraded session cards (Layer 3).**
+- [x] **T3 — Upgraded session cards (Layer 3).**
   What: keep the rows (`Date`, `Category`, `Avg · Peak bpm`, `X min`) and add: a **colour-coded left accent border**
   (same category colour as T2); a **proportional background fill bar** scaled to the longest session in the selected
   range (79 min = 100%, 32 min ≈ 41%); an **inline HR micro-track** on the right with a dot at Avg bpm and a vertical

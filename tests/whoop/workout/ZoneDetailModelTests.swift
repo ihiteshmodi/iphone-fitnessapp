@@ -191,4 +191,55 @@ final class ZoneDetailModelTests: XCTestCase {
         XCTAssertEqual(result.zone2.map(\.name), ["Outside workouts", "Strength", "Cycling", "Post-Meal Walk"])
         XCTAssertEqual(result.zone2.map(\.category), [.outsideWorkouts, .strength, .cardio, .postMealWalk])
     }
+
+    // MARK: - T3 session cards
+
+    private let zones = WhoopTrainingZones(source: "manual", boundsBpm: [100, 120, 140, 160, 178], maxHrBpm: 190)
+
+    func testFillIsScaledToTheLongestSessionInTheRange() {
+        let rows = [row("a", "2026-12-15", 79), row("b", "2026-12-17", 41), row("c", "2026-12-19", 32)]
+        let cards = ZoneSessionCard.cards(rows: rows, focus: .zone2, zones: zones)
+        XCTAssertEqual(cards.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(cards[0].fill, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(cards[2].fill, 32.0 / 79.0, accuracy: 0.0001)
+        XCTAssertEqual(cards[2].fill, 0.41, accuracy: 0.01)
+    }
+
+    func testCardColourIsTheCategoryColour() {
+        let rows = [row("a", "2026-12-15", 10), row("b", "2026-12-16", 5, name: "Outside workouts", category: .outsideWorkouts)]
+        let cards = ZoneSessionCard.cards(rows: rows, focus: .zone2, zones: zones)
+        XCTAssertEqual(cards.map(\.category), [.strength, .outsideWorkouts])
+    }
+
+    func testZone2HrTrackPlacesAvgDotAndPeakTickOnTheZoneRange() throws {
+        let rows = [row("a", "2026-12-15", 30, avg: 131, peak: 138)]
+        let track = try XCTUnwrap(ZoneSessionCard.cards(rows: rows, focus: .zone2, zones: zones).first?.hrTrack)
+        XCTAssertEqual(track.label, "120–139 bpm")
+        XCTAssertEqual(track.avgPosition, 11.0 / 19.0, accuracy: 0.0001)
+        XCTAssertEqual(track.peakPosition, 18.0 / 19.0, accuracy: 0.0001)
+        XCTAssertEqual(track.peakPosition, 0.95, accuracy: 0.01)
+    }
+
+    func testZone4And5TrackRunsFromTheZone4FloorToMaxHeartRate() throws {
+        let rows = [row("a", "2026-12-15", 10, avg: 170, peak: 185)]
+        let track = try XCTUnwrap(ZoneSessionCard.cards(rows: rows, focus: .zone4And5, zones: zones).first?.hrTrack)
+        XCTAssertEqual(track.label, "160–190 bpm")
+        XCTAssertEqual(track.avgPosition, 10.0 / 30.0, accuracy: 0.0001)
+        XCTAssertEqual(track.peakPosition, 25.0 / 30.0, accuracy: 0.0001)
+    }
+
+    func testValuesOutsideTheZoneStayOnTheTrack() throws {
+        let rows = [row("a", "2026-12-15", 30, avg: 110, peak: 150)]
+        let track = try XCTUnwrap(ZoneSessionCard.cards(rows: rows, focus: .zone2, zones: zones).first?.hrTrack)
+        XCTAssertEqual(track.avgPosition, 0)
+        XCTAssertEqual(track.peakPosition, 1)
+    }
+
+    func testRowWithoutAvgOrPeakHidesTheTrackButKeepsTheRest() {
+        let rows = [row("a", "2026-12-15", 20, name: "Outside workouts", category: .outsideWorkouts)]
+        let card = ZoneSessionCard.cards(rows: rows, focus: .zone2, zones: zones).first
+        XCTAssertNil(card?.hrTrack)
+        XCTAssertEqual(card?.row.minutes, 20)
+        XCTAssertEqual(card?.fill, 1.0)
+    }
 }

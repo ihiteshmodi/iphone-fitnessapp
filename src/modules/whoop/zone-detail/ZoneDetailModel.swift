@@ -6,6 +6,15 @@ public enum WeeklyZoneFocus: String, Identifiable, CaseIterable, Sendable {
     public var id: String { rawValue }
     public var title: String { self == .zone2 ? "Zone 2" : "Zone 4–5" }
     public var target: Int { self == .zone2 ? 150 : 50 }
+
+    /// Zone 2 runs from its floor to one below the Zone 3 floor; Zone 4–5 from the Zone 4 floor to max heart rate.
+    public func bpmRange(zones: WhoopTrainingZones) -> ClosedRange<Int> {
+        let bounds = zones.boundsBpm
+        func floor(_ index: Int, fallback: Int) -> Int { bounds.count > index ? bounds[index] : fallback }
+        let lower = self == .zone2 ? floor(1, fallback: 100) : floor(3, fallback: 150)
+        let upper = self == .zone2 ? floor(2, fallback: lower + 20) - 1 : zones.maxHrBpm
+        return lower...max(lower + 1, upper)
+    }
 }
 
 /// Where a zone minute came from. Order here is the order of the stacked bar and the legend.
@@ -127,5 +136,36 @@ public struct ZoneDetailModel: Equatable, Sendable {
         }
         for index in byRemainder.prefix(100 - percents.reduce(0, +)) { percents[index] += 1 }
         return zip(perCategory, percents).map { ZoneCategoryShare(category: $0.0, minutes: $0.1, percent: $1) }
+    }
+}
+
+/// Where Avg and Peak heart rate sit on a zone's bpm range; both positions are 0...1 and stay on the track.
+public struct ZoneHrTrack: Equatable, Sendable {
+    public let label: String
+    public let avgPosition: Double
+    public let peakPosition: Double
+}
+
+/// One session card: its row, the colour category, a fill scaled to the longest session, and the heart-rate track.
+public struct ZoneSessionCard: Identifiable, Equatable, Sendable {
+    public var id: String { row.id }
+    public let row: WeeklyZoneContribution
+    public var category: ZoneSourceCategory { row.category }
+    public let fill: Double
+    public let hrTrack: ZoneHrTrack?
+
+    public static func cards(rows: [WeeklyZoneContribution], focus: WeeklyZoneFocus, zones: WhoopTrainingZones) -> [ZoneSessionCard] {
+        let longest = max(1, rows.map(\.minutes).max() ?? 1)
+        let bounds = focus.bpmRange(zones: zones)
+        return rows.map { row in
+            var track: ZoneHrTrack?
+            if let avg = row.avgHr, let peak = row.peakHr {
+                func position(_ bpm: Int) -> Double {
+                    min(1, max(0, Double(bpm - bounds.lowerBound) / Double(bounds.upperBound - bounds.lowerBound)))
+                }
+                track = ZoneHrTrack(label: "\(bounds.lowerBound)–\(bounds.upperBound) bpm", avgPosition: position(avg), peakPosition: position(peak))
+            }
+            return ZoneSessionCard(row: row, fill: Double(row.minutes) / Double(longest), hrTrack: track)
+        }
     }
 }

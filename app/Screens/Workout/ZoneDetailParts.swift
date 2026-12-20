@@ -107,6 +107,64 @@ struct ZoneSourceBar: View {
     private var total: Int { max(1, shares.reduce(0) { $0 + $1.minutes }) }
 }
 
+/// One session: colour-coded left border, a background bar scaled to the longest session, and the heart-rate track.
+struct ZoneSessionCardView: View {
+    let card: ZoneSessionCard
+
+    var body: some View {
+        let row = card.row
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Format.longDate(row.date)).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted)
+                Text(row.name).font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.text)
+                if let avg = row.avgHr, let peak = row.peakHr {
+                    Text("Avg \(avg) · Peak \(peak) bpm").font(.system(size: 12)).foregroundColor(Theme.muted)
+                }
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 8) {
+                Text("\(row.minutes) min").font(.system(size: 15, weight: .bold)).foregroundColor(card.category.color)
+                if let track = card.hrTrack { ZoneHrMicroTrack(track: track, color: card.category.color) }
+            }
+        }
+        .padding(12)
+        .background(alignment: .leading) {
+            GeometryReader { geo in
+                Rectangle().fill(card.category.color.opacity(0.16)).frame(width: geo.size.width * CGFloat(card.fill))
+            }
+        }
+        .background(Color.black)
+        .overlay(alignment: .leading) { Rectangle().fill(card.category.color).frame(width: 4) }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("zone-breakdown-row-\(row.id)")
+    }
+}
+
+/// A dot at Avg bpm and a vertical tick at Peak bpm on the zone's bpm range.
+struct ZoneHrMicroTrack: View {
+    let track: ZoneHrTrack
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.card2).frame(height: 4)
+                    Rectangle().fill(Theme.text).frame(width: 2, height: 12)
+                        .position(x: geo.size.width * CGFloat(track.peakPosition), y: 6)
+                    Circle().fill(color).frame(width: 8, height: 8)
+                        .position(x: geo.size.width * CGFloat(track.avgPosition), y: 6)
+                }
+            }
+            .frame(width: 96, height: 12)
+            Text(track.label).font(.system(size: 10)).foregroundColor(Theme.muted)
+        }
+        .accessibilityIdentifier("zone-breakdown-hr-track")
+    }
+}
+
 /// `‹ Prev Week · dates · Next Week ›` and the Custom pill.
 struct ZoneRangeBar: View {
     let range: ZoneDateRange

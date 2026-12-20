@@ -52,21 +52,8 @@ struct WeeklyZoneBreakdownSheet: View {
                         Text(model.emptyMessage).font(.system(size: 12)).foregroundColor(Theme.muted)
                             .accessibilityIdentifier("zone-breakdown-empty")
                     }
-                    ForEach(rows) { row in
-                        HStack(alignment: .top, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(Format.longDate(row.date)).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted)
-                                Text(row.name).font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.text)
-                                if let avg = row.avgHr, let peak = row.peakHr {
-                                    Text("Avg \(avg) · Peak \(peak) bpm").font(.system(size: 12)).foregroundColor(Theme.muted)
-                                }
-                            }
-                            Spacer()
-                            Text("\(row.minutes) min").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.green)
-                        }
-                        .card(padding: 12)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("zone-breakdown-row-\(row.id)")
+                    ForEach(ZoneSessionCard.cards(rows: rows, focus: focus, zones: zones)) { card in
+                        ZoneSessionCardView(card: card)
                     }
                     Text("A live workout still running is added once you finish it.").font(.system(size: 11)).foregroundColor(Theme.muted)
                 }
