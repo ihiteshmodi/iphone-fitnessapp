@@ -80,7 +80,7 @@ final class AiAnalysisExportTests: XCTestCase {
 
         let guide = try XCTUnwrap(json["guide"] as? [String: Any])
         let sections = try XCTUnwrap(guide["sections"] as? [String: String])
-        XCTAssertEqual(Set(sections.keys), Set(json.keys).subtracting(["guide"]))
+        XCTAssertEqual(Set(sections.keys), Set(json.keys).subtracting(["guide", "meta"]))
         XCTAssertTrue(sections.values.allSatisfy { !$0.isEmpty })
         let range = try XCTUnwrap(guide["range"] as? [String: Any])
         XCTAssertEqual(range["from"] as? String, "2026-07-20")

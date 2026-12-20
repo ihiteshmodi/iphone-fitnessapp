@@ -25,18 +25,28 @@ public enum AiMarkerSelection: Equatable, Sendable {
     case handPicked(Set<String>)
 }
 
-/// One combined JSON file for an AI agent: diet plans and what changed, food actually eaten, supplements (stopped ones with reasons),
-/// body weight and bloodwork for a date range. A guide at the top says what each section holds; it never says how to analyse them.
+/// One combined JSON file for an AI agent: the ticked parts of diet plans and what changed, food actually eaten, supplements (stopped ones with reasons),
+/// body weight and measurements, bloodwork and workouts for a date range. A guide at the top says what each section holds; it never says how to analyse them.
 public struct AiAnalysisExportService {
     private let db: Database
     private let catalogue: LabCatalogue?
+    private let whoopDb: Database?
 
-    public init(_ db: Database, catalogue: LabCatalogue?) {
+    /// `whoopDb` is the separate WHOOP database that holds the heart-rate stream; without it the workout heart-rate curve is null.
+    public init(_ db: Database, catalogue: LabCatalogue?, whoopDb: Database? = nil) {
         self.db = db
         self.catalogue = catalogue
+        self.whoopDb = whoopDb
     }
 
-    public func json(range: AiExportRange, markers: AiMarkerSelection, today: ISODate) throws -> Data {
+    public func json(range: AiExportRange, markers: AiMarkerSelection, sections selection: AiExportSelection = .defaults, today: ISODate) throws -> Data {
+        guard !selection.isEmpty else { throw ValidationError(AiExportSelection.nothingTickedMessage) }
+        var ticked = selection.sections
+        if catalogue == nil { ticked.remove(.bloodwork) }
+        guard !ticked.isEmpty else {
+            throw ValidationError("Bloodwork is not available on this device yet, so there is nothing to export.")
+        }
+
         let plans = DietPlanService(db)
         let starts = try plans.startDates().sorted()
         let planInForce = try plans.plan(inForceOn: today)?.effectiveFrom
@@ -44,25 +54,34 @@ public struct AiAnalysisExportService {
 
         var sections: [(name: String, description: String, value: Any)] = []
 
-        let versions = try versionsInRange(starts: starts, span: span, plans: plans)
-        sections.append(("diet_plan_versions",
-                         "Each diet plan version in force during the range: when it started, its items with quantity and unit, and the nutrition of all items together with cycles ignored.",
-                         try versions.map(versionObject)))
-        sections.append(("diet_version_changes",
-                         "What changed from each version to the next: foods added, removed and resized.",
-                         try changes(versions: versions, starts: starts, plans: plans)))
-        let usedFoodIDs = Set(versions.flatMap { $0.items.map(\.foodID) })
-        sections.append(("foods", "Full nutrition of every food the plan versions use (and their recipe ingredients), per base quantity.",
-                         try FoodDietJsonService(db).foodObjects(ids: try withIngredients(usedFoodIDs))))
-        sections.append(("daily_intake",
-                         "For each day with a diet plan: planned against eaten calories and macros, the items eaten and not eaten, and extras. logged is false when nothing was ticked or added.",
-                         try dailyIntake(span: span)))
-        sections.append(("supplements",
-                         "Supplements and herbs in the plan versions, with status (active, stopped or past) and, for stopped ones, the date and the reason.",
-                         try supplements(versions: versions, planInForce: planInForce)))
-        sections.append(("body_weight", "Every weigh-in in the range, in kg.", try bodyWeights(span: span)))
-
-        if let catalogue {
+        let versions = ticked.isDisjoint(with: [.dietPlans, .supplements]) ? [] : try versionsInRange(starts: starts, span: span, plans: plans)
+        if ticked.contains(.dietPlans) {
+            sections.append(("diet_plan_versions",
+                             "Each diet plan version in force during the range: when it started, its items with quantity and unit, and the nutrition of all items together with cycles ignored.",
+                             try versions.map(versionObject)))
+            sections.append(("diet_version_changes",
+                             "What changed from each version to the next: foods added, removed and resized.",
+                             try changes(versions: versions, starts: starts, plans: plans)))
+            let usedFoodIDs = Set(versions.flatMap { $0.items.map(\.foodID) })
+            sections.append(("foods", "Full nutrition of every food the plan versions use (and their recipe ingredients), per base quantity.",
+                             try FoodDietJsonService(db).foodObjects(ids: try withIngredients(usedFoodIDs))))
+        }
+        if ticked.contains(.dailyIntake) {
+            sections.append(("daily_intake",
+                             "For each day with a diet plan: planned against eaten calories and macros, the items eaten and not eaten, and extras. logged is false when nothing was ticked or added.",
+                             try dailyIntake(span: span)))
+        }
+        if ticked.contains(.supplements) {
+            sections.append(("supplements",
+                             "Supplements and herbs in the plan versions, with status (active, stopped or past) and, for stopped ones, the date and the reason.",
+                             try supplements(versions: versions, planInForce: planInForce)))
+        }
+        if ticked.contains(.body) {
+            sections.append(("body_weight", "Every weigh-in in the range, in kg.", try bodyWeights(span: span)))
+            sections.append(("body_measurements", "Body measurements in the range, one entry per site with its unit and each reading's date and value.",
+                             try bodyMeasurements(span: span)))
+        }
+        if ticked.contains(.bloodwork), let catalogue {
             let bloodwork = try BloodworkExport(db: db, catalogue: catalogue, today: today)
             sections.append(("lab_draws",
                              "Each blood draw in the range with its context (fasting hours, alcohol, biotin, illness and similar) and its results: value, unit, the vault status, the lab's range and the optimal range. calculated is true for ratios computed from other results.",
@@ -71,16 +90,22 @@ public struct AiAnalysisExportService {
                              "Multi-marker patterns, simple patterns and discordances active on the newest value of each marker as of today (not limited to the range).",
                              try bloodwork.patterns()))
         }
+        if ticked.contains(.workouts) {
+            let withCurve = ticked.contains(.workoutHrCurve)
+            sections.append(("workouts", WorkoutsExport.description(withCurve: withCurve),
+                             try WorkoutsExport(db: db, whoopDb: whoopDb).sessions(span: span, withCurve: withCurve)))
+        }
 
         let guide: [String: Any] = [
-            "file": "Combined diet and bloodwork export",
+            "file": "Combined export for an AI agent",
             "generated_on": today.string,
             "range": ["label": span.label, "from": span.from.string, "to": span.to.string],
             "result_fields": Self.resultFieldGuide,
-            "units": "Weights in kg, quantities in each food's own unit, energy in kcal, blood values in the unit given on each result.",
+            "units": "Weights in kg, quantities in each food's own unit, energy in kcal, workout durations in minutes, heart rate in bpm, blood values in the unit given on each result.",
             "sections": Dictionary(uniqueKeysWithValues: sections.map { ($0.name, $0.description) }),
         ]
-        return try Self.ordered([("guide", guide)] + sections.map { ($0.name, $0.value) })
+        let meta: [String: Any] = ["included": AiExportSelection(sections: ticked).included]
+        return try Self.ordered([("guide", guide), ("meta", meta)] + sections.map { ($0.name, $0.value) })
     }
 
     private static let resultFieldGuide: [String: String] = [
@@ -227,6 +252,19 @@ public struct AiAnalysisExportService {
     private func bodyWeights(span: (from: ISODate, to: ISODate, label: String)) throws -> [[String: Any]] {
         try db.query("SELECT measured_on, weight_kg FROM body_weights WHERE measured_on BETWEEN ? AND ? ORDER BY measured_on, id",
                      [.text(span.from.string), .text(span.to.string)]).map { ["date": $0.text("measured_on"), "kg": $0.double("weight_kg")] }
+    }
+
+    private func bodyMeasurements(span: (from: ISODate, to: ISODate, label: String)) throws -> [[String: Any]] {
+        let units = Dictionary(try db.query("SELECT site, unit FROM measurement_targets").map { ($0.text("site").lowercased(), $0.text("unit")) },
+                               uniquingKeysWith: { first, _ in first })
+        let rows = try db.query("""
+            SELECT measured_on, site, inches FROM body_measurements WHERE measured_on BETWEEN ? AND ?
+            ORDER BY site COLLATE NOCASE, measured_on, id
+            """, [.text(span.from.string), .text(span.to.string)])
+        return Dictionary(grouping: rows, by: { $0.text("site") }).sorted { $0.key.lowercased() < $1.key.lowercased() }.map { site, readings in
+            ["site": site, "unit": units[site.lowercased()] ?? MeasurementUnit.inferred(for: site).rawValue,
+             "readings": readings.map { ["date": $0.text("measured_on"), "value": $0.double("inches")] as [String: Any] }]
+        }
     }
 
     private static func nutritionObject(_ n: Nutrition) -> [String: Any] {

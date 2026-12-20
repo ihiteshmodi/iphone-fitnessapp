@@ -65,7 +65,7 @@ public enum HeartRateExplorer {
     }
 
     /// `offset` is the time zone's distance from UTC, so hour bins start on the local hour even in zones like +5:30.
-    private static func bins(_ db: Database, from: Int64, to: Int64, bin: HeartRateBin, offset: Int64) throws -> [HeartRateBinPoint] {
+    static func bins(_ db: Database, from: Int64, to: Int64, bin: HeartRateBin, offset: Int64) throws -> [HeartRateBinPoint] {
         // A bin needs a handful of samples, so a strap that was off does not draw a point from one stray reading.
         try db.query("""
             SELECT ((rec_ts + ?4) / ?1) AS bucket, AVG(hr) AS avg_hr FROM decoded_onehz
