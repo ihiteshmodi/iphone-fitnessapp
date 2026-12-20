@@ -202,4 +202,70 @@ final class PlanExportAndFoodImportTests: XCTestCase {
         }
         XCTAssertEqual(try library.foods().count, before)
     }
+
+    // MARK: Template and agent-filled files, exact error messages
+
+    func testMetadataKeysAreIgnoredAndWholeAndDecimalNumbersAreEquallyFine() throws {
+        let file = #"""
+        {"_help": {"name": "Required."}, "schema_version": 1, "generated_by": "an agent",
+         "foods": [{"name": "Tofu", "unit": "g", "_note": "ignored", "label_calories": 220, "protein": 27.6, "sodium": 140, "fat": 31.0},
+                   {"name": "Seitan", "unit": "g", "label_calories": 220.0, "protein": 27, "fat": null}]}
+        """#
+
+        let result = try service.importJSON(Data(file.utf8))
+
+        XCTAssertEqual(result.foodsCreated, 2)
+        let tofu = try XCTUnwrap(try library.foods().first { $0.draft.name == "Tofu" }).draft
+        XCTAssertEqual([tofu.labelCalories, tofu.protein, tofu.sodium, tofu.fat], [220, 27.6, 140, 31])
+        let seitan = try XCTUnwrap(try library.foods().first { $0.draft.name == "Seitan" }).draft
+        XCTAssertEqual([seitan.labelCalories, seitan.protein, seitan.fat], [220, 27, 0])
+    }
+
+    func testAWrongTypeIsRefusedWithItsExactPathAndNothingIsAdded() throws {
+        let before = try library.foods().count
+        let cases: [(String, String)] = [
+            (#"{"foods": [{"name": "Tofu", "unit": "g"}, {"name": "Seitan", "unit": "g", "fat": "lots"}]}"#,
+             #"foods[1].fat: expected a number, found text "lots""#),
+            (#"{"foods": [{"name": "Tofu", "unit": "g", "protein": true}]}"#, "foods[0].protein: expected a number, found true (yes/no)"),
+            (#"{"foods": [{"name": "Tofu", "unit": "g", "base_qty": [100]}]}"#, "foods[0].base_qty: expected a number, found a list"),
+            (#"{"foods": [{"name": 5, "unit": "g"}]}"#, "foods[0].name: expected text, found number 5"),
+            (#"{"foods": [{"name": "Tofu", "unit": "g", "vitamins": {"vitamin_c": "plenty"}}]}"#, #"foods[0].vitamins.vitamin_c: expected a number, found text "plenty""#),
+            (#"{"foods": [{"name": "Tofu", "unit": "g", "minerals": ["iron"]}]}"#, "foods[0].minerals: expected an object, found a list"),
+            (#"{"foods": [{"name": "Bowl", "unit": "g", "kind": "recipe", "recipe_ingredients": [{"food_name": "Banana", "quantity": "a lot"}]}]}"#,
+             #"foods[0].recipe_ingredients[0].quantity: expected a number, found text "a lot""#),
+            (#"{"foods": "none"}"#, #"foods: expected a list, found text "none""#),
+            (#"{"foods": [{"name": "Tofu", "unit": "g"}, "Seitan"]}"#, #"foods[1]: expected an object, found text "Seitan""#),
+        ]
+        for (json, message) in cases {
+            XCTAssertThrowsError(try service.importJSON(Data(json.utf8)), json) { XCTAssertEqual($0 as? ValidationError, ValidationError(message), json) }
+            XCTAssertThrowsError(try service.previewFoodImport(Data(json.utf8)), json) { XCTAssertEqual($0 as? ValidationError, ValidationError(message), json) }
+        }
+        XCTAssertEqual(try library.foods().count, before)
+    }
+
+    func testTextThatHoldsANumberStillCountsAsANumber() throws {
+        let result = try service.importJSON(Data(#"{"foods": [{"name": "Tofu", "unit": "g", "protein": " 27.6 "}]}"#.utf8))
+
+        XCTAssertEqual(result.foodsCreated, 1)
+        XCTAssertEqual(try library.foods().first { $0.draft.name == "Tofu" }?.draft.protein, 27.6)
+    }
+
+    func testAFileThatIsNotJSONSaysSoWithTheParsersPosition() throws {
+        let cases = [#"{"foods": [}"#, "just some words", #"{"foods": [{"name": "Tofu" "unit": "g"}]}"#]
+        for text in cases {
+            XCTAssertThrowsError(try service.importJSON(Data(text.utf8)), text) {
+                let message = ($0 as? ValidationError)?.message ?? ""
+                XCTAssertTrue(message.hasPrefix("The file is not valid JSON: "), message)
+                XCTAssertTrue(message.contains("line 1") || message.contains("character"), "names where it stopped: \(message)")
+            }
+        }
+    }
+
+    func testAMissingRequiredFieldIsReportedInFileOrderBeforeALaterWrongType() throws {
+        let json = #"{"foods": [{"unit": "g"}, {"name": "Seitan", "unit": "g", "fat": "lots"}]}"#
+
+        XCTAssertThrowsError(try service.importJSON(Data(json.utf8))) {
+            XCTAssertEqual($0 as? ValidationError, ValidationError("Food 1 is missing the required field \"name\""))
+        }
+    }
 }

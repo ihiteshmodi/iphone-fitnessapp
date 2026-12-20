@@ -54,3 +54,33 @@ Feature: Per-plan JSON export and single-food import
   Scenario: The unedited blank template is refused instead of adding an empty food
     When I import the blank template as it was exported
     Then it is rejected with 'Food 1 is missing the required field "name"'
+
+  # T7: template and agent-filled files, exact error messages
+
+  Scenario: Metadata keys are ignored and whole and decimal numbers are alike
+    Given a file with "_help", "schema_version" and another metadata key, and foods holding 220, 27.6, 140 and 31.0
+    When I import it
+    Then every food is added with those values and the metadata is never rejected
+
+  Scenario Outline: A wrong type is refused with the exact field path
+    Given a file whose food has <field> set to <found>
+    When I import it
+    Then the alert says "<message>" and no food is added
+
+    Examples:
+      | field                           | found           | message                                                       |
+      | foods[1].fat                    | "lots"          | foods[1].fat: expected a number, found text "lots"           |
+      | foods[0].protein                | true            | foods[0].protein: expected a number, found true (yes/no)      |
+      | foods[0].name                   | 5               | foods[0].name: expected text, found number 5                  |
+      | foods[0].vitamins.vitamin_c     | "plenty"        | foods[0].vitamins.vitamin_c: expected a number, found text "plenty" |
+      | foods[0].recipe_ingredients[0].quantity | "a lot" | foods[0].recipe_ingredients[0].quantity: expected a number, found text "a lot" |
+
+  Scenario: A file that is not JSON says so with the parser's position
+    Given a file that is cut off or is plain words
+    When I import it
+    Then the alert starts with "The file is not valid JSON:" followed by where the parser stopped
+
+  Scenario: A missing required field keeps today's message
+    Given the first food has no name and the second has fat "lots"
+    When I import it
+    Then the alert says 'Food 1 is missing the required field "name"'

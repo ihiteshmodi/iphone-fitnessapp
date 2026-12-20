@@ -282,10 +282,15 @@ public final class FoodDietJsonService {
     /// The payload as the full-export shape: a single food object or a bare array of foods is wrapped as `{"foods": [...]}`.
     private static func normalizedRoot(_ data: Data) throws -> [String: Any] {
         let rawText = stripMarkdownFences(String(decoding: data, as: UTF8.self))
-        guard let cleaned = rawText.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: cleaned) else {
-            throw ValidationError("Invalid Foods & Diet JSON payload")
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: Data(rawText.utf8))
+        } catch {
+            // The parser's own wording says where it stopped, e.g. "Unexpected character '}' around line 3, column 5."
+            let detail = (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String ?? error.localizedDescription
+            throw ValidationError("The file is not valid JSON: \(detail)")
         }
-        if let array = parsed as? [[String: Any]] { return ["foods": array] }
+        if let array = parsed as? [Any] { return ["foods": array] }
         guard let object = parsed as? [String: Any] else { throw ValidationError("Invalid Foods & Diet JSON payload") }
         let isFullPayload = ["foods", "saved_diets", "active_diet_plan"].contains { object[$0] != nil }
         return !isFullPayload && object["name"] != nil ? ["foods": [object]] : object
@@ -294,6 +299,7 @@ public final class FoodDietJsonService {
     /// Which foods in a file are new and which share a name (ignoring case) with one already in the library.
     public func previewFoodImport(_ data: Data) throws -> FoodImportPreview {
         let root = try Self.normalizedRoot(data)
+        try FoodJsonValidation.check(foods: root["foods"])
         let names = ((root["foods"] as? [[String: Any]]) ?? []).compactMap { ($0["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         var fresh: [String] = [], clashes: [String] = []
@@ -307,6 +313,7 @@ public final class FoodDietJsonService {
     public func importJSON(_ data: Data, applyActiveDietPlanFrom effectiveDate: ISODate? = nil, keepingCurrent: Set<String> = []) throws -> FoodDietJsonImportResult {
         let root = try Self.normalizedRoot(data)
 
+        try FoodJsonValidation.check(foods: root["foods"])
         let foodDicts = (root["foods"] as? [[String: Any]]) ?? []
         if foodDicts.isEmpty && root["saved_diets"] == nil && root["active_diet_plan"] == nil {
             throw ValidationError("JSON contains no foods, saved_diets, or active_diet_plan")
@@ -337,12 +344,6 @@ public final class FoodDietJsonService {
                 }
             }
             return merged
-        }
-
-        for (index, dict) in foodDicts.enumerated() {
-            for key in FoodJsonSchema.requiredKeys where ((dict[key] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw ValidationError("Food \(index + 1) is missing the required field \"\(key)\"")
-            }
         }
 
         return try db.transaction {
