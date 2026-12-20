@@ -66,11 +66,14 @@ struct DailyTargetsSectionsView: View {
                     name: macro.title,
                     isFatSoluble: false,
                     amount: macro.amount,
-                    target: nil,
+                    target: macro.target,
                     unit: "g",
-                    progressText: "\(Format.number(macro.amount, maxDecimals: 1)) g",
+                    progressText: macro.target.map {
+                        "\(Format.number(macro.amount, maxDecimals: 1)) / \(Format.number($0, maxDecimals: 1)) g"
+                    } ?? "\(Format.number(macro.amount, maxDecimals: 1)) g",
                     contributors: macro.contributors,
-                    identifier: "target-\(macro.id)")
+                    identifier: "target-\(macro.id)",
+                    caption: macro.bracket?.caption)
                 .card()
             }
 
@@ -100,7 +103,7 @@ struct DailyTargetsSectionsView: View {
 
     private func expandableBar(key: String, name: String, isFatSoluble: Bool, amount: Double, target: Double?,
                                unit: String, progressText: String, contributors: [DailyTargetContributor],
-                               identifier: String) -> some View {
+                               identifier: String, caption: String? = nil) -> some View {
         let isOpen = expandedKey == key
         return VStack(alignment: .leading, spacing: 4) {
             Button {
@@ -128,6 +131,9 @@ struct DailyTargetsSectionsView: View {
                             }
                         }
                         .frame(height: 5)
+                    }
+                    if let caption {
+                        Text(caption).font(.system(size: 11)).foregroundColor(Theme.muted)
                     }
                 }
                 .padding(.vertical, 6)

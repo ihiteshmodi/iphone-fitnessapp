@@ -66,11 +66,31 @@ public struct DailyTargetBreakdownRow: Equatable, Identifiable {
     public let contributors: [DailyTargetContributor]
 }
 
-/// Protein, Carbohydrates or Fat of the day with the grams each food supplies, largest first.
+/// The fat range the day is judged against, with the calorie shares it came from.
+public struct FatBracket: Equatable {
+    public let minimumGrams: Double
+    public let maximumGrams: Double
+    public let minPercent: Double
+    public let maxPercent: Double
+
+    public var caption: String {
+        "bracket \(Int(minimumGrams.rounded()))–\(Int(maximumGrams.rounded())) g (\(Self.percent(minPercent))–\(Self.percent(maxPercent))% of calories)"
+    }
+
+    private static func percent(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(pyRound(value, 1))
+    }
+}
+
+/// Protein, Carbohydrates or Fat of the day with the grams each food supplies, planned foods first and extras last.
 public struct DailyMacroBreakdownRow: Equatable, Identifiable {
     public let id: String
     public let title: String
     public let amount: Double
+    /// The active plan's planned grams; nil without a plan or when the plan holds none of it, so no bar is drawn.
+    public let target: Double?
+    /// Fat only: the plan's range, shown as a small caption.
+    public let bracket: FatBracket?
     public let contributors: [DailyTargetContributor]
 }
 
@@ -187,6 +207,15 @@ public enum MealProfileEvaluator {
 /// Evaluates Fiber, Vitamins, Minerals, Omegas, and Compounds with food/meal contributors sorted descending,
 /// for Today (eaten), Diet Plan (planned), or a standalone Recipe.
 public enum DailyTargetsBreakdownEvaluator {
+    private struct MacroPlanTarget {
+        let protein: Double
+        let carbs: Double
+        let fat: Double
+        let fatBracket: FatBracket?
+    }
+
+    private static let extrasLabel = "Extras"
+
     private struct ScopedLeaf {
         let sourceLabel: String
         let food: Food
@@ -228,7 +257,7 @@ public enum DailyTargetsBreakdownEvaluator {
         if !plannedMode {
             for extra in day.extras {
                 for leaf in try book.leafQuantities(of: extra.foodID, quantity: extra.amount) {
-                    appendLeaf(source: "Extras", food: leaf.food, qty: leaf.quantity)
+                    appendLeaf(source: extrasLabel, food: leaf.food, qty: leaf.quantity)
                 }
             }
         }
@@ -237,12 +266,18 @@ public enum DailyTargetsBreakdownEvaluator {
         let baseNutrition = plannedMode ? day.planned : day.total
         let plannedKcal = day.planned.calories > 0 ? day.planned.calories : baseNutrition.calories
         let fiberTarget = pyRound((plannedKcal / 1000.0) * 14.0, 1)
+        let planTarget = MacroPlanTarget(
+            protein: day.hasPlan ? day.planned.protein : 0,
+            carbs: day.hasPlan ? day.planned.carbs : 0,
+            fat: day.hasPlan ? day.planned.fat : 0,
+            fatBracket: day.hasPlan && day.planned.calories > 0 ? day.planTargets.fatBracket : nil)
         return buildTargetsReport(
             isPlannedMode: plannedMode,
             scoped: scoped,
             profile: profile,
             totals: baseNutrition,
-            fiberTarget: fiberTarget)
+            fiberTarget: fiberTarget,
+            planTarget: planTarget)
     }
 
     public static func evaluateRecipe(recipeID: Int, quantity: Double, book: FoodBook) throws -> RecipeNutritionReport {
@@ -259,12 +294,14 @@ public enum DailyTargetsBreakdownEvaluator {
             scoped: scoped,
             profile: profile,
             totals: nutrition,
-            fiberTarget: fiberTarget)
+            fiberTarget: fiberTarget,
+            planTarget: nil)
         return RecipeNutritionReport(mealProfile: mealProfile, dailyTargets: targets)
     }
 
     private static func buildTargetsReport(isPlannedMode: Bool, scoped: [ScopedLeaf], profile: NutrientProfile,
-                                           totals: Nutrition, fiberTarget: Double) -> DailyTargetsBreakdownReport {
+                                           totals: Nutrition, fiberTarget: Double,
+                                           planTarget: MacroPlanTarget?) -> DailyTargetsBreakdownReport {
         func gramContributors(_ gramsPerBase: (Nutrition) -> Double) -> [DailyTargetContributor] {
             var raw: [(leaf: ScopedLeaf, grams: Double)] = []
             for item in scoped {
@@ -273,7 +310,12 @@ public enum DailyTargetsBreakdownEvaluator {
             }
             let sum = raw.reduce(0.0) { $0 + $1.grams }
             return raw
-                .sorted { $0.grams == $1.grams ? $0.leaf.food.name < $1.leaf.food.name : $0.grams > $1.grams }
+                .sorted { a, b in
+                    let aExtra = a.leaf.sourceLabel == extrasLabel
+                    let bExtra = b.leaf.sourceLabel == extrasLabel
+                    if aExtra != bExtra { return !aExtra }
+                    return a.grams == b.grams ? a.leaf.food.name < b.leaf.food.name : a.grams > b.grams
+                }
                 .map { entry in
                     DailyTargetContributor(
                         id: "\(entry.leaf.sourceLabel)|\(entry.leaf.food.id)",
@@ -288,10 +330,14 @@ public enum DailyTargetsBreakdownEvaluator {
                 }
         }
         let fiberContribs = gramContributors(\.fiber)
+        func planned(_ grams: Double?) -> Double? { grams.flatMap { $0 > 0 ? $0 : nil } }
         let macroRows = [
-            DailyMacroBreakdownRow(id: "protein", title: "Protein", amount: totals.protein, contributors: gramContributors(\.protein)),
-            DailyMacroBreakdownRow(id: "carbs", title: "Carbohydrates", amount: totals.carbs, contributors: gramContributors(\.carbs)),
-            DailyMacroBreakdownRow(id: "fat", title: "Fat", amount: totals.fat, contributors: gramContributors(\.fat)),
+            DailyMacroBreakdownRow(id: "protein", title: "Protein", amount: totals.protein, target: planned(planTarget?.protein),
+                                   bracket: nil, contributors: gramContributors(\.protein)),
+            DailyMacroBreakdownRow(id: "carbs", title: "Carbohydrates", amount: totals.carbs, target: planned(planTarget?.carbs),
+                                   bracket: nil, contributors: gramContributors(\.carbs)),
+            DailyMacroBreakdownRow(id: "fat", title: "Fat", amount: totals.fat, target: planned(planTarget?.fat),
+                                   bracket: planTarget?.fatBracket, contributors: gramContributors(\.fat)),
         ]
 
         let baseRows = DailyTargetReport.dailyRows(profile)

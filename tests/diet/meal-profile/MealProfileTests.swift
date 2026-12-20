@@ -160,7 +160,7 @@ final class MealProfileTests: XCTestCase {
         }
     }
 
-    func testProteinCarbsAndFatRowsListGramsPerFoodLargestFirstAndAddUpToTheTotal() throws {
+    func testProteinCarbsAndFatRowsListGramsPerFoodPlannedFoodsFirstExtrasLastAndAddUpToTheTotal() throws {
         let db = try Database.inMemory()
         let foods = FoodLibrary(db)
         let plans = DietPlanService(db)
@@ -189,7 +189,8 @@ final class MealProfileTests: XCTestCase {
         assertAmounts(carbs.contributors, [34.25, 33, 27.4])
         let fat = try XCTUnwrap(eaten.macroRows.first { $0.id == "fat" })
         XCTAssertEqual(fat.amount, 9.55, accuracy: 0.001)
-        XCTAssertEqual(fat.contributors.map(\.foodName), ["Rolled Oats", "Rolled Oats", "Soy chunks"])
+        XCTAssertEqual(fat.contributors.map(\.sourceLabel), ["Brunch", "Brunch", "Extras"], "planned foods first, extras last")
+        XCTAssertEqual(fat.contributors.map(\.foodName), ["Rolled Oats", "Soy chunks", "Rolled Oats"])
         for row in eaten.macroRows {
             XCTAssertEqual(row.contributors.reduce(0) { $0 + $1.amount }, row.amount, accuracy: 0.001, "\(row.title) rows add up to the total")
         }

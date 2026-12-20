@@ -31,6 +31,7 @@ let package = Package(
                 "diet/food-json/plan-export-and-food-import.feature",
                 "data/ai-analysis-export/ai-analysis-export.feature",
                 "diet/meal-profile/meal-profile.feature",
+                "diet/daily-targets/daily-targets-macros.feature",
                 "diet/nutrient-fields/nutrient-fields.feature",
                 "diet/portions/portions.feature",
                 "diet/supplement-cycles/supplement-cycles.feature",

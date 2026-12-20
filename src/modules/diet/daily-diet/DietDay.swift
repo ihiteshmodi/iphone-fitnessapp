@@ -204,6 +204,12 @@ public struct DietTargets: Equatable {
     public let fatFloorGrams: Double?
     public let fatUnder: Bool
     public let fatOver: Bool
+    public let fatMinPercent: Double
+    public let fatMaxPercent: Double
+
+    public var fatBracket: FatBracket {
+        FatBracket(minimumGrams: fatMinimumGrams, maximumGrams: fatMaximumGrams, minPercent: fatMinPercent, maxPercent: fatMaxPercent)
+    }
 
     /// `rangeCalories` sets the fat range (the plan's baseline); `calories` is what was eaten when it is not given.
     public static func evaluate(calories: Double, rangeCalories: Double? = nil, protein: Double, fat: Double, rules: DietRules,
@@ -217,6 +223,7 @@ public struct DietTargets: Equatable {
         return DietTargets(proteinMinimumGrams: rules.proteinMinimumGrams, proteinMet: protein >= rules.proteinMinimumGrams,
                            proteinShortBy: max(0, rules.proteinMinimumGrams - protein),
                            fatMinimumGrams: minimum, fatMinimumSource: floorWins ? .bodyWeight : .shareOfCalories,
-                           fatMaximumGrams: maximum, fatFloorGrams: floor, fatUnder: fat < minimum, fatOver: fat > maximum)
+                           fatMaximumGrams: maximum, fatFloorGrams: floor, fatUnder: fat < minimum, fatOver: fat > maximum,
+                           fatMinPercent: rules.fatMinPercent, fatMaxPercent: rules.fatMaxPercent)
     }
 }

@@ -45,13 +45,13 @@ Feature: Meal glycemic load, per-meal amino acid profile, and food contributor d
     Then the recipe fiber target is 7.0 g and the daily fiber target is 21.0 g
 
 
-  Scenario: Protein, Carbohydrates and Fat rows list the grams each food supplies, largest first, adding up to the total
+  Scenario: Protein, Carbohydrates and Fat rows list the grams each food supplies, planned foods first and extras last, adding up to the total
     Given Brunch is ticked with a Protein Bowl (100 g Soy Chunks and 50 g Rolled Oats), Dinner plans 100 g Soy Chunks, and an Extra adds 40 g Rolled Oats
     And Soy Chunks have 52 g protein, 33 g carbs and 1 g fat per 100 g, and Rolled Oats 12 g protein, 68.5 g carbs and 9.5 g fat
     When I open Daily Targets for today
     Then below Fiber there are Protein, Carbohydrates and Fat rows, each closed until tapped
     And Protein is 62.8 g: Soy Chunks 52 g, Rolled Oats 6 g (Brunch), Rolled Oats 4.8 g (Extras)
-    And Carbohydrates is 33 + 34.25 + 27.4 = 94.65 g and Fat is 1 + 4.75 + 3.8 = 9.55 g, each listed largest first
+    And Carbohydrates is 33 + 34.25 + 27.4 = 94.65 g and Fat is 1 + 4.75 + 3.8 = 9.55 g, each listing the ticked foods largest first and the Extras last
     And Dinner's unticked soy is not counted until the planned view is opened, where Protein is 114.8 g
 
   Scenario: A recipe's macro rows list its ingredients
