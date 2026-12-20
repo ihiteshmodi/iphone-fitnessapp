@@ -133,7 +133,8 @@ struct WorkoutWhoopLiveBar: View {
             Text(offer.message)
         }
         .sheet(item: $zoneBreakdown) { focus in
-            WeeklyZoneBreakdownSheet(focus: focus, zones: zones, today: today)
+            WeeklyZoneBreakdownSheet(focus: focus, zones: zones, today: today,
+                                     window: ((try? services.appDefaults.load()) ?? AppDefaultsSnapshot()).weeklyWindow)
                 .environmentObject(services)
                 .environmentObject(whoop)
                 .preferredColorScheme(.dark)

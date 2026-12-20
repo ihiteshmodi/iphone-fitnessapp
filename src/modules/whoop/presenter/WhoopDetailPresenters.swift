@@ -297,6 +297,7 @@ public struct WeeklyZoneContribution: Identifiable, Equatable, Sendable {
     public let id: String
     public let date: ISODate
     public let name: String
+    public let category: ZoneSourceCategory
     public let avgHr: Int?
     public let peakHr: Int?
     public let minutes: Int
@@ -328,8 +329,20 @@ public enum WhoopDetailPresenters {
         calendar: Calendar = .current
     ) throws -> (zone2: [WeeklyZoneContribution], zone4And5: [WeeklyZoneContribution], windowLabel: String) {
         let span = window.resolve(asOf: day)
-        let startDay = span.startDay
-        let endQueryDay = span.effectiveEndDay
+        let result = try zoneBreakdown(whoopDb: whoopDb, fitnessDb: fitnessDb, from: span.startDay, to: span.effectiveEndDay,
+                                       zones: zones, calendar: calendar)
+        return (result.zone2, result.zone4And5, span.windowLabel)
+    }
+
+    /// The same rows for any run of days (used by the detail sheets to look back or pick a custom range).
+    public static func zoneBreakdown(
+        whoopDb: Database?,
+        fitnessDb: Database?,
+        from startDay: ISODate,
+        to endQueryDay: ISODate,
+        zones: WhoopTrainingZones,
+        calendar: Calendar = .current
+    ) throws -> (zone2: [WeeklyZoneContribution], zone4And5: [WeeklyZoneContribution]) {
 
         struct Minute { let key: Int64; let avg: Double; let peak: Int }
         var z2Minutes: [Minute] = []
@@ -381,14 +394,19 @@ public enum WhoopDetailPresenters {
             }
         } ?? []
 
-        struct Accumulator { var date: ISODate; var name: String; var minutes = 0; var avgSum = 0.0; var peak: Int? }
+        struct Accumulator { var date: ISODate; var name: String; var category: ZoneSourceCategory; var minutes = 0; var avgSum = 0.0; var peak: Int? }
+        func category(of session: WorkoutSessionRecord) -> ZoneSourceCategory {
+            if session.kind == .lifting { return .strength }
+            return session.sport == DetectedActivityKind.postMealWalk.sport ? .postMealWalk : .cardio
+        }
         func rows(for minutes: [Minute]) -> [String: Accumulator] {
             var out: [String: Accumulator] = [:]
             for minute in minutes {
                 let owner = sessions.first { minute.key >= $0.startTs / 60 && minute.key <= ($0.endTs ?? $0.startTs) / 60 }
                 let date = owner?.performedOn ?? ISODate(date: Date(timeIntervalSince1970: TimeInterval(minute.key * 60)), timeZone: calendar.timeZone)
                 let key = owner.map { "s-\($0.id)" } ?? "o-\(date.string)"
-                var acc = out[key] ?? Accumulator(date: date, name: owner.map { $0.sport.isEmpty ? $0.kind.rawValue.capitalized : $0.sport } ?? "Outside workouts")
+                var acc = out[key] ?? Accumulator(date: date, name: owner.map { $0.sport.isEmpty ? $0.kind.rawValue.capitalized : $0.sport } ?? "Outside workouts",
+                                                  category: owner.map(category(of:)) ?? .outsideWorkouts)
                 acc.minutes += 1
                 acc.avgSum += minute.avg
                 acc.peak = max(acc.peak ?? 0, minute.peak)
@@ -408,18 +426,18 @@ public enum WhoopDetailPresenters {
             let name = s.sport.isEmpty ? s.kind.rawValue.capitalized : s.sport
             let z2 = s.zoneSeconds[2] / 60
             let z45 = (s.zoneSeconds[4] + s.zoneSeconds[5]) / 60
-            if z2 > 0 { z2Rows["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, minutes: z2, avgSum: Double(s.avgHr ?? 0) * Double(z2), peak: s.maxHr) }
-            if z45 > 0 { z45Rows["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, minutes: z45, avgSum: Double(s.avgHr ?? 0) * Double(z45), peak: s.maxHr) }
+            if z2 > 0 { z2Rows["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, category: category(of: s), minutes: z2, avgSum: Double(s.avgHr ?? 0) * Double(z2), peak: s.maxHr) }
+            if z45 > 0 { z45Rows["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, category: category(of: s), minutes: z45, avgSum: Double(s.avgHr ?? 0) * Double(z45), peak: s.maxHr) }
         }
 
         func contributions(_ rows: [String: Accumulator]) -> [WeeklyZoneContribution] {
             rows.map { key, acc in
                 let avg = acc.avgSum > 0 ? Int((acc.avgSum / Double(acc.minutes)).rounded()) : nil
-                return WeeklyZoneContribution(id: key, date: acc.date, name: acc.name, avgHr: avg, peakHr: acc.peak, minutes: acc.minutes)
+                return WeeklyZoneContribution(id: key, date: acc.date, name: acc.name, category: acc.category, avgHr: avg, peakHr: acc.peak, minutes: acc.minutes)
             }
             .sorted { ($0.date.string, $0.id) < ($1.date.string, $1.id) }
         }
-        return (contributions(z2Rows), contributions(z45Rows), span.windowLabel)
+        return (contributions(z2Rows), contributions(z45Rows))
     }
 
     // MARK: - 1. Recovery 31-Day Rated Bars

@@ -49,7 +49,7 @@ model under `src/modules/whoop/` (range stepping, cumulative points, target met,
 positions) so everything is tested with `swift test`. Feature: `tests/whoop/workout/zone-detail-sheets.feature`.
 Schema: none. T1 → T2 → T3 are done in that order (same sheet).
 
-- [ ] **T1 — Week / date-range switcher and cumulative line chart (Layer 1).**
+- [x] **T1 — Week / date-range switcher and cumulative line chart (Layer 1).**
   Who/why: the owner wants to look back at any week and see whether the weekly target was met.
   What:
   - Top bar: `‹ Prev Week` · `YYYY-MM-DD → YYYY-MM-DD` · `Next Week ›` and a **Custom** calendar pill (any week or any

@@ -1,13 +1,6 @@
 import FitnessCore
 import SwiftUI
 
-enum WeeklyZoneFocus: String, Identifiable {
-    case zone2, zone4And5
-    var id: String { rawValue }
-    var title: String { self == .zone2 ? "Zone 2" : "Zone 4–5" }
-    var target: Int { self == .zone2 ? 150 : 50 }
-}
-
 /// Every workout (and stretch of time outside workouts) that adds up to a weekly zone card, with minutes in the zone.
 struct WeeklyZoneBreakdownSheet: View {
     let focus: WeeklyZoneFocus
@@ -17,23 +10,46 @@ struct WeeklyZoneBreakdownSheet: View {
     @EnvironmentObject private var services: Services
     @EnvironmentObject private var whoop: WhoopBLEManager
     @Environment(\.dismiss) private var dismiss
+    @State private var range: ZoneDateRange
     @State private var rows: [WeeklyZoneContribution] = []
-    @State private var windowLabel = ""
     @State private var loadError: String?
+    @State private var showingCustom = false
 
-    private var total: Int { rows.reduce(0) { $0 + $1.minutes } }
+    init(focus: WeeklyZoneFocus, zones: WhoopTrainingZones, today: ISODate, window: WeeklyWindowConfig) {
+        self.focus = focus
+        self.zones = zones
+        self.today = today
+        _range = State(initialValue: ZoneDateRange.current(window: window, today: today))
+    }
+
+    private var model: ZoneDetailModel { ZoneDetailModel.build(focus: focus, range: range, rows: rows) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("\(total) of \(focus.target) min · \(windowLabel)")
-                        .font(.system(size: 15, weight: .bold)).foregroundColor(Theme.text)
-                        .accessibilityIdentifier("zone-breakdown-total")
+                    ZoneRangeBar(range: range, canStepForward: range.canStepForward(today: today),
+                                 onPrevious: { range = range.previous() },
+                                 onNext: { range = range.next() },
+                                 onCustom: { showingCustom = true })
+                    HStack {
+                        Text(model.header)
+                            .font(.system(size: 15, weight: .bold)).foregroundColor(Theme.text)
+                            .accessibilityIdentifier("zone-breakdown-total")
+                        Spacer()
+                        if model.targetMet && loadError == nil {
+                            Text("✓ Target Met").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.onGreen)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(Capsule().fill(Theme.green))
+                                .accessibilityIdentifier("zone-breakdown-target-met")
+                        }
+                    }
+                    ZoneCumulativeChart(model: model)
                     if let loadError {
                         emptyCard("Could not load \(focus.title) minutes: \(loadError)", id: "zone-breakdown-error")
-                    } else if rows.isEmpty {
-                        emptyCard("No time in \(focus.title) yet this week.", id: "zone-breakdown-empty")
+                    } else if model.isEmpty {
+                        Text(model.emptyMessage).font(.system(size: 12)).foregroundColor(Theme.muted)
+                            .accessibilityIdentifier("zone-breakdown-empty")
                     }
                     ForEach(rows) { row in
                         HStack(alignment: .top, spacing: 10) {
@@ -56,11 +72,14 @@ struct WeeklyZoneBreakdownSheet: View {
                 .padding(16)
             }
             .screenBackground()
-            .navigationTitle("\(focus.title) this week")
+            .navigationTitle("\(focus.title) minutes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .task { load() }
+        .task(id: range) { load() }
+        .sheet(isPresented: $showingCustom) {
+            ZoneCustomRangeSheet(initial: range) { range = $0 }
+        }
     }
 
     private func emptyCard(_ text: String, id: String) -> some View {
@@ -73,14 +92,13 @@ struct WeeklyZoneBreakdownSheet: View {
     }
 
     private func load() {
-        let window = ((try? services.appDefaults.load()) ?? AppDefaultsSnapshot()).weeklyWindow
         do {
-            let result = try WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: whoop.db, fitnessDb: services.db, endingOn: today,
-                                                                      zones: zones, window: window)
+            let result = try WhoopDetailPresenters.zoneBreakdown(whoopDb: whoop.db, fitnessDb: services.db,
+                                                                from: range.start, to: range.end, zones: zones)
             rows = focus == .zone2 ? result.zone2 : result.zone4And5
-            windowLabel = result.windowLabel
             loadError = nil
         } catch {
+            rows = []
             loadError = error.localizedDescription
         }
     }
