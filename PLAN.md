@@ -77,7 +77,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   `Strength 52% (79m) · Outside workouts 27% (41m) · Post-Meal Walk 21% (32m)`.
   Failure example: a 0-min range draws no bar (only the T1 message).
 
-- [x] **T3 — Upgraded session cards (Layer 3).**
+- [x] 0875c12 **T3 — Upgraded session cards (Layer 3).**
   What: keep the rows (`Date`, `Category`, `Avg · Peak bpm`, `X min`) and add: a **colour-coded left accent border**
   (same category colour as T2); a **proportional background fill bar** scaled to the longest session in the selected
   range (79 min = 100%, 32 min ≈ 41%); an **inline HR micro-track** on the right with a dot at Avg bpm and a vertical
