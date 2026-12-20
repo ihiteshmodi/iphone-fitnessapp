@@ -277,7 +277,8 @@ public struct HrBannerSettings: Equatable, Sendable {
         return isEnabled(section)
     }
 
-    static func key(_ section: HrBannerSection) -> String { "app_default.hr_banner.\(section.rawValue)" }
+    /// The one place the stored key of a switch is built: Profiles & Defaults saves it and the banner reads it.
+    public static func key(_ section: HrBannerSection) -> String { "app_default.hr_banner.\(section.rawValue)" }
 }
 
 public struct AppDefaultsSnapshot: Equatable, Sendable {

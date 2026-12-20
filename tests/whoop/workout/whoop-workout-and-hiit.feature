@@ -58,3 +58,10 @@ Feature: Live Workout Session, Set Timestamps, Dual-Mode HIIT Haptics, and AutoW
   Scenario: No active workout means no banner, whatever the choices
     Given all four switches are on and no workout is active
     Then no tab shows the banner
+
+  Scenario: The switches in Profiles & Defaults and the banner use the same stored keys
+    Given a workout is running and the Diet and Body switches are on
+    Then the banner shows on Diet and on Body
+    When I turn Diet off in Profiles & Defaults and open the Diet tab
+    Then Diet shows no banner without restarting the app, and Body (still on) does
+    And the switches are stored under app_default.hr_banner.workout, .body, .diet and .progress, written and read through one key function

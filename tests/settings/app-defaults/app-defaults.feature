@@ -81,3 +81,9 @@ Feature: Centralized AppDefaultsStore, Meal Timestamps (ate_at), Check-In Cutoff
     Then after closing and reopening the app Workout and Body are on, Diet and Progress are off
     And a missing saved choice (for example after restoring an older backup) counts as the starting choice, not as off
     And removing a choice is saved too: switching Workout off and saving leaves all four off
+
+  Scenario: A banner switch changed here is what the banner reads on the next tab change
+    Given a workout is running and Diet and Body are on
+    When I switch Diet off and save
+    Then the stored choice app_default.hr_banner.diet is 0 and the next tab change shows no banner on Diet
+    And Body, still on, shows it
