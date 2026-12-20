@@ -45,6 +45,7 @@ struct WeeklyZoneBreakdownSheet: View {
                         }
                     }
                     ZoneCumulativeChart(model: model)
+                    if loadError == nil { ZoneSourceBar(shares: model.shares) }
                     if let loadError {
                         emptyCard("Could not load \(focus.title) minutes: \(loadError)", id: "zone-breakdown-error")
                     } else if model.isEmpty {

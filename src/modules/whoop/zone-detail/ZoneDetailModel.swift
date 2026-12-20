@@ -72,6 +72,15 @@ public struct ZoneLinePoint: Equatable, Sendable {
     public let category: ZoneSourceCategory?
 }
 
+public struct ZoneCategoryShare: Equatable, Sendable {
+    public let category: ZoneSourceCategory
+    public let minutes: Int
+    /// Whole percent; the shares of one range add up to exactly 100.
+    public let percent: Int
+
+    public var legend: String { "\(category.title) \(percent)% (\(minutes)m)" }
+}
+
 /// Everything the Zone 2 / Zone 4–5 detail sheets draw, computed without any view.
 public struct ZoneDetailModel: Equatable, Sendable {
     public let focus: WeeklyZoneFocus
@@ -79,10 +88,12 @@ public struct ZoneDetailModel: Equatable, Sendable {
     public let totalMinutes: Int
     public let targetMinutes: Int
     public let linePoints: [ZoneLinePoint]
+    public let shares: [ZoneCategoryShare]
 
     public var targetMet: Bool { totalMinutes >= targetMinutes }
     public var isEmpty: Bool { totalMinutes == 0 }
     public var header: String { "\(totalMinutes) of \(targetMinutes) min · \(range.shortLabel)" }
+    public var legend: [String] { shares.map(\.legend) }
     public var emptyMessage: String { "No \(focus.title) minutes logged in this range" }
 
     public static func build(focus: WeeklyZoneFocus, range: ZoneDateRange, rows: [WeeklyZoneContribution]) -> ZoneDetailModel {
@@ -97,6 +108,24 @@ public struct ZoneDetailModel: Equatable, Sendable {
             points.append(ZoneLinePoint(day: range.end, runningTotal: running, isSession: false, category: nil))
         }
         let target = Int((Double(focus.target) * Double(range.dayCount) / 7).rounded())
-        return ZoneDetailModel(focus: focus, range: range, totalMinutes: running, targetMinutes: target, linePoints: points)
+        return ZoneDetailModel(focus: focus, range: range, totalMinutes: running, targetMinutes: target,
+                               linePoints: points, shares: shares(of: sorted))
+    }
+
+    /// Largest-remainder rounding, ties to the earlier category, so the percentages add up to 100.
+    static func shares(of rows: [WeeklyZoneContribution]) -> [ZoneCategoryShare] {
+        let perCategory = ZoneSourceCategory.allCases.compactMap { category -> (ZoneSourceCategory, Int)? in
+            let minutes = rows.filter { $0.category == category }.reduce(0) { $0 + $1.minutes }
+            return minutes > 0 ? (category, minutes) : nil
+        }
+        let total = perCategory.reduce(0) { $0 + $1.1 }
+        guard total > 0 else { return [] }
+        var percents = perCategory.map { $0.1 * 100 / total }
+        let byRemainder = perCategory.indices.sorted {
+            let (l, r) = (perCategory[$0].1 * 100 % total, perCategory[$1].1 * 100 % total)
+            return l != r ? l > r : $0 < $1
+        }
+        for index in byRemainder.prefix(100 - percents.reduce(0, +)) { percents[index] += 1 }
+        return zip(perCategory, percents).map { ZoneCategoryShare(category: $0.0, minutes: $0.1, percent: $1) }
     }
 }

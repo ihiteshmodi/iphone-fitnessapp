@@ -68,7 +68,7 @@ Schema: none. T1 → T2 → T3 are done in that order (same sheet).
   range with 0 min shows no badge; a load error shows the existing error card and keeps the switcher.
   The test pins the list of points (day, running total), not a picture.
 
-- [ ] **T2 — Proportional stacked source bar and legend (Layer 2).**
+- [x] **T2 — Proportional stacked source bar and legend (Layer 2).**
   What: one thin horizontal stacked bar under the chart: **Emerald** = Strength, **Slate grey** = Outside workouts,
   **Bright blue** = Post-Meal Walk, and one more distinct hue (violet `#A78BFA`) for Cardio / HIIT when present. Legend
   row underneath: colour dot, name, `%`, `(Xm)`. One shared category-colour function, also used by T3.

@@ -112,4 +112,83 @@ final class ZoneDetailModelTests: XCTestCase {
         XCTAssertEqual(zone45.emptyMessage, "No Zone 4–5 minutes logged in this range")
         XCTAssertEqual(ZoneDetailModel.build(focus: .zone2, range: week, rows: []).emptyMessage, "No Zone 2 minutes logged in this range")
     }
+
+    // MARK: - T2 stacked bar and legend
+
+    private let week = ZoneDateRange(start: ISODate("2026-12-14")!, end: ISODate("2026-12-20")!)
+
+    func testSharesRoundToWholePercentAndLegendReadsInCategoryOrder() {
+        let rows = [
+            row("a", "2026-12-15", 79),
+            row("b", "2026-12-17", 41, name: "Outside workouts", category: .outsideWorkouts),
+            row("c", "2026-12-19", 32, name: "Post-Meal Walk", category: .postMealWalk)
+        ]
+        let model = ZoneDetailModel.build(focus: .zone2, range: week, rows: rows)
+        XCTAssertEqual(model.shares.map(\.category), [.strength, .outsideWorkouts, .postMealWalk])
+        XCTAssertEqual(model.shares.map(\.percent), [52, 27, 21])
+        XCTAssertEqual(model.shares.map(\.minutes), [79, 41, 32])
+        XCTAssertEqual(model.legend, ["Strength 52% (79m)", "Outside workouts 27% (41m)", "Post-Meal Walk 21% (32m)"])
+    }
+
+    func testSameCategoryRowsAreAddedTogether() {
+        let rows = [row("a", "2026-12-15", 10), row("b", "2026-12-16", 20)]
+        let model = ZoneDetailModel.build(focus: .zone2, range: week, rows: rows)
+        XCTAssertEqual(model.shares.map(\.minutes), [30])
+        XCTAssertEqual(model.shares.map(\.percent), [100])
+    }
+
+    func testSharesAlwaysAddUpTo100WithTiesGoingToTheEarlierCategory() {
+        let rows = [
+            row("a", "2026-12-15", 1),
+            row("b", "2026-12-16", 1, name: "Outside workouts", category: .outsideWorkouts),
+            row("c", "2026-12-17", 1, name: "Cycling", category: .cardio)
+        ]
+        let model = ZoneDetailModel.build(focus: .zone2, range: week, rows: rows)
+        XCTAssertEqual(model.shares.map(\.percent), [34, 33, 33])
+        XCTAssertEqual(model.shares.reduce(0) { $0 + $1.percent }, 100)
+    }
+
+    func testCardioHasItsOwnVioletColourDifferentFromTheOtherCategories() {
+        XCTAssertEqual(ZoneSourceCategory.cardio.colorHex, 0xA78BFA)
+        XCTAssertEqual(Set(ZoneSourceCategory.allCases.map(\.colorHex)).count, 4)
+    }
+
+    func testAnEmptyRangeHasNoBarAndNoLegend() {
+        let model = ZoneDetailModel.build(focus: .zone2, range: week, rows: [])
+        XCTAssertTrue(model.shares.isEmpty)
+        XCTAssertTrue(model.legend.isEmpty)
+    }
+
+    func testBreakdownRowsCarryTheirCategoryFromTheSession() throws {
+        let store = try WhoopStore.inMemory()
+        let fitnessDb = try Database.inMemory()
+        let day = ISODate("2026-11-26")!
+        let dayStart = try XCTUnwrap(WhoopSubstrateGates.calendarDayBounds(for: day)).dayStartSec
+        func seed(offset: Int64, bpm: Int) throws -> Int64 {
+            let start = dayStart + offset
+            for s in 0..<600 {
+                let ts = start + Int64(s)
+                try store.db.execute("INSERT INTO decoded_onehz (device_id, ts_ms, rec_ts, counter, hr) VALUES ('', ?, ?, ?, ?)",
+                                     [.int(ts * 1000), .int(ts), .int(ts), .int(Int64(bpm))])
+            }
+            return start
+        }
+        let liftStart = try seed(offset: 30_000, bpm: 124)
+        let walkStart = try seed(offset: 40_000, bpm: 124)
+        let rideStart = try seed(offset: 50_000, bpm: 124)
+        _ = try seed(offset: 60_000, bpm: 124)
+        let sessions = WorkoutSessionService(fitnessDb: fitnessDb)
+        try sessions.startSession(id: "lift", performedOn: day, kind: .lifting, sport: "Strength", startTs: liftStart)
+        try sessions.finishSession(id: "lift", endTs: liftStart + 600)
+        try sessions.startSession(id: "walk", performedOn: day, kind: .easyCardio, sport: "Post-Meal Walk", startTs: walkStart)
+        try sessions.finishSession(id: "walk", endTs: walkStart + 600)
+        try sessions.startSession(id: "ride", performedOn: day, kind: .easyCardio, sport: "Cycling", startTs: rideStart)
+        try sessions.finishSession(id: "ride", endTs: rideStart + 600)
+        let zones = WhoopTrainingZones(source: "manual", boundsBpm: [100, 115, 140, 160, 178], maxHrBpm: 190)
+
+        let result = try WhoopDetailPresenters.zoneBreakdown(whoopDb: store.db, fitnessDb: fitnessDb, from: day, to: day, zones: zones)
+
+        XCTAssertEqual(result.zone2.map(\.name), ["Outside workouts", "Strength", "Cycling", "Post-Meal Walk"])
+        XCTAssertEqual(result.zone2.map(\.category), [.outsideWorkouts, .strength, .cardio, .postMealWalk])
+    }
 }

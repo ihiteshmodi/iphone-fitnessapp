@@ -72,6 +72,41 @@ struct ZoneCumulativeChart: View {
     }
 }
 
+/// One thin bar split by category, with the legend (dot, name, %, minutes) underneath.
+struct ZoneSourceBar: View {
+    let shares: [ZoneCategoryShare]
+
+    var body: some View {
+        if !shares.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                GeometryReader { geo in
+                    HStack(spacing: 1) {
+                        ForEach(shares, id: \.category) { share in
+                            Rectangle().fill(share.category.color)
+                                .frame(width: max(2, geo.size.width * CGFloat(share.minutes) / CGFloat(total)))
+                        }
+                    }
+                    .clipShape(Capsule())
+                }
+                .frame(height: 8)
+                .accessibilityIdentifier("zone-breakdown-source-bar")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
+                    ForEach(shares, id: \.category) { share in
+                        HStack(spacing: 6) {
+                            Circle().fill(share.category.color).frame(width: 8, height: 8)
+                            Text(share.legend).font(.system(size: 12)).foregroundColor(Theme.text)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("zone-breakdown-legend-\(share.category.title)")
+                    }
+                }
+            }
+        }
+    }
+
+    private var total: Int { max(1, shares.reduce(0) { $0 + $1.minutes }) }
+}
+
 /// `‹ Prev Week · dates · Next Week ›` and the Custom pill.
 struct ZoneRangeBar: View {
     let range: ZoneDateRange
