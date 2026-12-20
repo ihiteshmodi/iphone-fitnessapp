@@ -55,6 +55,21 @@ final class WhoopDashboardPresenterTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(snap.coaching.ctlSeries.count, 6)
     }
 
+    func testZonesFollowTheBirthDateInTheProfile() throws {
+        let day = try XCTUnwrap(ISODate("2026-12-20"))
+        func zones(bornOn born: String) throws -> WhoopTrainingZones {
+            let fitnessDb = try Database.inMemory()
+            let whoopDb = try Database(path: ":memory:")
+            try WhoopSubstrateSchema.apply(to: whoopDb)
+            try LabSettings(fitnessDb).setBirthDate(try XCTUnwrap(ISODate(born)))
+            return try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: day).zones
+        }
+        let older = try zones(bornOn: "1998-06-09")
+        let younger = try zones(bornOn: "2005-06-09")
+        XCTAssertEqual(older.boundsBpm[1], 113)
+        XCTAssertEqual(younger.boundsBpm[1], 116, "a younger age gives a higher estimated maximum, so Zone 2 starts higher")
+    }
+
     func testDayWithoutOvernightMetricsBindsHeaderToSelectedDayAndShowsDashesForRecoveryAndSleep() throws {
         let fitnessDb = try Database.inMemory()
         let whoopDb = try Database(path: ":memory:")

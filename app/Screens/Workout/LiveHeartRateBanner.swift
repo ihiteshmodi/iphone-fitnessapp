@@ -13,7 +13,9 @@ struct LiveHeartRateBanner: View {
     @State private var settings = HrBannerSettings()
 
     var body: some View {
-        Group {
+        // A stack stays in the tree when it is empty, so the reload below still runs while no banner shows;
+        // modifiers on an empty Group have nothing to attach to and never fire.
+        VStack(spacing: 0) {
             if let active = activeSession, settings.shouldShow(workoutActive: true, tabIndex: tabIndex) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     banner(active: active, now: context.date)
