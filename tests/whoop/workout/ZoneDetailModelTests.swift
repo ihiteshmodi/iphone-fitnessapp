@@ -150,7 +150,7 @@ final class ZoneDetailModelTests: XCTestCase {
 
     func testCardioHasItsOwnVioletColourDifferentFromTheOtherCategories() {
         XCTAssertEqual(ZoneSourceCategory.cardio.colorHex, 0xA78BFA)
-        XCTAssertEqual(Set(ZoneSourceCategory.allCases.map(\.colorHex)).count, 4)
+        XCTAssertEqual(Set(ZoneSourceCategory.allCases.map(\.colorHex)).count, 5)
     }
 
     func testAnEmptyRangeHasNoBarAndNoLegend() {

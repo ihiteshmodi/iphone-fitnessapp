@@ -73,6 +73,7 @@ public struct WhoopCoachingDashboardViewModel: Equatable, Sendable {
     public let ctlAtlTsb: WhoopCtlAtlTsb?
     public let ctlSeries: [WhoopCoachingSeriesPoint]
     public let trainingPattern: WhoopTrainingPattern
+    public let zoneTicks: ZoneTicks
 }
 
 public struct WhoopDashboardSnapshot: Equatable, Sendable {
@@ -189,8 +190,10 @@ public enum WhoopDashboardPresenter {
             .reduce(0.0) { $0 + Double(max(0, ($1.endTs ?? $1.startTs) - $1.startTs)) / 60.0 }
         let weeklyCardioMin = weekCardio.reduce(0.0) { $0 + Double(max(0, ($1.endTs ?? $1.startTs) - $1.startTs)) / 60.0 }
         let slots = ZoneSlots.builtIn
+        let ticks = try ZoneTickStore(fitnessDb).load()
         func sessionMinutes(in slot: ZoneSlot) -> Double {
-            weekCardio.reduce(0.0) { $0 + Double(slot.seconds(in: $1.zoneSeconds)) / 60.0 }
+            weekCardio.filter { ticks.counts(ZoneSourceCategory.of($0), in: slot.position) }
+                .reduce(0.0) { $0 + Double(slot.seconds(in: $1.zoneSeconds)) / 60.0 }
         }
 
         guard let whoopDb else {
@@ -262,8 +265,8 @@ public enum WhoopDashboardPresenter {
                     weeklyLiftingHours: weeklyLiftingMin / 60.0,
                     ctlAtlTsb: nil,
                     ctlSeries: [],
-                    trainingPattern: pattern
-                ),
+                    trainingPattern: pattern,
+                    zoneTicks: ticks                ),
                 zones: zones
             )
         }
@@ -458,12 +461,14 @@ public enum WhoopDashboardPresenter {
         let zones = trainingZones(ageYears: ageYears, manualBounds: defaults.manualHrZoneBounds,
                                   oneMileMaxHr: defaults.oneMileTrialMaxHr, history: datedHistory, on: day)
 
-        let trueZoneSummary = try WhoopDetailPresenters.trueWeeklyZoneMinutes(
+        let weekly = try WhoopDetailPresenters.weeklyZoneBreakdown(
             whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: ISODate(scoredDayId) ?? day,
             zones: zones, slots: slots, window: defaults.weeklyWindow, calendar: calendar
         )
-        let resolvedFirstSlot = Double(trueZoneSummary.first)
-        let resolvedSecondSlot = Double(trueZoneSummary.second)
+        let resolvedFirstSlot = ticks.minutes(of: weekly.first, in: .first)
+        let resolvedSecondSlot = ticks.minutes(of: weekly.second, in: .second)
+        // Total cardio (progression, aerobic ceiling) counts every type, ticked or not.
+        let allZoneMinutes = (weekly.first + weekly.second).reduce(0) { $0 + $1.minutes }
 
         var dayStrain: [ISODate: Double] = [:]
         for (id, metrics) in byDate {
@@ -492,9 +497,9 @@ public enum WhoopDashboardPresenter {
             wakeDriftMinutes: wakeReport.weekendDriftMinutes,
             oneMileTrialMaxHr: defaults.oneMileTrialMaxHr,
             zoneSlots: slots,
-            weeklyFirstSlotMin: resolvedFirstSlot,
-            weeklySecondSlotMin: resolvedSecondSlot,
-            weeklyTotalCardioMin: max(weeklyCardioMin, resolvedFirstSlot + resolvedSecondSlot),
+            weeklyFirstSlotMin: Double(resolvedFirstSlot),
+            weeklySecondSlotMin: Double(resolvedSecondSlot),
+            weeklyTotalCardioMin: max(weeklyCardioMin, Double(allZoneMinutes)),
             priorWeekCardioMin: priorCardioMin,
             weeklyLiftingMin: weeklyLiftingMin,
             recentCardioSessions: weekCardio.map {
@@ -742,13 +747,13 @@ public enum WhoopDashboardPresenter {
                 evaluation: coachEval,
                 evaluationsByMode: evaluationsByMode,
                 weeklyZoneHeaderTitle: weekSpan.headerTitle,
-                weeklyZoneWindowLabel: trueZoneSummary.windowLabel,
+                weeklyZoneWindowLabel: weekly.windowLabel,
                 weeklyCycleKey: weekSpan.cycleKey,
                 weeklyLiftingHours: weeklyLiftingMin / 60.0,
                 ctlAtlTsb: ctlAtl,
                 ctlSeries: ctlPoints,
-                trainingPattern: trainingPattern
-            ),
+                trainingPattern: trainingPattern,
+                zoneTicks: ticks            ),
             zones: zones
         )
     }

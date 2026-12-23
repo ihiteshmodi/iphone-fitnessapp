@@ -46,6 +46,12 @@ public struct ZoneSlot: Identifiable, Equatable, Hashable, Sendable {
         let range = bpmRange(zones: zones)
         return zoneRange.upperBound >= 5 ? "≥\(range.lowerBound)" : "\(range.lowerBound)–\(range.upperBound)"
     }
+
+    /// The second line of the Workout card; it says when some activity types are unticked.
+    public func cardProgress(done: Int, typesOff: Int) -> String {
+        let tail = typesOff > 0 ? "\(typesOff) \(typesOff == 1 ? "type" : "types") off" : "\(max(0, weeklyTargetMinutes - done))m left"
+        return "\(done)/\(weeklyTargetMinutes)m · \(tail)"
+    }
 }
 
 /// The two slots a Progress mode aims at.

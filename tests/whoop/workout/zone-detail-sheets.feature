@@ -99,3 +99,46 @@ Feature: Zone 2 and Zone 4–5 detail sheets
   Scenario: A row without Avg and Peak has no micro-track
     Given time outside workouts with no Avg or Peak heart rate
     Then the micro-track is hidden and the rest of the row still shows
+
+  # Round 6 / T8: tick which activities count, and Summarize by Category
+
+  Scenario: Every type is ticked to start
+    Given a slot sheet opened for the first time
+    Then Strength, Outside workouts, Post-Meal Walk and Detected cardio are ticked
+    And "Cardio / HIIT" is offered only when other cardio exists
+
+  Scenario: A confirmed detected activity counts as Detected cardio
+    Given an activity confirmed from detection as Cycling or Sports
+    Then its minutes are under Detected cardio, a detected Post-Meal Walk stays Post-Meal Walk and detected Strength stays Strength
+
+  Scenario: Only ticked activities count toward the target
+    Given Strength 120, Outside workouts 45, Post-Meal Walk 40 and Detected cardio 20 minutes and a target of 180
+    Then the total is 225 and the target is met
+    When Post-Meal Walk is unticked the total is 185 and the target is still met
+    When Outside workouts is unticked too the total is 140, the target is not met and the card reads "140/180m · 2 types off"
+    And the line chart, source bar and session list leave the unticked types out
+
+  Scenario: Ticks are remembered per slot
+    Given Post-Meal Walk is unticked on the first slot
+    Then the second slot still has it ticked
+    And saving Profile & Defaults keeps the ticks
+
+  Scenario: The cards, Progress and live line follow the ticks in every mode
+    Given a week with Strength and Post-Meal Walk Zone 2 minutes and Post-Meal Walk unticked for the first slot
+    Then the Workout card and the Progress line count only Strength in every mode
+    And the 5% weekly progression check and total cardio still count everything
+
+  Scenario: Live workout minutes follow the tick of their type
+    Given a live Strength workout and Strength unticked on the first slot
+    Then the live-workout line and lock screen do not add this session's minutes
+
+  Scenario: Summarize by Category
+    Given 6 Outside workouts entries of 96 minutes in total, average 121 and peak 134
+    When Summarize by Category is on (it is off each time the sheet opens)
+    Then one card reads "Outside workouts (6 entries) · 96 min · Avg 121 · Peak 134"
+    And a ticked type with no minutes adds no card
+    And rows without heart rate show "—" and are left out of the average
+
+  Scenario: Everything unticked
+    Given every type is unticked
+    Then the total is 0 and the message reads "No ticked activity has minutes in this range"

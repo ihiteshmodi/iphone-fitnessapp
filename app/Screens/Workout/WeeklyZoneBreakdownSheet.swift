@@ -9,11 +9,15 @@ struct WeeklyZoneBreakdownSheet: View {
     let today: ISODate
 
     @EnvironmentObject private var services: Services
+    @EnvironmentObject private var session: AppSession
     @EnvironmentObject private var whoop: WhoopBLEManager
     @Environment(\.dismiss) private var dismiss
     @State private var range: ZoneDateRange
     @State private var rows: [WeeklyZoneContribution] = []
+    @State private var ticks = ZoneTicks()
+    @State private var summarize = false
     @State private var loadError: String?
+    @State private var tickError: String?
     @State private var showingCustom = false
 
     init(slots: ZoneSlots, position: ZoneSlot.Position, zones: WhoopTrainingZones, today: ISODate, window: WeeklyWindowConfig) {
@@ -25,7 +29,9 @@ struct WeeklyZoneBreakdownSheet: View {
     }
 
     private var slot: ZoneSlot { slots[position] }
-    private var model: ZoneDetailModel { ZoneDetailModel.build(focus: slot, range: range, rows: rows) }
+    private var model: ZoneDetailModel {
+        ZoneDetailModel.build(focus: slot, range: range, rows: rows, excluded: ticks.excluded(position))
+    }
 
     var body: some View {
         NavigationStack {
@@ -47,6 +53,11 @@ struct WeeklyZoneBreakdownSheet: View {
                                 .accessibilityIdentifier("zone-breakdown-target-met")
                         }
                     }
+                    ZoneTickBoxes(categories: ZoneSourceCategory.offered(rows: rows, excluded: ticks.excluded(position)),
+                                  excluded: ticks.excluded(position), onToggle: toggle)
+                    if let tickError {
+                        Text(tickError).font(.system(size: 12)).foregroundColor(Theme.amber)
+                    }
                     ZoneCumulativeChart(model: model)
                     if loadError == nil { ZoneSourceBar(shares: model.shares) }
                     if let loadError {
@@ -55,8 +66,16 @@ struct WeeklyZoneBreakdownSheet: View {
                         Text(model.emptyMessage).font(.system(size: 12)).foregroundColor(Theme.muted)
                             .accessibilityIdentifier("zone-breakdown-empty")
                     }
-                    ForEach(ZoneSessionCard.cards(rows: rows, focus: slot, zones: zones)) { card in
-                        ZoneSessionCardView(card: card)
+                    Toggle("Summarize by Category", isOn: $summarize)
+                        .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
+                        .tint(Theme.green)
+                        .accessibilityIdentifier("zone-breakdown-summarize")
+                    if summarize {
+                        ForEach(model.summaries) { ZoneSummaryCardView(summary: $0) }
+                    } else {
+                        ForEach(ZoneSessionCard.cards(rows: model.countedRows, focus: slot, zones: zones)) { card in
+                            ZoneSessionCardView(card: card)
+                        }
                     }
                     Text("A live workout still running is added once you finish it.").font(.system(size: 11)).foregroundColor(Theme.muted)
                 }
@@ -84,6 +103,7 @@ struct WeeklyZoneBreakdownSheet: View {
 
     private func load() {
         do {
+            ticks = try ZoneTickStore(services.db).load()
             let result = try WhoopDetailPresenters.zoneBreakdown(whoopDb: whoop.db, fitnessDb: services.db,
                                                                 from: range.start, to: range.end, zones: zones, slots: slots)
             rows = position == .first ? result.first : result.second
@@ -91,6 +111,18 @@ struct WeeklyZoneBreakdownSheet: View {
         } catch {
             rows = []
             loadError = error.localizedDescription
+        }
+    }
+
+    private func toggle(_ category: ZoneSourceCategory) {
+        do {
+            let store = ZoneTickStore(services.db)
+            try store.set(category, counted: !ticks.counts(category, in: position), for: position)
+            ticks = try store.load()
+            tickError = nil
+            session.didChange()
+        } catch {
+            tickError = "Could not save the tick: \(error.localizedDescription)"
         }
     }
 }

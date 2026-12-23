@@ -388,10 +388,6 @@ public enum WhoopDetailPresenters {
         } ?? []
 
         struct Accumulator { var date: ISODate; var name: String; var category: ZoneSourceCategory; var minutes = 0; var avgSum = 0.0; var peak: Int? }
-        func category(of session: WorkoutSessionRecord) -> ZoneSourceCategory {
-            if session.kind == .lifting { return .strength }
-            return session.sport == DetectedActivityKind.postMealWalk.sport ? .postMealWalk : .cardio
-        }
         func rows(for minutes: [Minute]) -> [String: Accumulator] {
             var out: [String: Accumulator] = [:]
             for minute in minutes {
@@ -399,7 +395,7 @@ public enum WhoopDetailPresenters {
                 let date = owner?.performedOn ?? ISODate(date: Date(timeIntervalSince1970: TimeInterval(minute.key * 60)), timeZone: calendar.timeZone)
                 let key = owner.map { "s-\($0.id)" } ?? "o-\(date.string)"
                 var acc = out[key] ?? Accumulator(date: date, name: owner.map { $0.sport.isEmpty ? $0.kind.rawValue.capitalized : $0.sport } ?? "Outside workouts",
-                                                  category: owner.map(category(of:)) ?? .outsideWorkouts)
+                                                  category: owner.map(ZoneSourceCategory.of) ?? .outsideWorkouts)
                 acc.minutes += 1
                 acc.avgSum += minute.avg
                 acc.peak = max(acc.peak ?? 0, minute.peak)
@@ -420,7 +416,7 @@ public enum WhoopDetailPresenters {
             func stored(in slot: ZoneSlot) -> Accumulator? {
                 let minutes = slot.seconds(in: s.zoneSeconds) / 60
                 guard minutes > 0 else { return nil }
-                return Accumulator(date: s.performedOn, name: name, category: category(of: s), minutes: minutes,
+                return Accumulator(date: s.performedOn, name: name, category: ZoneSourceCategory.of(s), minutes: minutes,
                                    avgSum: Double(s.avgHr ?? 0) * Double(minutes), peak: s.maxHr)
             }
             if let row = stored(in: slots.first) { firstRows["s-\(s.id)"] = row }

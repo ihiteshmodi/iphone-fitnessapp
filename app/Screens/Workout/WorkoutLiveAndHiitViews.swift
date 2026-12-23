@@ -62,6 +62,9 @@ struct WorkoutWhoopLiveBar: View {
     @State private var activeSession: WorkoutSessionRecord?
     @State private var completedToday: [WorkoutSessionRecord] = []
     @State private var zoneSlots = ZoneSlots.builtIn
+    @State private var zoneTicks = ZoneTicks()
+    /// The activity type of the live workout (or the one just finished), so its live minutes follow that type's tick.
+    @State private var liveCategory = ZoneSourceCategory.strength
     @State private var firstSlotDoneMin: Int = 0
     @State private var secondSlotDoneMin: Int = 0
     @State private var activeCoachingMode: WhoopCoachingMode = .generalHealth
@@ -134,6 +137,7 @@ struct WorkoutWhoopLiveBar: View {
             WeeklyZoneBreakdownSheet(slots: zoneSlots, position: slot.position, zones: zones, today: today,
                                      window: ((try? services.appDefaults.load()) ?? AppDefaultsSnapshot()).weeklyWindow)
                 .environmentObject(services)
+                .environmentObject(session)
                 .environmentObject(whoop)
                 .preferredColorScheme(.dark)
         }
@@ -175,6 +179,7 @@ struct WorkoutWhoopLiveBar: View {
             secondSlotDoneMin: secondSlotDoneMin,
             sessionFirstSlotSec: zoneSlots.first.seconds(in: liveZoneSec),
             sessionSecondSlotSec: zoneSlots.second.seconds(in: liveZoneSec),
+            uncountedSlots: Set(ZoneSlot.Position.allCases.filter { !zoneTicks.counts(.of(active), in: $0) }),
             activeMode: activeCoachingMode
         )
     }
@@ -355,7 +360,8 @@ struct WorkoutWhoopLiveBar: View {
     }
 
     private func zoneCard(_ slot: ZoneSlot, weeklyDone: Int, color: Color, id: String) -> some View {
-        let done = weeklyDone + slot.seconds(in: liveZoneSec) / 60
+        let live = zoneTicks.counts(liveCategory, in: slot.position) ? slot.seconds(in: liveZoneSec) / 60 : 0
+        let done = weeklyDone + live
         let target = slot.weeklyTargetMinutes
         return HStack(spacing: 8) {
             RingView(
@@ -368,7 +374,7 @@ struct WorkoutWhoopLiveBar: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(slot.title) (\(slot.bpmLabel(zones: zones)))")
                     .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
-                Text("\(done)/\(target)m · \(max(0, target - done))m left")
+                Text(slot.cardProgress(done: done, typesOff: zoneTicks.excluded(slot.position).count))
                     .font(.system(size: 10.5)).foregroundColor(Theme.muted)
             }
             Spacer(minLength: 0)
@@ -475,6 +481,7 @@ struct WorkoutWhoopLiveBar: View {
         zoneAlerts = (try? services.appDefaults.load().zoneChangeAlerts) ?? .silent
         let allOnDay = (try? services.workoutSessions.sessions(on: today)) ?? []
         activeSession = allOnDay.first(where: { $0.endTs == nil })
+        rememberLiveCategory()
         completedToday = allOnDay.filter { $0.endTs != nil && $0.countsAsWorkout }
         if let snap = whoop.cachedDashboardSnapshot(for: today, fitnessRevision: session.revision) {
             apply(snap)
@@ -484,10 +491,15 @@ struct WorkoutWhoopLiveBar: View {
     private func reloadAsync() async {
         let allOnDay = (try? services.workoutSessions.sessions(on: today)) ?? []
         activeSession = allOnDay.first(where: { $0.endTs == nil })
+        rememberLiveCategory()
         completedToday = allOnDay.filter { $0.endTs != nil && $0.countsAsWorkout }
         if let snap = await whoop.loadDashboardSnapshot(for: today, fitnessDb: services.db, fitnessRevision: session.revision) {
             apply(snap)
         }
+    }
+
+    private func rememberLiveCategory() {
+        if let activeSession { liveCategory = .of(activeSession) }
     }
 
     private func apply(_ snap: WhoopDashboardSnapshot) {
@@ -495,6 +507,7 @@ struct WorkoutWhoopLiveBar: View {
         zones = snap.zones
         pendingProposals = snap.pendingWorkoutProposals
         zoneSlots = evaluation.slots
+        zoneTicks = snap.coaching.zoneTicks
         firstSlotDoneMin = evaluation.firstSlotMinutes
         secondSlotDoneMin = evaluation.secondSlotMinutes
         activeCoachingMode = evaluation.activeMode
@@ -515,6 +528,7 @@ struct WorkoutWhoopLiveBar: View {
             _ = whoop.sendRawCommandFrame(res.toggleHrFrame)
             whoop.toggleLiveHeartRate(true)
             activeSession = res.session
+            rememberLiveCategory()
             session.didChange()
             let hero = currentHeroPresentation(active: res.session, bpm: whoop.liveHrBpm, nowSec: nowSec)
             let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)

@@ -165,6 +165,54 @@ struct ZoneHrMicroTrack: View {
     }
 }
 
+/// One tick box per activity type; only ticked types count.
+struct ZoneTickBoxes: View {
+    let categories: [ZoneSourceCategory]
+    let excluded: Set<ZoneSourceCategory>
+    let onToggle: (ZoneSourceCategory) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
+            ForEach(categories, id: \.self) { category in
+                let ticked = !excluded.contains(category)
+                Button {
+                    onToggle(category)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: ticked ? "checkmark.square.fill" : "square")
+                            .foregroundColor(ticked ? category.color : Theme.muted)
+                        Text(category.title).font(.system(size: 13)).foregroundColor(ticked ? Theme.text : Theme.muted)
+                    }
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(ticked ? .isSelected : [])
+                .accessibilityIdentifier("zone-tick-\(category.title)")
+            }
+        }
+    }
+}
+
+/// One activity type's totals for the range.
+struct ZoneSummaryCardView: View {
+    let summary: ZoneCategorySummary
+
+    var body: some View {
+        HStack {
+            Text(summary.text).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color.black)
+        .overlay(alignment: .leading) { Rectangle().fill(summary.category.color).frame(width: 4) }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("zone-summary-\(summary.category.title)")
+    }
+}
+
 /// `‹ Prev Week · dates · Next Week ›` and the Custom pill.
 struct ZoneRangeBar: View {
     let range: ZoneDateRange

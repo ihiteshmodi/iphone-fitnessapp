@@ -1,26 +1,58 @@
 import Foundation
 
-/// Where a zone minute came from. Order here is the order of the stacked bar and the legend.
-public enum ZoneSourceCategory: CaseIterable, Equatable, Sendable {
-    case strength, outsideWorkouts, postMealWalk, cardio
+/// Where a zone minute came from. Order here is the order of the tick boxes, the stacked bar and the legend.
+public enum ZoneSourceCategory: String, CaseIterable, Equatable, Sendable {
+    case strength, outsideWorkouts, postMealWalk, detectedCardio, cardio
+
+    public static func of(_ session: WorkoutSessionRecord) -> ZoneSourceCategory {
+        if session.kind == .lifting { return .strength }
+        if session.sport == DetectedActivityKind.postMealWalk.sport { return .postMealWalk }
+        // Sessions confirmed from a detected heart-rate rise are saved with an "auto-" id.
+        return session.id.hasPrefix("auto-") ? .detectedCardio : .cardio
+    }
+
+    /// The types a sheet offers to tick. "Cardio / HIIT" shows only when there is other cardio, or to tick it back on.
+    public static func offered(rows: [WeeklyZoneContribution], excluded: Set<ZoneSourceCategory>) -> [ZoneSourceCategory] {
+        allCases.filter { category in
+            category != .cardio || excluded.contains(.cardio) || rows.contains { $0.category == .cardio }
+        }
+    }
 
     public var title: String {
         switch self {
         case .strength: return "Strength"
         case .outsideWorkouts: return "Outside workouts"
         case .postMealWalk: return "Post-Meal Walk"
+        case .detectedCardio: return "Detected cardio"
         case .cardio: return "Cardio / HIIT"
         }
     }
 
-    /// Emerald, slate grey, bright blue, violet.
+    /// Emerald, slate grey, bright blue, pink, violet.
     public var colorHex: UInt32 {
         switch self {
         case .strength: return 0x2EE887
         case .outsideWorkouts: return 0x64748B
         case .postMealWalk: return 0x4DA3FF
+        case .detectedCardio: return 0xF472B6
         case .cardio: return 0xA78BFA
         }
+    }
+}
+
+/// One card of Summarize by Category.
+public struct ZoneCategorySummary: Identifiable, Equatable, Sendable {
+    public var id: ZoneSourceCategory { category }
+    public let category: ZoneSourceCategory
+    public let entries: Int
+    public let minutes: Int
+    public let avgHr: Int?
+    public let peakHr: Int?
+
+    public var text: String {
+        let avg = avgHr.map(String.init) ?? "—"
+        let peak = peakHr.map(String.init) ?? "—"
+        return "\(category.title) (\(entries) \(entries == 1 ? "entry" : "entries")) · \(minutes) min · Avg \(avg) · Peak \(peak)"
     }
 }
 
@@ -81,15 +113,36 @@ public struct ZoneDetailModel: Equatable, Sendable {
     public let targetMinutes: Int
     public let linePoints: [ZoneLinePoint]
     public let shares: [ZoneCategoryShare]
+    public let countedRows: [WeeklyZoneContribution]
+    public let excluded: Set<ZoneSourceCategory>
+
+    /// One summary per ticked type that has minutes, with the average weighted by minutes.
+    public var summaries: [ZoneCategorySummary] {
+        ZoneSourceCategory.allCases.compactMap { category in
+            let rows = countedRows.filter { $0.category == category && $0.minutes > 0 }
+            guard !rows.isEmpty else { return nil }
+            let withAvg = rows.compactMap { row in row.avgHr.map { (bpm: $0, minutes: row.minutes) } }
+            let avgMinutes = withAvg.reduce(0) { $0 + $1.minutes }
+            let avg = avgMinutes > 0
+                ? Int((Double(withAvg.reduce(0) { $0 + $1.bpm * $1.minutes }) / Double(avgMinutes)).rounded())
+                : nil
+            return ZoneCategorySummary(category: category, entries: rows.count, minutes: rows.reduce(0) { $0 + $1.minutes },
+                                       avgHr: avg, peakHr: rows.compactMap(\.peakHr).max())
+        }
+    }
 
     public var targetMet: Bool { totalMinutes >= targetMinutes }
     public var isEmpty: Bool { totalMinutes == 0 }
     public var header: String { "\(totalMinutes) of \(targetMinutes) min · \(range.shortLabel)" }
     public var legend: [String] { shares.map(\.legend) }
-    public var emptyMessage: String { "No \(focus.title) minutes logged in this range" }
+    public var emptyMessage: String {
+        excluded.isEmpty ? "No \(focus.title) minutes logged in this range" : "No ticked activity has minutes in this range"
+    }
 
-    public static func build(focus: ZoneSlot, range: ZoneDateRange, rows: [WeeklyZoneContribution]) -> ZoneDetailModel {
-        let sorted = rows.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+    public static func build(focus: ZoneSlot, range: ZoneDateRange, rows: [WeeklyZoneContribution],
+                             excluded: Set<ZoneSourceCategory> = []) -> ZoneDetailModel {
+        let counted = rows.filter { !excluded.contains($0.category) }
+        let sorted = counted.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
         var running = 0
         var points = [ZoneLinePoint(day: range.start, runningTotal: 0, isSession: false, category: nil)]
         for row in sorted where row.minutes > 0 {
@@ -101,7 +154,7 @@ public struct ZoneDetailModel: Equatable, Sendable {
         }
         let target = Int((Double(focus.weeklyTargetMinutes) * Double(range.dayCount) / 7).rounded())
         return ZoneDetailModel(focus: focus, range: range, totalMinutes: running, targetMinutes: target,
-                               linePoints: points, shares: shares(of: sorted))
+                               linePoints: points, shares: shares(of: sorted), countedRows: counted, excluded: excluded)
     }
 
     /// Largest-remainder rounding, ties to the earlier category, so the percentages add up to 100.

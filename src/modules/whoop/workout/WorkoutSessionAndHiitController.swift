@@ -225,6 +225,7 @@ public struct LiveWorkoutHeroPresentation: Equatable, Sendable {
         secondSlotDoneMin: Int = 0,
         sessionFirstSlotSec: Int = 0,
         sessionSecondSlotSec: Int = 0,
+        uncountedSlots: Set<ZoneSlot.Position> = [],
         activeMode: WhoopCoachingMode = .generalHealth
     ) -> LiveWorkoutHeroPresentation {
         let validBpm = (bpm ?? 0) > 0 ? bpm : nil
@@ -235,7 +236,9 @@ public struct LiveWorkoutHeroPresentation: Equatable, Sendable {
 
         let focusHighIntensity = (activeMode == .maximizingVo2Max)
         let focus = focusHighIntensity ? slots.second : slots.first
-        let doneMin = focusHighIntensity ? (secondSlotDoneMin + sessionSecondSlotSec / 60) : (firstSlotDoneMin + sessionFirstSlotSec / 60)
+        // A live workout of an unticked type adds nothing to the slot.
+        let live = uncountedSlots.contains(focus.position) ? 0 : (focusHighIntensity ? sessionSecondSlotSec : sessionFirstSlotSec) / 60
+        let doneMin = (focusHighIntensity ? secondSlotDoneMin : firstSlotDoneMin) + live
         let targetMin = max(1, focus.weeklyTargetMinutes)
         let targetProgressText = "\(focus.title): \(doneMin) min elapsed · target \(targetMin) min"
         let targetFrac = min(1.0, max(0.03, Double(doneMin) / Double(targetMin)))
