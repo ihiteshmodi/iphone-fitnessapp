@@ -102,7 +102,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
 
 ### B. Small fixes
 
-- [ ] **T3 — Confirmed activities keep their heart rate; honest Zone 2 label (D17, D18).**
+- [x] **T3 — Confirmed activities keep their heart rate; honest Zone 2 label (D17, D18).** `730da64`
   What: accepting a detected activity (`acceptWorkoutProposal`) saves no average/peak HR today, so the grey-zone check
   can never see it. Compute avg, peak and zone seconds from the strap data for the session's times (also when its times
   are edited), and fill in once the saved non-lifting sessions that have none. Zone sheets must not count a session
