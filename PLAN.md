@@ -222,7 +222,9 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
 - [x] **UI-GATE-2 — Acceptance UI tests.** `f5b7594` `PhaseLUITests`: unticking a type changes the Workout card; a Custom preset
   changes both cards' titles and targets; a Custom band survives an app restart; the More banner appears during a running
   workout and goes when it ends.
-- [ ] **UI-GATE-3 — Full simulator suite** via `scripts/run-ui-tests.sh` (add the `PhaseL` classes; iPhone 15 Pro Max
+- [x] **UI-GATE-3 — Full simulator suite** `75c1461` 101 tests: 64 passed, 37 failed in the full run. 34 failures are old ones
+  from last round (missing seed database, left as they are). The other 3 passed on a rerun with 15 days of strap data;
+  the past weigh-in test was also fixed for a day that already has a weigh-in. Was: via `scripts/run-ui-tests.sh` (add the `PhaseL` classes; iPhone 15 Pro Max
   only). Fix failures, including old tests that expected text this round changed on purpose. Old classes that need the
   missing seed database stay as they are (owner's earlier decision). Clean up simulators, tick, commit, push.
 - [ ] **SHIP — .ipa with the latest data.** Copy the newest databases from `localdata/` (or newer ones from the owner)
