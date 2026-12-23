@@ -214,12 +214,12 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
 
 ## Final gate (separate agent, only when T1–T10 are all `[x]`)
 
-- [ ] **UI-GATE-1 — Screenshot tour + Lavish review.** New `PhaseLTourUITests` (short tests, each < 3 min): sleep screen
+- [x] **UI-GATE-1 — Screenshot tour + Lavish review.** `f5b7594` All 23 screenshots approved by the owner; nothing to fix. New `PhaseLTourUITests` (short tests, each < 3 min): sleep screen
   for a joined night, More with the banner and the new switch, Metric Explorer Default and Custom, both zone sheets with
   ticks and Summarize, Workout cards with "types off", Progress Custom mode with presets and switches, export screen. Run
   on a temporary copy of the latest real data. Screenshots go into the session folder and a Lavish gallery; wait on
   `npx -y lavish-axi poll`; fix only what the owner marks.
-- [ ] **UI-GATE-2 — Acceptance UI tests.** `PhaseLUITests`: unticking a type changes the Workout card; a Custom preset
+- [x] **UI-GATE-2 — Acceptance UI tests.** `f5b7594` `PhaseLUITests`: unticking a type changes the Workout card; a Custom preset
   changes both cards' titles and targets; a Custom band survives an app restart; the More banner appears during a running
   workout and goes when it ends.
 - [ ] **UI-GATE-3 — Full simulator suite** via `scripts/run-ui-tests.sh` (add the `PhaseL` classes; iPhone 15 Pro Max
