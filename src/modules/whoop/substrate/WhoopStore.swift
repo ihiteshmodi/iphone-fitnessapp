@@ -214,6 +214,30 @@ public enum WhoopLivePedometer {
     }
 }
 
+/// One strap second, with the wear rules sleep detection uses.
+struct WhoopSleepSample {
+    let tsSec: Int64
+    /// Plausible heart rate, or 0.
+    let hr: Int
+    let onWrist: Int?
+    let bandState: Int?
+
+    /// Strict anti-false-sleep rule: off-wrist, or an unknown wrist without the asleep flag, never counts.
+    var isWorn: Bool { onWrist == 1 || (onWrist == nil && bandState == 2 && hr > 0) }
+    var isAsleep: Bool { isWorn && bandState == 2 }
+    /// The strap never records `on_wrist`, so between sleep runs "not marked removed, with a heartbeat" is worn.
+    var isWornThroughGap: Bool { onWrist != 0 && hr > 0 }
+}
+
+extension WhoopSleepSample {
+    init(_ row: Row) {
+        self.init(tsSec: Int64(row.int("rec_ts")),
+                  hr: WhoopSubstrateGates.plausibleHrOrZero(row.optionalInt("hr")),
+                  onWrist: row.optionalInt("on_wrist"),
+                  bandState: row.optionalInt("band_sleep_state"))
+    }
+}
+
 public final class WhoopStore {
     private static let countableTables: Set<String> = [
         "decoded_onehz", "decoded_rr", "live_coverage", "raw_archive_frames",
@@ -538,10 +562,11 @@ public final class WhoopStore {
     public func stageSleepFromSubstrate(onsetSec: Int64, offsetSec: Int64, sleepSource: String = "override") throws -> WhoopSleepSegmentation? {
         let inBed = Int(offsetSec - onsetSec)
         guard inBed >= 1800 && inBed <= 64_800 else { return nil }
+        // Includes the closing second, so a last run of exactly 10 min is still seen when finding awake gaps.
         let oneHzRows = try db.query("""
-            SELECT rec_ts, hr, ax, ay, az, band_sleep_state
+            SELECT rec_ts, hr, ax, ay, az, on_wrist, band_sleep_state
             FROM decoded_onehz
-            WHERE rec_ts >= ? AND rec_ts < ?
+            WHERE rec_ts >= ? AND rec_ts <= ?
             ORDER BY rec_ts ASC
             """, [.int(onsetSec), .int(offsetSec)])
         guard !oneHzRows.isEmpty else { return nil }
@@ -579,12 +604,14 @@ public final class WhoopStore {
 
         var trimSec: Int? = nil
         var effOffset = offsetSec
+        var awakeGaps: [Range<Int64>] = []
         if sleepSource == "auto" {
             let trimmed = WhoopSleepAndNapEngine.bandTrimmedOffsetSec(startSec: onsetSec, endSec: offsetSec, bandStates: sleepState)
             if trimmed.trimmedEndSec < offsetSec {
                 trimSec = trimmed.trimmedSec ?? Int(offsetSec - trimmed.trimmedEndSec)
                 effOffset = trimmed.trimmedEndSec
             }
+            awakeGaps = Self.joinedAwakeGaps(oneHzRows.map(WhoopSleepSample.init).filter { $0.tsSec <= effOffset })
         }
         let effLen = Int(effOffset - onsetSec)
         return WhoopSleepAndNapEngine.stageSleepWindow(
@@ -597,7 +624,8 @@ public final class WhoopStore {
             az: Array(az.prefix(effLen)),
             hr: Array(hr.prefix(effLen)),
             rrMs: rrMs,
-            rrTsMs: rrTsMs
+            rrTsMs: rrTsMs,
+            awakeGaps: awakeGaps
         )
     }
 
@@ -666,40 +694,22 @@ public final class WhoopStore {
             """, [.int(searchStart), .int(searchEnd)])
         guard nightRows.count >= 5400 else { return } // require at least 1.5h of samples in nocturnal window
 
-        var tsArr: [Int64] = []
-        var hrArr: [Int] = []
-        var wristMask: [Bool] = []
-        var stateArr: [Int?] = []
+        let samples = nightRows.map(WhoopSleepSample.init)
+        let tsArr = samples.map(\.tsSec)
+        let hrArr = samples.map { $0.isWorn ? $0.hr : 0 }
+        let wristMask = samples.map(\.isWorn)
         var tempsBySec: [Int64: Double] = [:]
-        tsArr.reserveCapacity(nightRows.count)
-        hrArr.reserveCapacity(nightRows.count)
-        wristMask.reserveCapacity(nightRows.count)
-        stateArr.reserveCapacity(nightRows.count)
 
-        for r in nightRows {
-            let ts = Int64(r.int("rec_ts"))
-            let h = WhoopSubstrateGates.plausibleHrOrZero(r.optionalInt("hr"))
-            let ow = r.optionalInt("on_wrist")
-            let bst = r.optionalInt("band_sleep_state")
-            // Strict anti-false-sleep rule: off-wrist (`on_wrist == 0`) or `on_wrist == NULL` with `STILL (1)` never counts as sleep.
-            let worn = (ow == 1) || (ow == nil && bst == 2 && h > 0)
-            tsArr.append(ts)
-            hrArr.append(worn ? h : 0)
-            wristMask.append(worn)
-            stateArr.append(worn ? bst : nil)
-            if worn {
-                if let tc = r.optionalDouble("skin_temp_c"), tc >= 25.0 && tc <= 42.5 {
-                    tempsBySec[ts] = tc
-                } else if let raw = r.optionalDouble("skin_temp_raw"), raw > 1000.0 && raw < 4500.0 {
-                    tempsBySec[ts] = raw / 100.0
-                }
+        for (r, sample) in zip(nightRows, samples) where sample.isWorn {
+            if let tc = r.optionalDouble("skin_temp_c"), tc >= 25.0 && tc <= 42.5 {
+                tempsBySec[sample.tsSec] = tc
+            } else if let raw = r.optionalDouble("skin_temp_raw"), raw > 1000.0 && raw < 4500.0 {
+                tempsBySec[sample.tsSec] = raw / 100.0
             }
         }
 
         // Primary window detector: contiguous / bridged Gen5 firmware SLEEP (`band_sleep_state == 2`) while worn
-        var detectedWindow: (onsetSec: Int64, offsetSec: Int64)? = Self.detectFirmwareSleepWindow(
-            tsSec: tsArr, worn: wristMask, bandStates: stateArr, hr: hrArr
-        )
+        var detectedWindow = Self.detectFirmwareSleepWindow(samples)
         if detectedWindow == nil {
             var wornTs: [Int64] = []
             var wornHr: [Int] = []
@@ -731,7 +741,7 @@ public final class WhoopStore {
         let trimEnd = seg.onsetSec + Int64(Double(seg.offsetSec - seg.onsetSec) * 0.85)
         for i in 0..<tsArr.count {
             let t = tsArr[i]
-            guard t >= seg.onsetSec && t < seg.offsetSec else { continue }
+            guard t >= seg.onsetSec && t < seg.offsetSec, !seg.awakeGaps.contains(where: { $0.contains(t) }) else { continue }
             if hrArr[i] > 0 {
                 sleepTs.append(t)
                 sleepHr.append(hrArr[i])
@@ -750,7 +760,7 @@ public final class WhoopStore {
         }()
 
         let rrRows = try db.query("""
-            SELECT COALESCE(beat_ts_ms, rr_ts_ms) AS b_ms, rr_ms
+            SELECT rec_ts, COALESCE(beat_ts_ms, rr_ts_ms) AS b_ms, rr_ms
             FROM decoded_rr
             WHERE rec_ts >= ? AND rec_ts < ?
             ORDER BY rec_ts ASC, beat_index ASC
@@ -760,6 +770,8 @@ public final class WhoopStore {
         rrMs.reserveCapacity(rrRows.count)
         rrTsMs.reserveCapacity(rrRows.count)
         for r in rrRows {
+            let recTs = Int64(r.int("rec_ts"))
+            guard !seg.awakeGaps.contains(where: { $0.contains(recTs) }) else { continue }
             if let v = r.optionalInt("rr_ms"), let b = r.optionalInt64("b_ms") {
                 rrMs.append(Double(v))
                 rrTsMs.append(b)
@@ -829,7 +841,9 @@ public final class WhoopStore {
             }
 
             let trimField = seg.bandOffsetTrimSec.map { ",\"band_offset_trim_sec\":\($0)" } ?? ""
-            let winJson = "{\"onset_ms\":\(seg.onsetSec * 1000),\"offset_ms\":\(seg.offsetSec * 1000),\"spt_sec\":\(seg.offsetSec - seg.onsetSec)\(trimField)}"
+            let gaps = seg.awakeGaps.map { "[\($0.lowerBound * 1000),\($0.upperBound * 1000)]" }.joined(separator: ",")
+            let gapField = gaps.isEmpty ? "" : ",\"awake_gaps_ms\":[\(gaps)]"
+            let winJson = "{\"onset_ms\":\(seg.onsetSec * 1000),\"offset_ms\":\(seg.offsetSec * 1000),\"spt_sec\":\(seg.offsetSec - seg.onsetSec)\(trimField)\(gapField)}"
             let finalizedFlag = isLatestDay ? 0 : 1
             try db.execute("""
                 INSERT OR REPLACE INTO day_result (
@@ -847,65 +861,75 @@ public final class WhoopStore {
         }
     }
 
-    static func detectFirmwareSleepWindow(
-        tsSec: [Int64],
-        worn: [Bool],
-        bandStates: [Int?],
-        hr: [Int]
-    ) -> (onsetSec: Int64, offsetSec: Int64)? {
-        let n = tsSec.count
-        guard n > 0 else { return nil }
-        var runs: [(Int, Int)] = []
+    /// Asleep runs of 10 min or more (as sample index ranges), grouped into nights.
+    private static func firmwareSleepNights(_ samples: [WhoopSleepSample]) -> [[ClosedRange<Int>]] {
+        let n = samples.count
+        var nights: [[ClosedRange<Int>]] = []
         var i = 0
         while i < n {
-            guard worn[i], bandStates[i] == 2 else { i += 1; continue }
+            guard samples[i].isAsleep else { i += 1; continue }
             var j = i + 1
-            while j < n && worn[j] && bandStates[j] == 2 && (tsSec[j] - tsSec[j - 1]) <= 300 {
+            while j < n && samples[j].isAsleep && (samples[j].tsSec - samples[j - 1].tsSec) <= 300 {
                 j += 1
             }
-            if (tsSec[j - 1] - tsSec[i]) >= 600 {
-                runs.append((i, j - 1))
+            if (samples[j - 1].tsSec - samples[i].tsSec) >= 600 {
+                let run = i...(j - 1)
+                if let previous = nights.last?.last, isSameNight(samples, previous, run) {
+                    nights[nights.count - 1].append(run)
+                } else {
+                    nights.append([run])
+                }
             }
             i = j
         }
-        guard !runs.isEmpty else { return nil }
+        return nights
+    }
 
-        // Bridge brief nocturnal awakenings / REM movement <= 45m when strap remains worn. The gap is measured between the
-        // last asleep and the first asleep sample, so it is one sample longer than the awake time; a full 45 min wake must still join.
-        var merged: [(Int, Int)] = [runs[0]]
-        for r in runs.dropFirst() {
-            let prev = merged[merged.count - 1]
-            let gapSec = tsSec[r.0] - tsSec[prev.1]
-            if gapSec <= 2700 + 60 {
-                var mostlyWorn = 0
-                let spanCount = max(1, r.0 - prev.1)
-                for k in prev.1..<r.0 where worn[k] && hr[k] > 0 { mostlyWorn += 1 }
-                if Double(mostlyWorn) / Double(spanCount) >= 0.70 {
-                    merged[merged.count - 1] = (prev.0, r.1)
-                    continue
-                }
-            }
-            merged.append(r)
-        }
+    /// Two runs are one night when at most 4 h awake lies between them and the strap stayed on for 70% of it.
+    private static func isSameNight(_ samples: [WhoopSleepSample], _ previous: ClosedRange<Int>, _ next: ClosedRange<Int>) -> Bool {
+        let gapSec = samples[next.lowerBound].tsSec - samples[previous.upperBound].tsSec
+        // Measured from the last asleep to the first asleep sample, so a full 4 h awake is slightly more than 4 h here.
+        guard gapSec <= 4 * 3600 + 60 else { return false }
+        // Compared with seconds, not samples: time the strap recorded nothing (off, charging) is not worn.
+        let wornSec = samples[previous.upperBound..<next.lowerBound].filter(\.isWornThroughGap).count
+        return Double(wornSec) / Double(max(1, gapSec)) >= 0.70
+    }
 
-        guard let best = merged.max(by: { (tsSec[$0.1] - tsSec[$0.0]) < (tsSec[$1.1] - tsSec[$1.0]) }) else {
-            return nil
-        }
-        let onset = tsSec[best.0]
-        var offset = tsSec[best.1]
+    static func detectFirmwareSleepWindow(_ samples: [WhoopSleepSample]) -> (onsetSec: Int64, offsetSec: Int64)? {
+        let spans = firmwareSleepNights(samples).map { ($0[0].lowerBound, $0[$0.count - 1].upperBound) }
+        guard let best = spans.max(by: {
+            (samples[$0.1].tsSec - samples[$0.0].tsSec) < (samples[$1.1].tsSec - samples[$1.0].tsSec)
+        }) else { return nil }
+        let onset = samples[best.0].tsSec
+        var offset = samples[best.1].tsSec
         // Include trailing continuous light-sleep/stillness tail on wrist if firmware transitioned 2 -> 1 just before wake,
         // bounded to <= 45m so `bandTrimmedOffsetSec` can trim pure lie-in cleanly while keeping real morning REM/light sleep.
         var tailIdx = best.1 + 1
-        while tailIdx < n,
-              worn[tailIdx],
-              (bandStates[tailIdx] == 1 || bandStates[tailIdx] == 2),
-              (tsSec[tailIdx] - tsSec[tailIdx - 1]) <= 60,
-              (tsSec[tailIdx] - tsSec[best.1]) <= 2700 {
-            offset = tsSec[tailIdx]
+        while tailIdx < samples.count,
+              samples[tailIdx].isWorn,
+              (samples[tailIdx].bandState == 1 || samples[tailIdx].bandState == 2),
+              (samples[tailIdx].tsSec - samples[tailIdx - 1].tsSec) <= 60,
+              (samples[tailIdx].tsSec - samples[best.1].tsSec) <= 2700 {
+            offset = samples[tailIdx].tsSec
             tailIdx += 1
         }
         guard (offset - onset) >= 5400 else { return nil }
         return (onset, offset)
+    }
+
+    /// The seconds between joined runs that the strap did not flag asleep.
+    private static func joinedAwakeGaps(_ samples: [WhoopSleepSample]) -> [Range<Int64>] {
+        var gaps: [Range<Int64>] = []
+        for night in firmwareSleepNights(samples) {
+            for (previous, next) in zip(night, night.dropFirst()) {
+                var from = samples[previous.upperBound].tsSec + 1
+                for k in (previous.upperBound + 1)...next.lowerBound where samples[k].bandState == 2 || k == next.lowerBound {
+                    if samples[k].tsSec > from { gaps.append(from..<samples[k].tsSec) }
+                    from = samples[k].tsSec + 1
+                }
+            }
+        }
+        return gaps
     }
 
     private func deriveWakingStrainStepsAndProposalsIfNeeded(

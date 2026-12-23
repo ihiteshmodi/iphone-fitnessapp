@@ -42,6 +42,8 @@ public struct WhoopSleepSegmentation: Equatable, Sendable {
     public let efficiencyPct: Double
     public let sustainedAwakenings: Int
     public let confidence: Double
+    /// Time inside an automatic night, between joined sleep runs, that the strap did not flag asleep.
+    public let awakeGaps: [Range<Int64>]
 }
 
 public struct WhoopDetectedNap: Equatable, Sendable {
@@ -277,7 +279,8 @@ public enum WhoopSleepAndNapEngine {
         hr: [Int],
         rrMs: [Double],
         rrTsMs: [Int64],
-        profile: WhoopSleepUserProfile = WhoopSleepUserProfile()
+        profile: WhoopSleepUserProfile = WhoopSleepUserProfile(),
+        awakeGaps: [Range<Int64>] = []
     ) -> WhoopSleepSegmentation? {
         let inBed = Int(offsetSec - onsetSec)
         guard inBed >= 1800, ax.count >= inBed, ay.count >= inBed, az.count >= inBed, hr.count >= inBed else {
@@ -519,6 +522,12 @@ public enum WhoopSleepAndNapEngine {
         var stages4 = [WhoopSleepStage4](repeating: .unobserved, count: inBed)
         var observedCount = 0
         for s in 0..<inBed {
+            let t = onsetSec + Int64(s)
+            if awakeGaps.contains(where: { $0.contains(t) }) {
+                stages4[s] = .wake
+                observedCount += 1
+                continue
+            }
             let e = min(numEpochs - 1, s / 30)
             let accelOk = (mag[s] != nil)
             let hrLo = max(0, s - 15)
@@ -598,7 +607,8 @@ public enum WhoopSleepAndNapEngine {
             wasoSec: wasoSec,
             efficiencyPct: eff,
             sustainedAwakenings: sustainedAwakenings,
-            confidence: conf
+            confidence: conf,
+            awakeGaps: awakeGaps
         )
     }
 

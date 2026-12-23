@@ -3,48 +3,34 @@ import XCTest
 
 final class SleepSplitTests: XCTestCase {
     /// One sample a second from 21:00 (t = 0) to 05:00 (t = 28800): sleep, an awake gap, then sleep again.
-    private func night(awakeMinutes: Int, wornDuringGap: Bool = true) -> (ts: [Int64], worn: [Bool], states: [Int?], hr: [Int]) {
+    private func night(awakeMinutes: Int, wornDuringGap: Bool = true) -> [WhoopSleepSample] {
         let start: Int64 = 1_796_000_000
         let firstBoutEnd = 4 * 3600
         let gapEnd = firstBoutEnd + awakeMinutes * 60
         let total = gapEnd + 3 * 3600 + 15 * 60
-        var ts: [Int64] = [], worn: [Bool] = [], states: [Int?] = [], hr: [Int] = []
-        for second in 0..<total {
-            let inGap = second >= firstBoutEnd && second < gapEnd
-            ts.append(start + Int64(second))
-            worn.append(!inGap || wornDuringGap)
-            states.append(inGap ? (wornDuringGap ? 0 : nil) : 2)
-            hr.append(inGap ? (wornDuringGap ? 78 : 0) : 56)
+        return (0..<total).map { second in
+            let ts = start + Int64(second)
+            guard second >= firstBoutEnd && second < gapEnd else { return WhoopSleepSample(tsSec: ts, hr: 56, onWrist: 1, bandState: 2) }
+            return wornDuringGap
+                ? WhoopSleepSample(tsSec: ts, hr: 78, onWrist: 1, bandState: 0)
+                : WhoopSleepSample(tsSec: ts, hr: 0, onWrist: 0, bandState: nil)
         }
-        return (ts, worn, states, hr)
-    }
-
-    private func window(_ n: (ts: [Int64], worn: [Bool], states: [Int?], hr: [Int])) -> (onsetSec: Int64, offsetSec: Int64)? {
-        WhoopStore.detectFirmwareSleepWindow(tsSec: n.ts, worn: n.worn, bandStates: n.states, hr: n.hr)
     }
 
     func testTwoBoutsWithA30Or45MinuteAwakeGapBecomeOneNight() throws {
         for gap in [30, 45] {
             let n = night(awakeMinutes: gap)
-            let found = try XCTUnwrap(window(n), "gap \(gap)")
+            let found = try XCTUnwrap(WhoopStore.detectFirmwareSleepWindow(n), "gap \(gap)")
 
-            XCTAssertEqual(found.onsetSec, n.ts.first, "gap \(gap)")
-            XCTAssertEqual(found.offsetSec, n.ts.last, "gap \(gap)")
+            XCTAssertEqual(found.onsetSec, n.first?.tsSec, "gap \(gap)")
+            XCTAssertEqual(found.offsetSec, n.last?.tsSec, "gap \(gap)")
         }
-    }
-
-    func testALongerWakeIsASeparateSleepAndTheLongerBoutIsTheNight() throws {
-        let n = night(awakeMinutes: 50)
-        let found = try XCTUnwrap(window(n))
-
-        XCTAssertEqual(found.onsetSec, n.ts.first)
-        XCTAssertLessThan(found.offsetSec, n.ts.first! + 4 * 3600 + 50 * 60, "the second bout is left out")
     }
 
     func testTakingTheStrapOffIsNotAnAwakening() throws {
         let n = night(awakeMinutes: 40, wornDuringGap: false)
-        let found = try XCTUnwrap(window(n))
+        let found = try XCTUnwrap(WhoopStore.detectFirmwareSleepWindow(n))
 
-        XCTAssertLessThan(found.offsetSec, n.ts.first! + 4 * 3600 + 40 * 60, "the bouts are not joined")
+        XCTAssertLessThan(found.offsetSec, n[0].tsSec + 4 * 3600 + 40 * 60, "the bouts are not joined")
     }
 }

@@ -101,6 +101,7 @@ let package = Package(
                 "whoop/alarm-reconciler/alarm-reconciler.feature",
                 "whoop/state-machine/whoop-state-machine.feature",
                 "whoop/substrate/whoop-substrate.feature",
+                "whoop/substrate/sleep-night-detection.feature",
                 "whoop/diagnostics/whoop-diagnostics.feature",
                 "whoop/analytics/whoop-core-analytics.feature",
                 "whoop/longevity/whoop-longevity-and-steps.feature",

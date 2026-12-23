@@ -352,19 +352,7 @@ public enum WhoopDetailPresenters {
            let startBounds = WhoopSubstrateGates.calendarDayBounds(for: startDay, calendar: calendar),
            let endBounds = WhoopSubstrateGates.calendarDayBounds(for: endQueryDay, calendar: calendar) {
             // Exclude sleep spans so dream REM spikes never count as Zone 2 cardio
-            let winRows = try whoopDb.query(
-                "SELECT window_json FROM day_result WHERE day_id BETWEEN ? AND ?",
-                [.text(startDay.string), .text(endQueryDay.string)]
-            )
-            var sleepSpans: [(Int64, Int64)] = []
-            for r in winRows {
-                if let wj = r.optionalText("window_json"),
-                   let obj = (try? JSONSerialization.jsonObject(with: Data(wj.utf8))) as? [String: Any],
-                   let onMs = obj["onset_ms"] as? Double,
-                   let offMs = obj["offset_ms"] as? Double {
-                    sleepSpans.append((Int64(onMs / 1000.0), Int64(offMs / 1000.0)))
-                }
-            }
+            let sleepSpans = try asleepSpans(whoopDb: whoopDb, from: startDay, to: endQueryDay)
 
             let z2MinBpm = Double(zones.boundsBpm.count > 1 ? zones.boundsBpm[1] : 100)
             let hrRows = try whoopDb.query("""
@@ -380,7 +368,7 @@ public enum WhoopDetailPresenters {
                 guard let avgHr = r.optionalDouble("avg_hr") else { continue }
                 let minKey = Int64(r.int("min_key"))
                 let secMid = minKey * 60 + 30
-                guard !sleepSpans.contains(where: { secMid >= $0.0 && secMid < $0.1 }) else { continue }
+                guard !sleepSpans.contains(where: { $0.contains(secMid) }) else { continue }
                 let minute = Minute(key: minKey, avg: avgHr, peak: r.optionalInt("max_hr") ?? Int(avgHr.rounded()))
                 let z = WorkoutSessionService.zoneIndex(forBpm: Int(avgHr.rounded()), zones: zones)
                 if z == 2 { z2Minutes.append(minute) }
@@ -440,6 +428,34 @@ public enum WhoopDetailPresenters {
         return (contributions(z2Rows), contributions(z45Rows))
     }
 
+    /// The time asleep according to the stored night windows of those days: what zone minutes skip. Awake gaps inside
+    /// an automatic night stay countable; a night edited by hand is skipped whole.
+    private static func asleepSpans(whoopDb: Database, from startDay: ISODate, to endDay: ISODate) throws -> [Range<Int64>] {
+        let rows = try whoopDb.query("""
+            SELECT window_json, EXISTS (SELECT 1 FROM sleep_override o WHERE o.day_id = d.day_id) AS edited
+            FROM day_result d
+            WHERE day_id BETWEEN ? AND ?
+              AND algo_version = (SELECT MAX(algo_version) FROM day_result x WHERE x.day_id = d.day_id)
+            """, [.text(startDay.string), .text(endDay.string)])
+        var spans: [Range<Int64>] = []
+        for r in rows {
+            guard let wj = r.optionalText("window_json"),
+                  let obj = (try? JSONSerialization.jsonObject(with: Data(wj.utf8))) as? [String: Any],
+                  let onMs = obj["onset_ms"] as? Double,
+                  let offMs = obj["offset_ms"] as? Double else { continue }
+            var from = Int64(onMs / 1000.0)
+            let gaps = r.int("edited") == 0 ? (obj["awake_gaps_ms"] as? [[Double]] ?? []) : []
+            for gap in gaps where gap.count == 2 {
+                let gapStart = Int64(gap[0] / 1000.0)
+                if gapStart > from { spans.append(from..<gapStart) }
+                from = max(from, Int64(gap[1] / 1000.0))
+            }
+            let end = Int64(offMs / 1000.0)
+            if end > from { spans.append(from..<end) }
+        }
+        return spans
+    }
+
     // MARK: - 1. Recovery 31-Day Rated Bars
 
     public static func buildRecoveryDetail(whoopDb: Database?, upTo day: ISODate) throws -> WhoopRecoveryDetailModel {
@@ -492,14 +508,8 @@ public enum WhoopDetailPresenters {
             return WhoopStrainDetailModel(date: day, finalStrain: 0, cumulativeCurve: [], zoneRows: [], totalTrackedWakeMinutes: 0)
         }
 
-        // Exclude sleep window
-        var sleepOn: Int64?
-        var sleepOff: Int64?
-        if let wj = try whoopDb.query("SELECT window_json FROM day_result WHERE day_id = ? ORDER BY algo_version DESC LIMIT 1", [.text(day.string)]).first?.optionalText("window_json"),
-           let obj = (try? JSONSerialization.jsonObject(with: Data(wj.utf8))) as? [String: Any] {
-            if let onMs = obj["onset_ms"] as? Double { sleepOn = Int64(onMs / 1000.0) }
-            if let offMs = obj["offset_ms"] as? Double { sleepOff = Int64(offMs / 1000.0) }
-        }
+        // Exclude time asleep
+        let sleepSpans = try asleepSpans(whoopDb: whoopDb, from: day, to: day)
 
         let rows = try whoopDb.query("""
             SELECT (rec_ts / 60) AS min_key, AVG(hr) AS avg_hr
@@ -521,7 +531,7 @@ public enum WhoopDetailPresenters {
         for r in rows {
             let minKey = Int64(r.int("min_key"))
             let sec = minKey * 60
-            if let on = sleepOn, let off = sleepOff, sec >= on && sec < off { continue }
+            if sleepSpans.contains(where: { $0.contains(sec) }) { continue }
             guard let avgHr = r.optionalDouble("avg_hr") else { continue }
             let bpm = Int(avgHr.rounded())
             let z = WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones)
@@ -675,8 +685,10 @@ public enum WhoopDetailPresenters {
 
         if let on = onsetSec, let off = offsetSec, off > on {
             let store = try WhoopStore(whoopDb)
+            var awakeGaps: [Range<Int64>] = []
             if let seg = try? store.stageSleepFromSubstrate(onsetSec: on, offsetSec: off, sleepSource: manualOv != nil ? "override" : "auto"),
                !seg.stages4.isEmpty {
+                awakeGaps = seg.awakeGaps
                 // Coarsen per-second stages4 into 5-minute (300s) blocks for crisp hypnogram rendering
                 let blockSec = 300
                 let count = max(1, seg.stages4.count / blockSec)
@@ -696,14 +708,15 @@ public enum WhoopDetailPresenters {
                 }
             }
 
-            // 10-minute (600s) buckets for Overnight Signals (HR, HRV rMSSD, Breathing, Skin Temp)
+            // 10-minute (600s) buckets for Overnight Signals (HR, HRV rMSSD, Breathing, Skin Temp), without the awake gaps
+            let notAwake = String(repeating: " AND NOT (rec_ts >= ? AND rec_ts < ?)", count: awakeGaps.count)
             let oneHzRows = try whoopDb.query("""
                 SELECT (rec_ts / 600) AS b_key, AVG(hr) AS m_hr, MIN(hr) AS min_hr, AVG(skin_temp_c) AS m_tc, AVG(skin_temp_raw) AS m_traw
                 FROM decoded_onehz
-                WHERE rec_ts >= ? AND rec_ts < ?
+                WHERE rec_ts >= ? AND rec_ts < ?\(notAwake)
                 GROUP BY (rec_ts / 600)
                 ORDER BY b_key ASC
-                """, [.int(on), .int(off)])
+                """, [.int(on), .int(off)] + awakeGaps.flatMap { [.int($0.lowerBound), .int($0.upperBound)] })
 
             var allSleepHrs: [Double] = []
             var minSleepHr = 999
@@ -739,14 +752,15 @@ public enum WhoopDetailPresenters {
 
             // RR -> 10-min HRV rMSSD & RSA breathing proxy
             let rrRows = try whoopDb.query("""
-                SELECT (rec_ts / 600) AS b_key, rr_ms
+                SELECT rec_ts, (rec_ts / 600) AS b_key, rr_ms
                 FROM decoded_rr
                 WHERE rec_ts >= ? AND rec_ts < ?
                 ORDER BY rec_ts ASC, beat_index ASC
                 """, [.int(on), .int(off)])
             var rrByBucket: [Int64: [Double]] = [:]
             for r in rrRows {
-                if let v = r.optionalInt("rr_ms"), v >= 300 && v <= 2200 {
+                let recTs = Int64(r.int("rec_ts"))
+                if let v = r.optionalInt("rr_ms"), v >= 300 && v <= 2200, !awakeGaps.contains(where: { $0.contains(recTs) }) {
                     rrByBucket[Int64(r.int("b_key")), default: []].append(Double(v))
                 }
             }
