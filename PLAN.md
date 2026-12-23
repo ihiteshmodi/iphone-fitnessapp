@@ -133,7 +133,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
   Files: `src/modules/data/ai-analysis-export/`. Feature: `tests/data/ai-analysis-export/ai-analysis-export.feature`
   (+ golden under `tests/golden/`).
 
-- [ ] **T5 — Live HR banner on More (D1).**
+- [x] **T5 — Live HR banner on More (D1).** `48bc4cd`
   What: add "Show on More" next to the other switches in Profiles & Defaults; the banner shows on More while a workout is
   active. This replaces the earlier rule "never on More".
   Examples: workout running, More switch on → banner on More; off → none on More, other tabs unchanged.
