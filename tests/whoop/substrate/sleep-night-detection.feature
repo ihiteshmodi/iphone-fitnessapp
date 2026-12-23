@@ -46,3 +46,55 @@ Feature: One night stays one night
     Given my heart rate was in Zone 2 for 20 minutes while awake in the middle of the night
     Then those 20 minutes count as Zone 2 and the sleep around them does not
     But on a night I edited by hand zone counting skips the whole night as before
+
+  Scenario: A sync during sleep does not freeze the night
+    Given the strap synced at 04:25, so the night ends at 04:25
+    When it syncs again at 07:00 with sleep until 05:04
+    Then the night ends at 05:04
+
+  Scenario: Without newer strap data the night is not worked out again
+    Given a night that was worked out before I was up
+    When nothing newer has arrived from the strap
+    Then the night is unchanged
+
+  Scenario: A night worked out after 13:00 is final
+    Given a night that was worked out at 14:00 on its wake day
+    When newer strap data arrives
+    Then the night is unchanged
+
+  Scenario: Working it out again never loses a night
+    Given a night that was cut short by a sync
+    When newer data arrives but the night itself can no longer be found
+    Then the old result is kept
+
+  Scenario: A half night I edited by hand is left alone
+    Given a night that was cut short by a sync and that I then edited by hand
+    When newer strap data arrives
+    Then nothing about that day changes
+
+  Scenario: Old nights are worked out again once, oldest first
+    Given stored nights that were cut in two by wake-ups
+    When the app starts after the update
+    Then every automatic night with strap data is worked out again
+    And a second app start does not work them out again
+
+  Scenario: The one-time run never touches a manually edited day
+    Given a day I edited by hand
+    When the one-time run happens
+    Then its window and readings are byte for byte the same
+
+  Scenario: The one-time run keeps what it cannot work out
+    Given a stored night with no strap data
+    And a stored night older than the strap data that only half covers it
+    When the one-time run happens
+    Then both keep their stored result
+
+  Scenario: A nap is suggested
+    Given the strap's wrist flag is empty
+    And I lie still with a low heart rate for 40 minutes at 14:00
+    Then exactly one nap is suggested
+    And dismissing it keeps it dismissed after the next sync
+
+  Scenario: Sleep inside the night is not offered as a nap
+    Given I woke up once during the night
+    Then no nap is suggested for the hours I slept after waking

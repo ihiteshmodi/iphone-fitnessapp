@@ -225,8 +225,8 @@ struct WhoopSleepSample {
     /// Strict anti-false-sleep rule: off-wrist, or an unknown wrist without the asleep flag, never counts.
     var isWorn: Bool { onWrist == 1 || (onWrist == nil && bandState == 2 && hr > 0) }
     var isAsleep: Bool { isWorn && bandState == 2 }
-    /// The strap never records `on_wrist`, so between sleep runs "not marked removed, with a heartbeat" is worn.
-    var isWornThroughGap: Bool { onWrist != 0 && hr > 0 }
+    /// The strap never records `on_wrist`, so "not marked removed, with a heartbeat" is worn while awake (gaps, naps).
+    var hasPulseOnWrist: Bool { onWrist != 0 && hr > 0 }
 }
 
 extension WhoopSleepSample {
@@ -667,24 +667,71 @@ public final class WhoopStore {
         }
     }
 
+    /// Once after the update: every automatic night with strap data is worked out again, oldest first, because nights
+    /// stored before could be cut at a wake-up or at a sync.
+    public func recalculateAutomaticNightsOnce(calendar: Calendar = .current) throws {
+        let done = "sleep_nights_rejoined"
+        guard try cursorValue(done) == nil,
+              let data = try db.query("SELECT MIN(rec_ts) AS first, MAX(rec_ts) AS last FROM decoded_onehz").first,
+              let first = data.optionalInt64("first"), let last = data.optionalInt64("last") else { return }
+
+        func day(_ sec: Int64) -> ISODate {
+            ISODate(date: Date(timeIntervalSince1970: TimeInterval(sec)), timeZone: calendar.timeZone)
+        }
+        let analyticsStore = WhoopAnalyticsStore(db)
+        var dayIso = day(first)
+        while dayIso <= day(last) {
+            // A night that began before the oldest strap data would come back cut short.
+            let coveredByData = try storedNight(dayIso.string).map { $0.onsetSec >= first } ?? true
+            if try coveredByData && analyticsStore.sleepOverride(for: dayIso.string) == nil {
+                try deriveOvernightSleepAndReadinessIfNeeded(
+                    for: dayIso, isLatestDay: dayIso == day(last), nowSec: last, calendar: calendar, evenIfScored: true
+                )
+            }
+            dayIso = dayIso.adding(days: 1)
+        }
+        try upsertCursor(name: done, value: "1", updatedAt: last)
+    }
+
+    private func storedNight(_ dayId: String) throws -> (onsetSec: Int64, offsetSec: Int64)? {
+        guard let row = try db.query("""
+            SELECT json_extract(window_json, '$.onset_ms') AS onset_ms, json_extract(window_json, '$.offset_ms') AS offset_ms
+            FROM day_result WHERE day_id = ? ORDER BY algo_version DESC LIMIT 1
+            """, [.text(dayId)]).first,
+              let onset = row.optionalInt64("onset_ms"), let offset = row.optionalInt64("offset_ms") else { return nil }
+        return (onset / 1000, offset / 1000)
+    }
+
+    /// A night last worked out before 13:00 on its wake day may have been cut off by that sync.
+    private func mayBeCutShort(_ dayId: String, wakeCutoffSec: Int64, latestSec: Int64) throws -> Bool {
+        guard try WhoopAnalyticsStore(db).sleepOverride(for: dayId) == nil,
+              let computedAt = try db.query(
+                "SELECT computed_at FROM day_result WHERE day_id = ? AND source = 'auto_wake' ORDER BY algo_version DESC LIMIT 1",
+                [.text(dayId)]
+              ).first?.optionalInt64("computed_at") else { return false }
+        return computedAt < min(wakeCutoffSec, latestSec)
+    }
+
     private func deriveOvernightSleepAndReadinessIfNeeded(
         for dayIso: ISODate,
         isLatestDay: Bool,
         nowSec: Int64,
-        calendar: Calendar
+        calendar: Calendar,
+        evenIfScored: Bool = false
     ) throws {
         let dayStr = dayIso.string
+        guard let bounds = WhoopSubstrateGates.calendarDayBounds(for: dayIso, calendar: calendar) else { return }
+        let searchStart = bounds.dayStartSec - 6 * 3600   // prior evening 18:00 local
+        let searchEnd = bounds.dayStartSec + 13 * 3600    // wake day 13:00 local
+
         let existingKeys = Set(try db.query(
             "SELECT key FROM metric_series WHERE date = ? AND value IS NOT NULL",
             [.text(dayStr)]
         ).map { $0.text("key") })
-        if existingKeys.contains("tst_min") && (existingKeys.contains("readiness") || existingKeys.contains("rmssd")) {
-            return
+        let scored = existingKeys.contains("tst_min") && (existingKeys.contains("readiness") || existingKeys.contains("rmssd"))
+        if scored && !evenIfScored {
+            guard try mayBeCutShort(dayStr, wakeCutoffSec: searchEnd, latestSec: nowSec) else { return }
         }
-
-        guard let bounds = WhoopSubstrateGates.calendarDayBounds(for: dayIso, calendar: calendar) else { return }
-        let searchStart = bounds.dayStartSec - 6 * 3600   // prior evening 18:00 local
-        let searchEnd = bounds.dayStartSec + 13 * 3600    // wake day 13:00 local
 
         let nightRows = try db.query("""
             SELECT rec_ts, hr, ax, ay, az, skin_temp_c, skin_temp_raw, on_wrist, band_sleep_state
@@ -891,7 +938,7 @@ public final class WhoopStore {
         // Measured from the last asleep to the first asleep sample, so a full 4 h awake is slightly more than 4 h here.
         guard gapSec <= 4 * 3600 + 60 else { return false }
         // Compared with seconds, not samples: time the strap recorded nothing (off, charging) is not worn.
-        let wornSec = samples[previous.upperBound..<next.lowerBound].filter(\.isWornThroughGap).count
+        let wornSec = samples[previous.upperBound..<next.lowerBound].filter(\.hasPulseOnWrist).count
         return Double(wornSec) / Double(max(1, gapSec)) >= 0.70
     }
 
@@ -1019,20 +1066,22 @@ public final class WhoopStore {
                 try WhoopAutoWorkoutDetector.queueProposals(detectedWorkouts, into: analyticsStore, nowSec: nowSec)
             }
 
-            let onWrist = dayRows.map { r -> Bool in
-                let ow = r.optionalInt("on_wrist")
-                let h = WhoopSubstrateGates.plausibleHrOrZero(r.optionalInt("hr"))
-                return ow == 1 && h > 0
-            }
+            let onWrist = dayRows.map { WhoopSleepSample($0).hasPulseOnWrist }
             let chg = [Bool](repeating: false, count: tsArr.count)
+            // The night is passed in so that sleep after a wake-up is not offered as a nap.
+            let night = try analyticsStore.sleepOverride(for: dayStr).map { (onsetSec: $0.startTs, offsetSec: $0.endTs) }
+                ?? storedNight(dayStr)
             let detectedNaps = WhoopSleepAndNapEngine.detectNaps(
                 tsSec: tsArr, ax: axArr, ay: ayArr, az: azArr, hr: hrArr,
                 onWrist: onWrist, charging: chg,
                 dayStartSec: bounds.dayStartSec, dayEndSec: bounds.dayEndSec,
-                mainSleepUntrimmed: nil, tonightSleepOnsetSec: nil
+                mainSleepUntrimmed: night, tonightSleepOnsetSec: nil
             )
+            // A nap already offered keeps the owner's answer.
+            let known = Set(try analyticsStore.activityProposals().map(\.id))
             for nap in detectedNaps {
                 let pid = "nap:\(nap.startSec)"
+                guard !known.contains(pid) else { continue }
                 let durMin = max(1, Int((nap.endSec - nap.startSec) / 60))
                 let json = "{\"start\":\(nap.startSec),\"end\":\(nap.endSec),\"duration_min\":\(durMin),\"confidence\":\(String(format: "%.2f", nap.confidence))}"
                 try analyticsStore.upsertProposal(WhoopActivityProposal(

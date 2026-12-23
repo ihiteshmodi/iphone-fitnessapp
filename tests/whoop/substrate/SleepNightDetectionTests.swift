@@ -27,9 +27,25 @@ struct StrapNight {
         try record(from, to, state: 0, hr: hr, rrMs: 600, skinC: 30.0, accel: (0.30, 0.20, 0.93), onWrist: onWrist)
     }
 
+    /// Awake and moving: the arm changes angle every 10 s.
+    func moving(_ from: String, _ to: String, hr: Int = 85) throws {
+        for second in stride(from: at(from), to: at(to), by: 20) {
+            let end = min(second + 20, at(to))
+            try record(second, min(second + 10, end), state: 0, hr: hr, rrMs: 700, skinC: 30, accel: (0.01, 0.01, 0.99))
+            if second + 10 < end {
+                try record(second + 10, end, state: 0, hr: hr, rrMs: 700, skinC: 30, accel: (0.70, 0.01, 0.70))
+            }
+        }
+    }
+
     func record(_ from: String, _ to: String, state: Int, hr: Int, rrMs: Int, skinC: Double,
                 accel: (Double, Double, Double), onWrist: Int? = nil) throws {
-        let span = [SQLValue.int(at(from)), .int(at(to))]
+        try record(at(from), at(to), state: state, hr: hr, rrMs: rrMs, skinC: skinC, accel: accel, onWrist: onWrist)
+    }
+
+    func record(_ from: Int64, _ to: Int64, state: Int, hr: Int, rrMs: Int, skinC: Double,
+                accel: (Double, Double, Double), onWrist: Int? = nil) throws {
+        let span = [SQLValue.int(from), .int(to)]
         try store.db.transaction {
             try store.db.execute("""
                 WITH RECURSIVE s(t) AS (SELECT ?1 UNION ALL SELECT t + 1 FROM s WHERE t + 1 < ?2)
@@ -225,5 +241,195 @@ final class SleepNightDetectionTests: XCTestCase {
             dayId: "2026-11-29", startTs: strap.at("28 21:00"), endTs: strap.at("29 05:00"), nowSec: strap.at("29 08:00"))
 
         XCTAssertEqual(try zone2Minutes().weekly, 0, "a night edited by hand is skipped whole, as before")
+    }
+
+    // MARK: - Working a night out again
+
+    func testASyncDuringSleepDoesNotFreezeTheNight() throws {
+        let strap = try StrapNight()
+        try strap.asleep("28 23:00", "29 04:25")
+        try strap.derive()
+        try strap.assertNight("28 23:00", "29 04:25")
+
+        try strap.asleep("29 04:25", "29 05:04")
+        try strap.awake("29 05:04", "29 07:00")
+        try strap.derive()
+
+        try strap.assertNight("28 23:00", "29 05:04")
+    }
+
+    func testWithoutNewerStrapDataTheNightIsNotWorkedOutAgain() throws {
+        let strap = try StrapNight()
+        try strap.asleep("29 01:00", "29 04:00")
+        try strap.derive()
+        try strap.setMetric("tst_min", 1)
+
+        try strap.derive()
+
+        XCTAssertEqual(try strap.metric("tst_min"), 1)
+    }
+
+    func testANightWorkedOutAfter13IsFinal() throws {
+        let strap = try StrapNight()
+        try strap.asleep("29 01:00", "29 04:00")
+        try strap.awake("29 04:00", "29 14:00")
+        try strap.derive()
+        try strap.setMetric("tst_min", 1)
+
+        try strap.awake("29 14:00", "29 15:00")
+        try strap.derive()
+
+        XCTAssertEqual(try strap.metric("tst_min"), 1)
+    }
+
+    func testWorkingItOutAgainKeepsTheOldResultWhenNothingIsFound() throws {
+        let strap = try StrapNight()
+        try strap.asleep("29 01:00", "29 04:00")
+        try strap.derive()
+        let stored = try strap.storedDay("2026-11-29")
+
+        try strap.store.db.execute("DELETE FROM decoded_onehz")
+        try strap.awake("29 04:00", "29 07:00")
+        try strap.derive()
+
+        XCTAssertEqual(try strap.storedDay("2026-11-29").night, stored.night)
+    }
+
+    func testAHalfNightEditedByHandIsLeftAlone() throws {
+        let strap = try StrapNight()
+        try strap.asleep("29 01:00", "29 04:00")
+        try strap.derive()
+        try strap.editByHand("29 00:30", "29 06:00")
+        let stored = try strap.storedDay("2026-11-29")
+
+        try strap.asleep("29 04:00", "29 05:00")
+        try strap.derive()
+
+        XCTAssertEqual(try strap.storedDay("2026-11-29").night, stored.night)
+    }
+
+    // MARK: - The one-time run
+
+    func testOldNightsAreWorkedOutAgainOnce() throws {
+        let strap = try StrapNight()
+        for (evening, morning, day) in [("27", "28", "2026-11-28"), ("28", "29", "2026-11-29")] {
+            try strap.asleep("\(evening) 22:00", "\(evening) 23:00")
+            try strap.awake("\(evening) 23:00", "\(evening) 23:30")
+            try strap.asleep("\(evening) 23:30", "\(morning) 02:00")
+            try strap.storeOldNight(day, "\(evening) 23:30", "\(morning) 02:00")
+        }
+
+        try strap.store.recalculateAutomaticNightsOnce(calendar: strap.calendar)
+
+        try strap.assertNight("27 22:00", "28 02:00", day: "2026-11-28")
+        try strap.assertNight("28 22:00", "29 02:00")
+
+        try strap.setMetric("tst_min", 1)
+        try strap.store.recalculateAutomaticNightsOnce(calendar: strap.calendar)
+
+        XCTAssertEqual(try strap.metric("tst_min"), 1, "a second app start does not work it out again")
+    }
+
+    func testTheOneTimeRunNeverTouchesADayEditedByHand() throws {
+        let strap = try StrapNight()
+        try strap.asleep("28 22:00", "28 23:00")
+        try strap.awake("28 23:00", "28 23:30")
+        try strap.asleep("28 23:30", "29 02:00")
+        try strap.storeOldNight("2026-11-29", "28 23:30", "29 02:00")
+        try strap.editByHand("28 22:00", "29 02:00")
+        let stored = try strap.storedDay("2026-11-29")
+
+        try strap.store.recalculateAutomaticNightsOnce(calendar: strap.calendar)
+
+        XCTAssertEqual(try strap.storedDay("2026-11-29"), stored)
+    }
+
+    func testTheOneTimeRunKeepsWhatTheStrapDataCannotCover() throws {
+        let strap = try StrapNight()
+        try strap.storeOldNight("2026-11-20", "19 22:00", "20 05:00")
+        // Strap data starts at midnight, after this night had already begun.
+        try strap.storeOldNight("2026-11-27", "26 21:00", "27 04:00")
+        try strap.asleep("27 00:00", "27 04:00")
+        let noData = try strap.storedDay("2026-11-20")
+        let halfCovered = try strap.storedDay("2026-11-27")
+
+        try strap.store.recalculateAutomaticNightsOnce(calendar: strap.calendar)
+
+        XCTAssertEqual(try strap.storedDay("2026-11-20"), noData)
+        XCTAssertEqual(try strap.storedDay("2026-11-27"), halfCovered)
+    }
+
+    // MARK: - Naps
+
+    func testALowStillBlockInTheAfternoonIsSuggestedAsANapOnceAndStaysDismissed() throws {
+        let strap = try StrapNight()
+        try strap.moving("29 12:00", "29 14:00")
+        try strap.record("29 14:00", "29 14:40", state: 1, hr: 55, rrMs: 1000, skinC: 34, accel: (0.01, 0.01, 0.99))
+        try strap.moving("29 14:40", "29 15:30")
+        try strap.derive()
+
+        let naps = try strap.naps()
+        XCTAssertEqual(naps.count, 1)
+
+        try WhoopAnalyticsStore(strap.store.db).updateProposalStatus(id: try XCTUnwrap(naps.first).id, status: "dismissed")
+        try strap.moving("29 15:30", "29 15:40")
+        try strap.derive()
+
+        XCTAssertEqual(try strap.naps().map(\.status), ["dismissed"])
+    }
+
+    func testSleepAfterAWakeUpInTheNightIsNotOfferedAsANap() throws {
+        let strap = try StrapNight()
+        try strap.asleep("28 23:00", "29 02:00")
+        try strap.moving("29 02:00", "29 02:30")
+        try strap.asleep("29 02:30", "29 05:00")
+        try strap.moving("29 05:00", "29 07:00")
+
+        try strap.derive()
+
+        XCTAssertEqual(try strap.naps().count, 0)
+    }
+}
+
+extension StrapNight {
+    /// Everything stored for one day's night, for before/after comparison.
+    struct StoredDay: Equatable {
+        let night: [String]
+        let edit: WhoopSleepOverrideRecord?
+    }
+
+    func storedDay(_ day: String) throws -> StoredDay {
+        let metrics = try store.db.query(
+            "SELECT key || '=' || value AS line FROM metric_series WHERE date = ? AND key NOT IN ('strain', 'trimp', 'steps') ORDER BY key",
+            [.text(day)])
+        let results = try store.db.query("""
+            SELECT algo_version || ' ' || window_json || ' ' || computed_at || ' ' || IFNULL(rmssd, '-') AS line
+            FROM day_result WHERE day_id = ? ORDER BY algo_version
+            """, [.text(day)])
+        return StoredDay(night: (metrics + results).map { $0.text("line") },
+                         edit: try WhoopAnalyticsStore(store.db).sleepOverride(for: day))
+    }
+
+    func setMetric(_ key: String, _ value: Double, _ day: String = "2026-11-29") throws {
+        try store.db.execute("INSERT OR REPLACE INTO metric_series (date, key, value) VALUES (?, ?, ?)",
+                             [.text(day), .text(key), .double(value)])
+    }
+
+    func editByHand(_ from: String, _ to: String, day: String = "2026-11-29") throws {
+        try WhoopAnalyticsStore(store.db).upsertSleepOverride(dayId: day, startTs: at(from), endTs: at(to), nowSec: at(to))
+    }
+
+    /// A night as an earlier app version stored it.
+    func storeOldNight(_ day: String, _ from: String, _ to: String) throws {
+        try setMetric("tst_min", Double(at(to) - at(from)) / 60, day)
+        try setMetric("rmssd", 40, day)
+        try store.db.execute("""
+            INSERT INTO day_result (day_id, algo_version, payload_json, window_json, computed_at, finalized)
+            VALUES (?, 113, '{}', ?, ?, 1)
+            """, [.text(day), .text("{\"onset_ms\":\(at(from) * 1000),\"offset_ms\":\(at(to) * 1000)}"), .int(at(to) * 1000)])
+    }
+
+    func naps() throws -> [WhoopActivityProposal] {
+        try WhoopAnalyticsStore(store.db).activityProposals().filter { $0.kind == "nap" }
     }
 }

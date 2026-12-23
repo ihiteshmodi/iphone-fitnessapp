@@ -218,6 +218,7 @@ public final class WhoopBLEManager: NSObject, ObservableObject {
                 self.worker.store = nil
                 guard let bgStore = self.worker.ensureStore() else { return }
                 if !isUITesting {
+                    try? bgStore.recalculateAutomaticNightsOnce()
                     try? bgStore.runAutomaticWakeDerivation()
                 }
                 let sum = try? bgStore.summary()
