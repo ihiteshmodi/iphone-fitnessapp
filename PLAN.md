@@ -182,7 +182,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
   Files: `ZoneDetailModel.swift`, settings store, `WeeklyZoneBreakdownSheet.swift`, `WhoopDetailPresenters.swift`,
   `WhoopDashboardPresenter.swift`. Feature: `tests/whoop/workout/zone-detail-sheets.feature`.
 
-- [ ] **T9 — Progress mode "Custom": slots, targets, presets (D5, D6, D22).**
+- [x] **T9 — Progress mode "Custom": slots, targets, presets (D5, D6, D22).** `a76597c`
   What: a fifth mode `Custom` after Health, VO2 Max, Max HRV, Reduce RHR. Each slot: from-zone, to-zone, weekly target in
   minutes (1–2000, also shown as hours). Starts at Zones 2–3 = 180 and Zones 4–5 = 30. Presets: **Max Cardiovascular
   Health** (Zone 2 = 150, Zones 4–5 = 30) and **Full Optimization** (Zones 1–3 = 300, Zones 4–5 = 60). Workout cards,
