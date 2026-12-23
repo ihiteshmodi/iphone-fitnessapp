@@ -86,7 +86,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
   zone minutes in `src/modules/whoop/presenter/WhoopDetailPresenters.swift`.
   Feature: `tests/whoop/substrate/sleep-night-detection.feature` (new).
 
-- [ ] **T2 — No half nights, naps work, old nights recalculated (D14, D15, D16).**
+- [x] **T2 — No half nights, naps work, old nights recalculated (D14, D15, D16).** `59e6eaf`
   What:
   - A night is computed once today, so a sync during sleep freezes its end. Work it out again when newer strap data has
     arrived and it was last computed before 13:00 on its wake day. Keep the old result if the new run finds nothing.
