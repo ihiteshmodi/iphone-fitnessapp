@@ -64,7 +64,7 @@ it is flagged asleep. The gap between two sleep runs is by definition not flagge
 `WhoopStore.detectFirmwareSleepWindow` never joins anything and keeps only the longest run. Existing tests passed because
 their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
 
-- [ ] **T1 — Join a night across wake-ups (D11, D12, D13).**
+- [x] **T1 — Join a night across wake-ups (D11, D12, D13).** `2c13233`
   Who/why: the owner's night started hours late and earlier sleep was thrown away.
   What:
   - Inside a gap, `on_wrist != 0` plus a heartbeat counts as worn. Keep the 70% rule, the 10 min minimum run, the tail
