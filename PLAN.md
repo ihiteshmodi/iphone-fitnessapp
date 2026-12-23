@@ -227,7 +227,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
   the past weigh-in test was also fixed for a day that already has a weigh-in. Was: via `scripts/run-ui-tests.sh` (add the `PhaseL` classes; iPhone 15 Pro Max
   only). Fix failures, including old tests that expected text this round changed on purpose. Old classes that need the
   missing seed database stay as they are (owner's earlier decision). Clean up simulators, tick, commit, push.
-- [ ] **SHIP — .ipa with the latest data.** Copy the newest databases from `localdata/` (or newer ones from the owner)
+- [x] **SHIP — .ipa with the latest data.** `output/FitnessApp.ipa` built with the 23 Dec databases; contents checked. Was: copy the newest databases from `localdata/` (or newer ones from the owner)
   into `output/`, move the old ones to the Trash, build the Release `.ipa`, list its contents to confirm the bundled
   files. Final plain-language report: what is in the app, decisions, skipped items, the known limit (blocks more than 4 h
   apart), and that the owner should export from the phone first if it holds newer data.
