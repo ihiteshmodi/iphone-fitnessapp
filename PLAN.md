@@ -1,8 +1,8 @@
-# PLAN.md — Round 5: zone detail sheets, macro bars, HR banner, export fixes
+# PLAN.md — Round 6: sleep joining, export baseline, banner on More, custom trend bands, category ticks, Custom mode
 
-Approved by the owner after Lavish plan v1 and v2 (decisions D1–D4, D2b). This file is the handoff between agents.
-Round 4 (T1–T15 and UI-GATE-1 to 3) is finished and removed from this file; it stays in git history.
-The dark theme, typography and emerald accent stay as they are in every task below.
+Approved by the owner after Lavish plan v1 to v4 (decisions D1–D23 below). This file is the handoff between agents.
+Round 5 is finished and removed from this file; it stays in git history.
+The pitch-black theme, typography and emerald accent stay as they are in every task.
 
 ## Rules for every agent (read first)
 
@@ -10,6 +10,9 @@ The dark theme, typography and emerald accent stay as they are in every task bel
   stop. Do not run agents in parallel on `main`.
 - Order inside a task: `.feature` scenarios (success + failures, real values) → failing XCTest seen failing for the right
   reason → smallest code → whole `swift test` green → `xcodebuild … build` for the simulator green.
+- `xcode-select` points at the Command Line Tools, so prefix builds with
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Run `xcodegen generate` after adding app files.
+- A new `.feature` file must be added to the test target's `exclude` list in `Package.swift`.
 - Domain logic goes in the Swift package under `src/` (no SwiftUI there); screens are in `app/`.
 - **Do not run simulator/UI tests per task.** They run once, in the UI-GATE tasks at the end. Device: iPhone 15 Pro Max
   only. Any simulator run must clean up (`xcrun simctl shutdown all`, quit Simulator, stop leftover xcodebuild).
@@ -18,150 +21,219 @@ The dark theme, typography and emerald accent stay as they are in every task bel
   branches or pull requests. Never rewrite history.
 - Never weaken an approved scenario to make a test pass; ask the owner. If the same failure survives two different
   fixes, stop and explain.
-- **Private data stays off GitHub.** Real databases are in `localdata/` (git-ignored; also `*.sqlite` is ignored). Use
-  them read-only (`sqlite3 -readonly`) for measuring or a manual check; never copy them into the repo, tests or docs,
-  and delete any temporary copy afterwards. Test fixtures must be synthetic.
-- Schema changes: bump the version, add a migration, and test that the owner's real DB (a temp copy of `localdata/`)
-  migrates. (No task in this round needs a schema change.)
-- Plain words in reports; no jargon.
-- Screenshots: never look at them. The owner reviews them in a Lavish gallery and names the ones to fix.
+- **Private data stays off GitHub.** The owner's latest databases are `localdata/fitness-2026-12-23.sqlite` and
+  `localdata/whoop-2026-12-23.sqlite` (git-ignored). Read them with `sqlite3 -readonly`, or work on a temporary copy that
+  you delete afterwards. Never put their values in the repo, tests or docs. Test fixtures are synthetic.
+  Private notes and replay scripts for the sleep tasks are in `localdata/round6/`.
+- Schema changes: bump the version, add a migration, test that the owner's real DB (temp copy) migrates. No task here
+  should need one: new settings are rows in the existing `settings` table.
+- Questions for the owner go on a Lavish page (`npx -y lavish-axi`), not in chat.
+- Plain words in reports; no jargon. Screenshots: never look at them; the owner reviews them in Lavish.
 
-## Decisions already made
+## Decisions (approved)
 
-- **D1** Custom or Rolling-N ranges: the target line is the weekly target × days ÷ 7, rounded to a whole minute
-  (10 days of Zone 2 = 214 min). A 7-day range uses 150 / 50 as is.
-- **D2** Protein, Fat and Carbohydrate targets are the **active Diet Plan's planned grams** (no midpoint, no new setting).
-  Fat also shows its 20–35% calorie bracket as a small grey caption.
-- **D2b** Extra foods logged by the owner **add to the consumed grams** and are listed as "Extras · food"; the target
-  never moves.
-- **D3** Keep the stored HR-banner keys `app_default.hr_banner.<section>` (the `showLiveHrOn…` names in the original
-  spec are labels only; renaming would lose the owner's saved switches).
-- **D4** The export fallback uses the existing section names (`body_measurements`, `lab_draws`, `lab_patterns`);
-  no other section or range field is renamed.
+| ID | Decision |
+|---|---|
+| D1 | "Show on More" is off to start, like Body, Diet and Progress. Stored as `app_default.hr_banner.more`. |
+| D2 | Every metric in Metric Explorer gets `Default \| Custom`; each remembers its own numbers. |
+| D3 | With no draw in the export range, give the newest value of **each marker** on or before the end date. |
+| D4 | `lab_discordances` becomes its own export section. |
+| D5 | A zone slot holds a from–to range of zones (e.g. 2–3). The two slots cannot share a zone. |
+| D6 | In a slot that includes Zone 1, Zone 1 minutes count only during logged or confirmed detected sessions. Zones 2–5 count as today. |
+| D7 | Custom mode switches only show check lines, warnings and deload suggestions. They never change targets. |
+| D8 / D20 | Grey-zone switch stays in Custom mode, **off** by default, ceiling 140 bpm (editable). Built-in modes unchanged. |
+| D9 / D21 | All safety switches in a new Custom mode start off. |
+| D10 | Activity types: Strength, Outside workouts, Post-Meal Walk, Detected cardio; "Cardio / HIIT" only when other cardio exists. |
+| D11 | Fix the sleep joining so wake-ups do not split a night. |
+| D12 | Time inside a joined gap that the strap does not flag "asleep" is Awake. |
+| D13 | Sleep blocks join into one night when the awake time between them is 4 hours or less. |
+| D14 | The latest night is worked out again until it is really over. |
+| D15 | Fix nap suggestions too. |
+| D16 | Recalculate automatic nights once. Nights with a manual edit are never touched. |
+| D17 | Confirmed detected activities save heart rate; fill in the old ones from strap data. |
+| D18 | Built-in modes' Zone 2 label shows the real zone. The grey-zone check stays 140 (130 in Reduce RHR). |
+| D19 / D23 | Activity ticks drive **every** total (sheets, Workout cards, live-workout line, lock screen, Progress target checks), in **every** mode. |
+| D22 | Custom mode starts at Zones 2–3 = 180 min and Zones 4–5 = 30 min. |
 
 ## Tasks
 
-### A. Zone 2 and Zone 4–5 detail sheets (three layers, one shared view)
+### A. Sleep (Section 6 audit approved; do T1 then T2)
 
-Both sheets use the same view, the same pitch-black card style and the same colours. No grey-bordered empty boxes on
-Zone 4–5. Shared files: `app/Screens/Workout/WeeklyZoneBreakdownSheet.swift` (+ new files next to it) and a new pure
-model under `src/modules/whoop/` (range stepping, cumulative points, target met, category shares, row fills and HR
-positions) so everything is tested with `swift test`. Feature: `tests/whoop/workout/zone-detail-sheets.feature`.
-Schema: none. T1 → T2 → T3 are done in that order (same sheet).
+Cause, found on the owner's data: the strap never records `on_wrist` (always NULL), so a second counts as worn only when
+it is flagged asleep. The gap between two sleep runs is by definition not flagged asleep, so
+`WhoopStore.detectFirmwareSleepWindow` never joins anything and keeps only the longest run. Existing tests passed because
+their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
 
-- [x] 65d01da **T1 — Week / date-range switcher and cumulative line chart (Layer 1).**
-  Who/why: the owner wants to look back at any week and see whether the weekly target was met.
+- [ ] **T1 — Join a night across wake-ups (D11, D12, D13).**
+  Who/why: the owner's night started hours late and earlier sleep was thrown away.
   What:
-  - Top bar: `‹ Prev Week` · `YYYY-MM-DD → YYYY-MM-DD` · `Next Week ›` and a **Custom** calendar pill (any week or any
-    date range). Steps follow the configured window (`Mon–Sun`, `Sun–Sat`, `Rolling N Days`); today's window is the start.
-  - Header `X of Y min · MM-DD → MM-DD` and a `✓ Target Met` badge when X ≥ Y.
-  - Cumulative running total as **one straight line from point to point** (not steps): starts at 0 on the first day,
-    one coloured dot per logged session on its day at the running total, straight segments between neighbouring dots,
-    then straight on to the last day at the final total. Dashed horizontal target line labelled `150 min target` /
-    `50 min target` (D1 for non-7-day ranges).
-  - A range with 0 min still draws the frame, the `0` line, the dashed target line, the Prev / Next / Custom bar, and a
-    subtle `No Zone 4–5 minutes logged in this range` (Zone 2: `No Zone 2 minutes …`) below.
-  Examples: sessions of 79 (day 2), 41 (day 4), 32 (day 6) in 12-14 → 12-20 → points 0, 79, 120, 152; header
-  `152 of 150 min · 12-14 → 12-20` with `✓ Target Met`. Prev Week twice moves the dates back 14 days. Custom 12-01 →
-  12-10 → target line 214 min.
-  Failure examples: Custom range with end before start is refused (pickers stop it; the model clamps and tests it); a
-  range with 0 min shows no badge; a load error shows the existing error card and keeps the switcher.
-  The test pins the list of points (day, running total), not a picture.
+  - Inside a gap, `on_wrist != 0` plus a heartbeat counts as worn. Keep the 70% rule, the 10 min minimum run, the tail
+    rule and the meaning of "asleep". Raise the join limit from 45 min to 4 h of awake time.
+  - For automatic nights, time between joined runs that is not flagged asleep (`band_sleep_state != 2`) is Awake in the
+    stages and never counts as sleep. This must hold wherever stages are rebuilt (`stageSleepFromSubstrate`, `"auto"`).
+  - Awake gaps are also left out of night resting HR, HRV, breathing rate and skin temperature, and they stay eligible
+    for Zone minutes (zone counting currently skips the whole saved window).
+  - Manual edits behave exactly as today.
+  Examples (`on_wrist` NULL, heartbeat present):
+  - asleep 21:00–23:00, "up" 23:00–23:16, asleep 23:16–05:00 → night 21:00–05:00; the 16 min are Awake.
+  - asleep 20:00–23:00, awake until 02:00, asleep 02:00–07:00 → one night 20:00–07:00, asleep total excludes the 3 h.
+  - awake exactly 4 h → joined.
+  Failure examples: awake 4 h 05 min → not joined, the longest block wins (known limit); no heartbeat in the gap (strap
+  off) → not joined; `on_wrist = 0` in the gap → not joined; a manual edit is not changed.
+  Check (read-only, real data): `python3 localdata/round6/sleep_replay_4h.py localdata/whoop-2026-12-23.sqlite` shows the
+  expected windows; the two nights the owner named must start where `localdata/round6/sleep-audit.md` says.
+  Files: `src/modules/whoop/substrate/WhoopStore.swift`, `src/modules/whoop/analytics/WhoopSleepAndNapEngine.swift`,
+  zone minutes in `src/modules/whoop/presenter/WhoopDetailPresenters.swift`.
+  Feature: `tests/whoop/substrate/sleep-night-detection.feature` (new).
 
-- [x] d3f7521 **T2 — Proportional stacked source bar and legend (Layer 2).**
-  What: one thin horizontal stacked bar under the chart: **Emerald** = Strength, **Slate grey** = Outside workouts,
-  **Bright blue** = Post-Meal Walk, and one more distinct hue (violet `#A78BFA`) for Cardio / HIIT when present. Legend
-  row underneath: colour dot, name, `%`, `(Xm)`. One shared category-colour function, also used by T3.
-  Percentages are rounded so they add to 100 (largest remainder).
-  Example: 152 min = Strength 79, Outside workouts 41, Post-Meal Walk 32 → 52% / 27% / 21% and legend
-  `Strength 52% (79m) · Outside workouts 27% (41m) · Post-Meal Walk 21% (32m)`.
-  Failure example: a 0-min range draws no bar (only the T1 message).
+- [ ] **T2 — No half nights, naps work, old nights recalculated (D14, D15, D16).**
+  What:
+  - A night is computed once today, so a sync during sleep freezes its end. Work it out again when newer strap data has
+    arrived and it was last computed before 13:00 on its wake day. Keep the old result if the new run finds nothing.
+  - Naps: use the same worn rule as T1 (the nap finder needs `on_wrist == 1` today, so it never fires).
+  - Once after the update, recalculate every automatic night that has strap data, oldest first, off the main thread;
+    remember that it ran. Never touch a day with a row in `sleep_override` (neither its window nor its metrics).
+  Examples: synced at 04:25 (night ends 04:25), synced again at 07:00 with sleep until 05:04 → night ends 05:04.
+  A still, low-heart-rate 40 min block at 14:00 with `on_wrist` NULL → one nap suggestion.
+  Failure examples: no newer data → unchanged; a manually edited day stays byte-for-byte the same after the one-time run;
+  a second app start does not recalculate again; a day with no strap data keeps its stored result.
+  Files: `src/modules/whoop/substrate/WhoopStore.swift`, `app/Support/WhoopBLEManager.swift`.
+  Feature: `tests/whoop/substrate/sleep-night-detection.feature`.
 
-- [x] 0875c12 **T3 — Upgraded session cards (Layer 3).**
-  What: keep the rows (`Date`, `Category`, `Avg · Peak bpm`, `X min`) and add: a **colour-coded left accent border**
-  (same category colour as T2); a **proportional background fill bar** scaled to the longest session in the selected
-  range (79 min = 100%, 32 min ≈ 41%); an **inline HR micro-track** on the right with a dot at Avg bpm and a vertical
-  tick at Peak bpm on the zone's lower–upper bpm range, with the range label.
-  Example: Zone 2 range 120–139 bpm, avg 131, peak 138 → dot at 55%, tick at 95% of the track.
-  Failure example: a row without avg/peak (time outside workouts) hides the micro-track; the rest of the row still shows.
+### B. Small fixes
 
-### B. Diet, banner, exports
+- [ ] **T3 — Confirmed activities keep their heart rate; honest Zone 2 label (D17, D18).**
+  What: accepting a detected activity (`acceptWorkoutProposal`) saves no average/peak HR today, so the grey-zone check
+  can never see it. Compute avg, peak and zone seconds from the strap data for the session's times (also when its times
+  are edited), and fill in once the saved non-lifting sessions that have none. Zone sheets must not count a session
+  twice. Progress (rule line and hero card) shows "Zone 2 (floor–ceiling bpm)" from the owner's zones; the grey-zone
+  numbers stay 140 / 130.
+  Examples: a 20 min walk with samples averaging 121, peak 134 → saved as 121 / 134; zones 118–134 → label
+  "Zone 2 (118–134 bpm)".
+  Failure examples: no strap data for those times → heart rate stays empty, the session is still saved; a session that
+  already has heart rate is not changed; zone totals are the same before and after the fill-in.
+  Files: `src/modules/whoop/workout/WorkoutSessionAndHiitController.swift`, `WhoopCoachingEngine.swift`,
+  `app/Screens/Progress/WhoopCoachingViews.swift`. Feature: `tests/whoop/workout/detected-activity.feature`.
 
-- [x] a917f88 **T4 — Diet → Daily targets: Protein, Carbohydrates and Fat match Fiber (D2, D2b).**
-  Who/why: Fiber shows `x / y g` with a bar; the other three show grams only.
-  What: each of the three rows shows `consumed / target g` and the same progress track under the header; all four rows
-  stay collapsed by default and open to the per-food gram list (planned foods first, then "Extras · food"). Target =
-  the active plan's planned grams for that nutrient (D2). Fat also shows the caption `bracket 53–93 g (20–35% of
-  calories)` using the existing `DietTargets.evaluate` range. Bar colours as Fiber: amber below target, green at or
-  above. Extras add to consumed (D2b). Applies everywhere `DailyTargetsSectionsView` is used (Today, Diet Plan,
-  Recipes); on "Planned daily targets" eaten = planned, so bars are full.
-  Example: plan with 207 g protein, eaten foods give 150 g → `150 / 207 g`, 72% bar; 18 g more from an extra → `168 / 207 g`.
-  Failure examples: a plan with 0 g of a nutrient shows `x g` with no bar (no divide by zero); no active plan → rows
-  keep today's grams-only look.
-  Files: `src/modules/diet/meal-profile/MealProfileEvaluator.swift` (`DailyMacroBreakdownRow` gets `target`),
-  `app/Screens/Diet/DailyTargetsView.swift` (pass the target into `expandableBar`).
-  Feature: `tests/diet/daily-targets/daily-targets-macros.feature`.
+- [ ] **T4 — AI export: each marker's latest value, never a bare empty list (D3, D4).**
+  Who/why: the fallback takes only the last draw, which may hold one marker (or none after the marker filter).
+  What:
+  - A draw inside the range → only the draws inside it, untagged (as today).
+  - No draw inside → for every marker, its newest result on or before the end date, grouped by draw date; each group
+    tagged `"as_of_date"` and `"outside_export_window": true`. Apply the marker choice (all / out-of-optimal /
+    hand-picked) to those newest results.
+  - `lab_discordances` is a top-level section of its own, removed from `lab_patterns`.
+  - When there are no named patterns or discordances, the section says so in words with the date of the data it used.
+    A section with nothing at all on or before the end date is `{"note": "Nothing recorded on or before YYYY-MM-DD"}`.
+  - Update the file's guide text. `body_measurements` already works; only its empty case changes.
+  Examples: range 12-15 → 12-20; draw 11-28 has markers A, B; draw 12-04 has marker C → `lab_draws` holds A and B under
+  `as_of_date` 2026-11-28 and C under 2026-12-04. A draw on 12-17 → only that draw, no tags.
+  Failure examples: "Only out-of-optimal" with optimal C and high A → A only; only draws after the end date → note;
+  marker A in two older draws → only the newer value.
+  Files: `src/modules/data/ai-analysis-export/`. Feature: `tests/data/ai-analysis-export/ai-analysis-export.feature`
+  (+ golden under `tests/golden/`).
 
-- [x] c25a86e **T5 — Live HR banner: one root overlay, same toggle keys (D3).**
-  What: the banner lives on the root container (`MainTabs` in `app/FitnessApp.swift`) and shows on Workout, Body, Diet
-  and Progress **only while a workout is active**; hidden when none runs; never on More. Prove with a test that the
-  switches in Profiles & Defaults and the banner read and write the **same stored keys** through one shared key
-  function (`HrBannerSettings.key`), so a changed switch shows on the next tab change without a restart.
-  Example: workout running, Diet switch on → banner on Diet; turn Diet off in Profiles & Defaults → Diet shows none,
-  Body (still on) does.
-  Failure example: no workout running → no banner on any tab whatever the switches say.
-  Files: `app/Screens/Workout/LiveHeartRateBanner.swift`, `app/FitnessApp.swift`,
-  `src/shared/settings/AppDefaultsStore.swift`, `app/Screens/More/AppDefaultsView.swift`. Tests next to
-  `tests/whoop/workout/HrBannerTests.swift`; scenarios at the end of the two existing HR-banner feature files.
+- [ ] **T5 — Live HR banner on More (D1).**
+  What: add "Show on More" next to the other switches in Profiles & Defaults; the banner shows on More while a workout is
+  active. This replaces the earlier rule "never on More".
+  Examples: workout running, More switch on → banner on More; off → none on More, other tabs unchanged.
+  Failure example: no workout running → no banner anywhere, whatever the switches say.
+  Files: `src/shared/settings/AppDefaultsStore.swift` (`HrBannerSection.more`, tab index 4),
+  `app/Screens/More/AppDefaultsView.swift`. Tests: `tests/whoop/workout/HrBannerTests.swift`; scenarios in
+  `tests/settings/app-defaults/app-defaults.feature`.
 
-- [x] c944a8d **T6 — Unified export: baseline snapshot fallback (D4).**
-  What: time-series sections stay strictly inside the chosen range. For `body_measurements`, `lab_draws` and
-  `lab_patterns` (discordances sit inside it): all entries inside the range when any exist; if **none** are inside,
-  use the **latest snapshot on or before the end date**, tagged `"as_of_date": "YYYY-MM-DD"` and
-  `"outside_export_window": true`. If nothing exists even before the end date the section is empty with no tag. The
-  guide at the top of the file explains the two tags in plain words.
-  Examples: range 12-15 → 12-20, last blood draw 11-02 → `lab_draws` holds the 11-02 draw with
-  `"as_of_date": "2026-11-02"`, `"outside_export_window": true`; a draw on 12-17 → only that draw, no tags.
-  Failure example: the only draw is dated after the end date → empty section.
-  Files: `src/modules/data/ai-analysis-export/AiAnalysisExportService.swift`, `BloodworkExport.swift`.
-  Feature: `tests/data/ai-analysis-export/ai-analysis-export.feature` (+ golden under `tests/golden/ai-analysis-export`).
+- [ ] **T6 — `Default | Custom` band on Metric Explorer (D2).**
+  What: a `Default | Custom` switch on the daily trend chart for every metric. Custom shows two editable limits,
+  prefilled with the current default band. Mode and limits are saved per metric (settings key
+  `app_default.trend_band.<metricId>`); temperature limits are stored in °C. Default keeps today's 28-day band.
+  Examples: Total Sleep, Custom, lower 5.0, upper 8.0 → lines at 5.0 h and 8.0 h, still there after reopening the app;
+  back to Default → 28-day band, 5.0 / 8.0 remembered. Skin temperature limits convert when °C/°F changes.
+  Failure examples: lower ≥ upper → refused "Lower must be below upper", old limits kept; a metric with too little data
+  for a default band opens Custom with empty fields; changing one metric leaves the others alone.
+  Files: `app/Screens/Body/WhoopBreatheAndExplorerViews.swift`, a small model under `src/modules/whoop/presenter/`.
+  Feature: `tests/whoop/presenter/metric-trend-bands.feature` (new).
 
-- [x] 00c1885 **T7 — Food JSON import: template and agent-filled files, exact error messages.**
-  What: `_help`, `schema_version` and any other metadata key are ignored, never rejected; optional numbers accept
-  `140` and `31.0` alike; when a file fails, the alert names the **exact field path and the type mismatch**
-  (e.g. `foods[1].fat: expected a number, found text "lots"`) instead of a generic message.
-  Examples: a file with `_help`, `schema_version` and foods holding `220` and `27.6` imports; `foods[1].fat` set to
-  `"lots"` → alert `foods[1].fat: expected a number, found text "lots"`.
-  Failure examples: a file that is not JSON says so with the position reported by the parser; a missing required
-  field keeps today's message.
-  Files: `src/modules/diet/food-library/FoodDietJsonService.swift`, `FoodJsonSchema.swift`, error display in
-  `app/Screens/Diet/DietFoodsView.swift`. Feature: end of `tests/diet/food-json/plan-export-and-food-import.feature`.
-  Fixtures are synthetic: the exported blank template and a hand-made "agent-filled" copy.
+### C. Zone slots, ticks and Custom mode (T7 → T10 in order)
 
-## Final gate (separate agent, only when T1–T7 are all `[x]`)
+- [ ] **T7 — Refactor only: cards and sheets read "slots".**
+  Replace the fixed Zone 2 / Zone 4–5 (`WeeklyZoneFocus`, the `150` / `50` literals, card titles and bpm ranges) with two
+  slot definitions (zone range, weekly target) used by the Workout cards, their sheets, the live-workout line, the lock
+  screen and Progress. Built-in modes give Zone 2 / 150 and Zone 4–5 / 50. Nothing looks or counts differently.
+  Commit as `refactor:`. Files: `src/modules/whoop/zone-detail/`, `coaching/`, `workout/`, `presenter/`,
+  `app/Screens/Workout/`, `app/Screens/Progress/`.
 
-- [x] 6e6cc21 **UI-GATE-1 — Screenshot tour + Lavish review.** _(tour run on a copy of the real data, 18 shots reviewed by the owner in the Lavish gallery: approved, nothing to fix)_ New `PhaseKTourUITests` (short tests, each < 3 min, own screen):
-  Zone 2 and Zone 4–5 sheets (this week, previous week, empty week, Custom range), Diet Daily targets (four rows
-  collapsed, one open), HR banner on Body / Diet / Progress during a running workout. Run on a copy of the owner's real
-  data. Export screenshots into the session folder, build a Lavish gallery (relative image paths), and wait on
-  `npx -y lavish-axi poll`. **Do not look at screenshots**; fix only those the owner marks.
-- [x] 016319b **UI-GATE-2 — Acceptance UI tests.** `PhaseKUITests`: Prev Week changes the dates and totals; the HR banner shows
-  on Diet while a workout runs and is gone when it ends. Also check that nothing about the zones is fixed: after a
-  change of age, a new tested max heart rate (e.g. a 3-minute or 2-minute max test), or hand-set zone bounds, the
-  Zone 2 and Zone 4–5 sheets show the new bpm range on every card's heart-rate track (e.g. `120–139 bpm` becomes the
-  new range), and the Zone 2 / Zone 4–5 totals are counted with the new bounds. The zone calculation itself is already
-  covered by `swift test`; this is the check that the screens pick the change up.
-- [x] c77cd07 **UI-GATE-3 — Full simulator suite** _(run once on a copy of the real data: 88 tests, 38 failed, all in old classes that need the missing `output/fitness.seed.sqlite` (the owner has no spreadsheet or seed any more) or the demo diet, which cannot replace the real plan. Owner agreed to leave those old tests as they are. All of PhaseB, C, E, F, H, I and K pass.)_ via `scripts/run-ui-tests.sh` (iPhone 15 Pro Max only); fix failures
-  (including old tests that expected text this round changed on purpose), clean up simulators, tick the UI-GATE tasks,
-  commit and push. **Carried over from Round 4:** also run it on the real seed database and with
-  `output/labs-catalogue.json` present (22 old failures last time came from the missing seed and catalogue, not from
-  code). Then the final plain-language report: what is in the app, decisions, skipped items, open questions.
+- [ ] **T8 — Tick which activities count, and Summarize by Category (D10, D19, D23).**
+  Who/why: the owner judges his weekly target on the activities he chooses (e.g. without post-meal walks).
+  What:
+  - Each slot sheet has tick boxes for Strength, Outside workouts, Post-Meal Walk, Detected cardio, and "Cardio / HIIT"
+    only when other cardio exists. All ticked to start. Remembered per slot.
+  - Only ticked activities count, everywhere: sheet header, `✓ Target Met`, line chart, source bar, list, Workout card,
+    live-workout line, lock screen, Progress target lines and rings. In every mode. Live workout minutes follow the tick
+    of their type.
+  - A card with something unticked says so, e.g. "1 type off".
+  - `Summarize by Category` (off each time the sheet opens): one card per ticked type with total minutes, entry count,
+    minute-weighted average bpm and peak bpm.
+  - Other checks that are not targets (aerobic ceiling, spacing, progression) still count everything.
+  Examples: Strength 120, Outside 45, Walk 40, Detected 20, target 180 → 225, target met; untick Walk → 185, met;
+  untick Outside → 140, not met, card "140/180m · 2 types off". Summary: 6 outside entries → "Outside workouts
+  (6 entries) · 96 min · Avg 121 · Peak 134".
+  Failure examples: everything unticked → 0 with "No ticked activity has minutes in this range"; a ticked type with no
+  minutes adds no card; rows without heart rate show "—" and are left out of the average.
+  Files: `ZoneDetailModel.swift`, settings store, `WeeklyZoneBreakdownSheet.swift`, `WhoopDetailPresenters.swift`,
+  `WhoopDashboardPresenter.swift`. Feature: `tests/whoop/workout/zone-detail-sheets.feature`.
 
-## Parked for later (not part of this round)
+- [ ] **T9 — Progress mode "Custom": slots, targets, presets (D5, D6, D22).**
+  What: a fifth mode `Custom` after Health, VO2 Max, Max HRV, Reduce RHR. Each slot: from-zone, to-zone, weekly target in
+  minutes (1–2000, also shown as hours). Starts at Zones 2–3 = 180 and Zones 4–5 = 30. Presets: **Max Cardiovascular
+  Health** (Zone 2 = 150, Zones 4–5 = 30) and **Full Optimization** (Zones 1–3 = 300, Zones 4–5 = 60). Workout cards,
+  sheets, live-workout line, lock screen and Progress show the slot's title ("Zone 2–3"), bpm range and target. Ranges
+  other than 7 days scale the target (× days ÷ 7). Zone 1 counts only inside sessions (D6); the minute query must start
+  at Zone 1 when a slot needs it. Custom setup is remembered when switching modes; built-in modes stay 150 / 50.
+  Examples: Zones 1–3 at 300 → Workout card "Zone 1–3 42/300m"; 10-day range → 429; switch to Health → 150 and 50.
+  Failure examples: target 0 or 2001, from-zone above to-zone, or slots sharing a zone → Save refused with a short
+  message; Zone 1 heart rate outside any session adds nothing.
+  Files: `AppDefaultsStore.swift` (mode + settings), coaching engine, presenters,
+  `app/Screens/Progress/`, `app/Screens/Workout/`. Feature: `tests/whoop/coaching/custom-mode.feature` (new).
 
-- Database pruning / roll-up: notes and measurements in
+- [ ] **T10 — Custom mode safety switches (D7, D8, D9, D20, D21).**
+  What: switches inside Custom, all off to start. Each shows the same check line as its built-in mode and never changes
+  targets.
+  - General Health: grey-zone drift ceiling (bpm, default 140) · 80/20 split + 5% weekly cap · 1:2 load spacing ·
+    intervals away from heavy leg days · Red Recovery override (3+ Red / 4–6 week deload suggestion).
+  - VO2 Max: >85% HRmax 3×/week (Slot 2 ticked minutes against Slot 2 target) · aerobic ceiling ≤ 7.0 h/week ·
+    10K (180−age) limiter split.
+  - Max HRV: 1.5–3 h Z3–5 long run not counted as grey zone · 4-day HRV rebound stage · more than 2 rest days → flush
+    alert.
+  - Reduce RHR: step-scaled 110–130 bpm · caffeine ≤ 100 mg before 12:00 · 3-week cycle (week 3 = half, suggestion only).
+  The two slot target lines always show.
+  Examples: grey zone on at 140, easy session averaging 146 → "1 session(s)"; off → no line, no warning.
+  Failure examples: all off → only the two target lines, no warnings, no deload banner; a switch never changes a target;
+  built-in modes are unaffected by Custom switches.
+  Files: `WhoopCoachingEngine.swift`, `AppDefaultsStore.swift`, `app/Screens/Progress/`.
+  Feature: `tests/whoop/coaching/custom-mode.feature`.
+
+## Final gate (separate agent, only when T1–T10 are all `[x]`)
+
+- [ ] **UI-GATE-1 — Screenshot tour + Lavish review.** New `PhaseLTourUITests` (short tests, each < 3 min): sleep screen
+  for a joined night, More with the banner and the new switch, Metric Explorer Default and Custom, both zone sheets with
+  ticks and Summarize, Workout cards with "types off", Progress Custom mode with presets and switches, export screen. Run
+  on a temporary copy of the latest real data. Screenshots go into the session folder and a Lavish gallery; wait on
+  `npx -y lavish-axi poll`; fix only what the owner marks.
+- [ ] **UI-GATE-2 — Acceptance UI tests.** `PhaseLUITests`: unticking a type changes the Workout card; a Custom preset
+  changes both cards' titles and targets; a Custom band survives an app restart; the More banner appears during a running
+  workout and goes when it ends.
+- [ ] **UI-GATE-3 — Full simulator suite** via `scripts/run-ui-tests.sh` (add the `PhaseL` classes; iPhone 15 Pro Max
+  only). Fix failures, including old tests that expected text this round changed on purpose. Old classes that need the
+  missing seed database stay as they are (owner's earlier decision). Clean up simulators, tick, commit, push.
+- [ ] **SHIP — .ipa with the latest data.** Copy the newest databases from `localdata/` (or newer ones from the owner)
+  into `output/`, move the old ones to the Trash, build the Release `.ipa`, list its contents to confirm the bundled
+  files. Final plain-language report: what is in the app, decisions, skipped items, the known limit (blocks more than 4 h
+  apart), and that the owner should export from the phone first if it holds newer data.
+
+## Parked (not part of this round)
+
+- Database pruning / roll-up:
   [docs/design/database-size/optimization-notes.md](docs/design/database-size/optimization-notes.md). Do not start
   without the owner asking.
-- Wireless battery pack (`GET_BATTERY_PACK_INFO 0x97`): status Partial (command built, never sent, reply not decoded,
-  charge units not yet mapped to %). Skipped by the owner for now.
-- "Rich Notification Banner Extraction" from the original request: the owner gave no detail; ask before any work.
+- Wireless battery pack (`GET_BATTERY_PACK_INFO 0x97`): Partial, skipped by the owner for now.
+- "Rich Notification Banner Extraction": no detail given; ask before any work.
