@@ -93,8 +93,9 @@ public struct WhoopCoachingInput: Equatable, Sendable {
     public var targetWakeHm: String
     public var wakeDriftMinutes: Int?
     public var oneMileTrialMaxHr: Int?
-    public var weeklyZone2Min: Double
-    public var weeklyZone4And5Min: Double
+    public var zoneSlots: ZoneSlots
+    public var weeklyFirstSlotMin: Double
+    public var weeklySecondSlotMin: Double
     public var weeklyTotalCardioMin: Double
     public var priorWeekCardioMin: Double
     public var weeklyLiftingMin: Double
@@ -134,8 +135,9 @@ public struct WhoopCoachingInput: Equatable, Sendable {
         targetWakeHm: String = "07:00",
         wakeDriftMinutes: Int? = nil,
         oneMileTrialMaxHr: Int? = nil,
-        weeklyZone2Min: Double = 0,
-        weeklyZone4And5Min: Double = 0,
+        zoneSlots: ZoneSlots = .builtIn,
+        weeklyFirstSlotMin: Double = 0,
+        weeklySecondSlotMin: Double = 0,
         weeklyTotalCardioMin: Double = 0,
         priorWeekCardioMin: Double = 0,
         weeklyLiftingMin: Double = 0,
@@ -173,8 +175,9 @@ public struct WhoopCoachingInput: Equatable, Sendable {
         self.targetWakeHm = targetWakeHm
         self.wakeDriftMinutes = wakeDriftMinutes
         self.oneMileTrialMaxHr = oneMileTrialMaxHr
-        self.weeklyZone2Min = weeklyZone2Min
-        self.weeklyZone4And5Min = weeklyZone4And5Min
+        self.zoneSlots = zoneSlots
+        self.weeklyFirstSlotMin = weeklyFirstSlotMin
+        self.weeklySecondSlotMin = weeklySecondSlotMin
         self.weeklyTotalCardioMin = weeklyTotalCardioMin
         self.priorWeekCardioMin = priorWeekCardioMin
         self.weeklyLiftingMin = weeklyLiftingMin
@@ -198,9 +201,13 @@ public struct WhoopCoachingInput: Equatable, Sendable {
 
 public struct WhoopCoachingEvaluation: Equatable, Sendable {
     public let activeMode: WhoopCoachingMode
-    public let zone2Label: String
+    public let slots: ZoneSlots
+    public let firstSlotMinutes: Int
+    public let secondSlotMinutes: Int
+    /// The first slot's title with the owner's bpm range, e.g. "Zone 2 (118–134 bpm)".
+    public let firstSlotLabel: String
     public let grayZoneCeilingBpm: Int
-    public let zone2WeeklyMinimumMet: Bool
+    public let firstSlotMet: Bool
     public let grayZoneSessionCount: Int
     public let intensitySplitTarget: WhoopIntensitySplit
     public let weeklyProgressionExceeded: Bool
@@ -280,7 +287,8 @@ public enum WhoopCoachingEngine {
 
         // 1. Gray-zone ceiling (`140 bpm`, `130` in Reducing RHR)
         let z2Ceiling = (input.mode == .reducingRhr) ? 130 : 140
-        let z2Met = input.weeklyZone2Min >= 150.0
+        let firstSlot = input.zoneSlots.first
+        let firstMet = input.weeklyFirstSlotMin >= Double(firstSlot.weeklyTargetMinutes)
 
         // 2. Gray-Zone Drift check (exempting weekly 90–180m Zone 3–5 long run in Maximizing HRV mode)
         var grayCount = 0
@@ -388,7 +396,8 @@ public enum WhoopCoachingEngine {
 
         // 9. Mode A (`Maximizing VO2 Max`) checks
         let promptMile = (input.mode == .maximizingVo2Max && input.oneMileTrialMaxHr == nil)
-        let vo2HiMet = (input.mode == .maximizingVo2Max) ? (input.weeklyZone4And5Min >= 50.0) : false
+        let vo2HiMet = input.mode == .maximizingVo2Max
+            && input.weeklySecondSlotMin >= Double(input.zoneSlots.second.weeklyTargetMinutes)
         let ceilingExceeded = (input.mode == .maximizingVo2Max && input.weeklyTotalCardioMin > 420.0)
         if ceilingExceeded {
             notes.append("Maximizing VO2 Max 7h/week ceiling exceeded (\(Int(input.weeklyTotalCardioMin)) min) — cap aerobic volume to protect lean mass & hormones.")
@@ -443,9 +452,15 @@ public enum WhoopCoachingEngine {
 
         return WhoopCoachingEvaluation(
             activeMode: input.mode,
-            zone2Label: input.zones.map { "Zone 2 (\($0.boundsBpm[1])–\($0.boundsBpm[2] - 1) bpm)" } ?? "Zone 2",
+            slots: input.zoneSlots,
+            firstSlotMinutes: Int(input.weeklyFirstSlotMin.rounded()),
+            secondSlotMinutes: Int(input.weeklySecondSlotMin.rounded()),
+            firstSlotLabel: input.zones.map { zones in
+                let range = firstSlot.bpmRange(zones: zones)
+                return "\(firstSlot.title) (\(range.lowerBound)–\(range.upperBound) bpm)"
+            } ?? firstSlot.title,
             grayZoneCeilingBpm: z2Ceiling,
-            zone2WeeklyMinimumMet: z2Met,
+            firstSlotMet: firstMet,
             grayZoneSessionCount: grayCount,
             intensitySplitTarget: split,
             weeklyProgressionExceeded: progressionExceeded,

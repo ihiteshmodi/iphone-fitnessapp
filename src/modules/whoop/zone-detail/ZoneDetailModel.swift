@@ -1,22 +1,5 @@
 import Foundation
 
-public enum WeeklyZoneFocus: String, Identifiable, CaseIterable, Sendable {
-    case zone2, zone4And5
-
-    public var id: String { rawValue }
-    public var title: String { self == .zone2 ? "Zone 2" : "Zone 4–5" }
-    public var target: Int { self == .zone2 ? 150 : 50 }
-
-    /// Zone 2 runs from its floor to one below the Zone 3 floor; Zone 4–5 from the Zone 4 floor to max heart rate.
-    public func bpmRange(zones: WhoopTrainingZones) -> ClosedRange<Int> {
-        let bounds = zones.boundsBpm
-        func floor(_ index: Int, fallback: Int) -> Int { bounds.count > index ? bounds[index] : fallback }
-        let lower = self == .zone2 ? floor(1, fallback: 100) : floor(3, fallback: 150)
-        let upper = self == .zone2 ? floor(2, fallback: lower + 20) - 1 : zones.maxHrBpm
-        return lower...max(lower + 1, upper)
-    }
-}
-
 /// Where a zone minute came from. Order here is the order of the stacked bar and the legend.
 public enum ZoneSourceCategory: CaseIterable, Equatable, Sendable {
     case strength, outsideWorkouts, postMealWalk, cardio
@@ -90,9 +73,9 @@ public struct ZoneCategoryShare: Equatable, Sendable {
     public var legend: String { "\(category.title) \(percent)% (\(minutes)m)" }
 }
 
-/// Everything the Zone 2 / Zone 4–5 detail sheets draw, computed without any view.
+/// Everything the weekly zone detail sheets draw, computed without any view.
 public struct ZoneDetailModel: Equatable, Sendable {
-    public let focus: WeeklyZoneFocus
+    public let focus: ZoneSlot
     public let range: ZoneDateRange
     public let totalMinutes: Int
     public let targetMinutes: Int
@@ -105,7 +88,7 @@ public struct ZoneDetailModel: Equatable, Sendable {
     public var legend: [String] { shares.map(\.legend) }
     public var emptyMessage: String { "No \(focus.title) minutes logged in this range" }
 
-    public static func build(focus: WeeklyZoneFocus, range: ZoneDateRange, rows: [WeeklyZoneContribution]) -> ZoneDetailModel {
+    public static func build(focus: ZoneSlot, range: ZoneDateRange, rows: [WeeklyZoneContribution]) -> ZoneDetailModel {
         let sorted = rows.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
         var running = 0
         var points = [ZoneLinePoint(day: range.start, runningTotal: 0, isSession: false, category: nil)]
@@ -116,7 +99,7 @@ public struct ZoneDetailModel: Equatable, Sendable {
         if points.last?.day != range.end {
             points.append(ZoneLinePoint(day: range.end, runningTotal: running, isSession: false, category: nil))
         }
-        let target = Int((Double(focus.target) * Double(range.dayCount) / 7).rounded())
+        let target = Int((Double(focus.weeklyTargetMinutes) * Double(range.dayCount) / 7).rounded())
         return ZoneDetailModel(focus: focus, range: range, totalMinutes: running, targetMinutes: target,
                                linePoints: points, shares: shares(of: sorted))
     }
@@ -154,7 +137,7 @@ public struct ZoneSessionCard: Identifiable, Equatable, Sendable {
     public let fill: Double
     public let hrTrack: ZoneHrTrack?
 
-    public static func cards(rows: [WeeklyZoneContribution], focus: WeeklyZoneFocus, zones: WhoopTrainingZones) -> [ZoneSessionCard] {
+    public static func cards(rows: [WeeklyZoneContribution], focus: ZoneSlot, zones: WhoopTrainingZones) -> [ZoneSessionCard] {
         let longest = max(1, rows.map(\.minutes).max() ?? 1)
         let bounds = focus.bpmRange(zones: zones)
         return rows.map { row in

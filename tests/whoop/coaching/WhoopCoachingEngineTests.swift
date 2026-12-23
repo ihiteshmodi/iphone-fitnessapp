@@ -97,7 +97,7 @@ final class WhoopCoachingEngineTests: XCTestCase {
             mode: .maximizingVo2Max,
             vo2Limiter: .anaerobicBattery,
             oneMileTrialMaxHr: nil,
-            weeklyZone4And5Min: 55,
+            weeklySecondSlotMin: 55,
             weeklyTotalCardioMin: 450
         ))
         XCTAssertEqual(modeA.intensitySplitTarget, WhoopIntensitySplit(easyPct: 60, moderateOrAnaerobicPct: 30, hardOrSprintPct: 10))

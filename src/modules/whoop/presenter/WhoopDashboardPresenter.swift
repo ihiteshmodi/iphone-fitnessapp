@@ -66,8 +66,6 @@ public struct WhoopCoachingSeriesPoint: Identifiable, Equatable, Sendable {
 public struct WhoopCoachingDashboardViewModel: Equatable, Sendable {
     public let evaluation: WhoopCoachingEvaluation
     public let evaluationsByMode: [WhoopCoachingMode: WhoopCoachingEvaluation]
-    public let weeklyZone2Minutes: Int
-    public let weeklyZone4And5Minutes: Int
     public let weeklyZoneHeaderTitle: String
     public let weeklyZoneWindowLabel: String
     public let weeklyCycleKey: String
@@ -190,8 +188,10 @@ public enum WhoopDashboardPresenter {
             .filter { $0.performedOn >= priorWeekStart && $0.performedOn <= priorWeekEnd }
             .reduce(0.0) { $0 + Double(max(0, ($1.endTs ?? $1.startTs) - $1.startTs)) / 60.0 }
         let weeklyCardioMin = weekCardio.reduce(0.0) { $0 + Double(max(0, ($1.endTs ?? $1.startTs) - $1.startTs)) / 60.0 }
-        let weeklyZ2MinFromSessions = weekCardio.reduce(0.0) { $0 + Double($1.zoneSeconds[2]) / 60.0 }
-        let weeklyZ45MinFromSessions = weekCardio.reduce(0.0) { $0 + Double($1.zoneSeconds[4] + $1.zoneSeconds[5]) / 60.0 }
+        let slots = ZoneSlots.builtIn
+        func sessionMinutes(in slot: ZoneSlot) -> Double {
+            weekCardio.reduce(0.0) { $0 + Double(slot.seconds(in: $1.zoneSeconds)) / 60.0 }
+        }
 
         guard let whoopDb else {
             let zones = WhoopReadinessAndStrainEngine.trainingZones(
@@ -205,8 +205,9 @@ public enum WhoopDashboardPresenter {
                 sleepEnduranceHours: defaults.sleepEnduranceHours,
                 targetWakeHm: defaults.targetWakeHm,
                 oneMileTrialMaxHr: defaults.oneMileTrialMaxHr,
-                weeklyZone2Min: weeklyZ2MinFromSessions,
-                weeklyZone4And5Min: weeklyZ45MinFromSessions,
+                zoneSlots: slots,
+                weeklyFirstSlotMin: sessionMinutes(in: slots.first),
+                weeklySecondSlotMin: sessionMinutes(in: slots.second),
                 weeklyTotalCardioMin: weeklyCardioMin,
                 priorWeekCardioMin: priorCardioMin,
                 weeklyLiftingMin: weeklyLiftingMin,
@@ -255,8 +256,6 @@ public enum WhoopDashboardPresenter {
                 coaching: WhoopCoachingDashboardViewModel(
                     evaluation: eval,
                     evaluationsByMode: byMode,
-                    weeklyZone2Minutes: Int(weeklyZ2MinFromSessions.rounded()),
-                    weeklyZone4And5Minutes: Int(weeklyZ45MinFromSessions.rounded()),
                     weeklyZoneHeaderTitle: weekSpan.headerTitle,
                     weeklyZoneWindowLabel: winLbl,
                     weeklyCycleKey: weekSpan.cycleKey,
@@ -461,10 +460,10 @@ public enum WhoopDashboardPresenter {
 
         let trueZoneSummary = try WhoopDetailPresenters.trueWeeklyZoneMinutes(
             whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: ISODate(scoredDayId) ?? day,
-            zones: zones, window: defaults.weeklyWindow, calendar: calendar
+            zones: zones, slots: slots, window: defaults.weeklyWindow, calendar: calendar
         )
-        let resolvedWeeklyZ2 = Double(trueZoneSummary.zone2Minutes)
-        let resolvedWeeklyZ45 = Double(trueZoneSummary.zone4And5Minutes)
+        let resolvedFirstSlot = Double(trueZoneSummary.first)
+        let resolvedSecondSlot = Double(trueZoneSummary.second)
 
         var dayStrain: [ISODate: Double] = [:]
         for (id, metrics) in byDate {
@@ -492,9 +491,10 @@ public enum WhoopDashboardPresenter {
             targetWakeHm: defaults.targetWakeHm,
             wakeDriftMinutes: wakeReport.weekendDriftMinutes,
             oneMileTrialMaxHr: defaults.oneMileTrialMaxHr,
-            weeklyZone2Min: resolvedWeeklyZ2,
-            weeklyZone4And5Min: resolvedWeeklyZ45,
-            weeklyTotalCardioMin: max(weeklyCardioMin, resolvedWeeklyZ2 + resolvedWeeklyZ45),
+            zoneSlots: slots,
+            weeklyFirstSlotMin: resolvedFirstSlot,
+            weeklySecondSlotMin: resolvedSecondSlot,
+            weeklyTotalCardioMin: max(weeklyCardioMin, resolvedFirstSlot + resolvedSecondSlot),
             priorWeekCardioMin: priorCardioMin,
             weeklyLiftingMin: weeklyLiftingMin,
             recentCardioSessions: weekCardio.map {
@@ -741,8 +741,6 @@ public enum WhoopDashboardPresenter {
             coaching: WhoopCoachingDashboardViewModel(
                 evaluation: coachEval,
                 evaluationsByMode: evaluationsByMode,
-                weeklyZone2Minutes: trueZoneSummary.zone2Minutes,
-                weeklyZone4And5Minutes: trueZoneSummary.zone4And5Minutes,
                 weeklyZoneHeaderTitle: weekSpan.headerTitle,
                 weeklyZoneWindowLabel: trueZoneSummary.windowLabel,
                 weeklyCycleKey: weekSpan.cycleKey,

@@ -205,7 +205,7 @@ struct WhoopCoachingSection: View {
             }
             switch ev.activeMode {
             case .generalHealth:
-                ruleLine(ev.zone2Label, value: "\(snap.coaching.weeklyZone2Minutes)/150m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.zone2WeeklyMinimumMet)
+                ruleLine(ev.firstSlotLabel, value: "\(ev.firstSlotMinutes)/\(ev.slots.first.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.firstSlotMet)
                 ruleLine("Gray-zone drift (>\(ev.grayZoneCeilingBpm) bpm)", value: "\(ev.grayZoneSessionCount) session(s)", ok: ev.grayZoneSessionCount == 0)
                 ruleLine("Split & +5% weekly cap", value: "80/20 · \(ev.weeklyProgressionExceeded ? ">+5% warn" : "≤+5% ✓")", ok: !ev.weeklyProgressionExceeded)
                 ruleLine("Order & 1:2 load spacing", value: spacingText(ev), status: ev.loadSpacingStatus)
@@ -213,7 +213,7 @@ struct WhoopCoachingSection: View {
                 ruleLine("Red Recovery Override", value: ev.keepNormalStrainOverride ? "1 Red + sleep/meal → Normal targets" : (ev.deloadRecommended ? "Deload recommended (3+ Red / 4–6wk)" : "Standby (<3 Red)"), ok: !ev.deloadRecommended)
             case .maximizingVo2Max:
                 let sp = ev.intensitySplitTarget
-                ruleLine(">85% HRmax (3×/wk)", value: "\(snap.coaching.weeklyZone4And5Minutes)/50m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.vo2WeeklyHighIntensityMet)
+                ruleLine(">85% HRmax (3×/wk)", value: "\(ev.secondSlotMinutes)/\(ev.slots.second.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.vo2WeeklyHighIntensityMet)
                 ruleLine("Aerobic ceiling", value: ev.weeklyCardioCeilingExceeded ? ">7.0 h/wk exceeded" : "≤7.0 h/wk respected ✓", ok: !ev.weeklyCardioCeilingExceeded)
                 ruleLine("10K (<180−age) limiter split", value: "\(sp.easyPct)% Z2 / \(sp.moderateOrAnaerobicPct)% Threshold / \(sp.hardOrSprintPct)% VO2", ok: true)
             case .maximizingHrv:
@@ -327,7 +327,7 @@ struct WhoopCoachingSection: View {
     }
 
     private func heroModeCard(_ snap: WhoopDashboardSnapshot, activeMode: WhoopCoachingMode, eval ev: WhoopCoachingEvaluation) -> some View {
-        let spec = modePresentation(ev: ev, steps: snap.steps, z2Min: snap.coaching.weeklyZone2Minutes, z45Min: snap.coaching.weeklyZone4And5Minutes)
+        let spec = modePresentation(ev: ev, steps: snap.steps)
         let isPreview = (ev.activeMode != activeMode)
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -432,27 +432,29 @@ struct WhoopCoachingSection: View {
         let subtitle: String
     }
 
-    private func modePresentation(ev: WhoopCoachingEvaluation, steps: Int, z2Min: Int, z45Min: Int) -> ModeSpec {
+    private func modePresentation(ev: WhoopCoachingEvaluation, steps: Int) -> ModeSpec {
+        let first = ev.slots.first
+        let second = ev.slots.second
         switch ev.activeMode {
         case .generalHealth:
             return ModeSpec(
-                progress: min(1.0, max(0.08, Double(z2Min) / 150.0)),
-                ringLabel: "\(z2Min)m",
-                ringSub: "/150m Z2",
+                progress: min(1.0, max(0.08, Double(ev.firstSlotMinutes) / Double(first.weeklyTargetMinutes))),
+                ringLabel: "\(ev.firstSlotMinutes)m",
+                ringSub: "/\(first.weeklyTargetMinutes)m \(first.shortTitle)",
                 color: Theme.green,
-                kicker: "General Health · \(ev.zone2Label)",
-                title: ev.zone2WeeklyMinimumMet ? "150m+ Zone 2 floor met ✓" : "Build to 150m/wk Zone 2",
+                kicker: "General Health · \(ev.firstSlotLabel)",
+                title: ev.firstSlotMet ? "\(first.weeklyTargetMinutes)m+ \(first.title) floor met ✓" : "Build to \(first.weeklyTargetMinutes)m/wk \(first.title)",
                 subtitle: "\(ev.grayZoneSessionCount) gray-zone drifts · Target bedtime \(ev.targetBedtimeHm)"
             )
         case .maximizingVo2Max:
             let s = ev.intensitySplitTarget
             return ModeSpec(
-                progress: min(1.0, max(0.08, Double(z45Min) / 50.0)),
-                ringLabel: "\(z45Min)m",
-                ringSub: "/50m Z4–5",
+                progress: min(1.0, max(0.08, Double(ev.secondSlotMinutes) / Double(second.weeklyTargetMinutes))),
+                ringLabel: "\(ev.secondSlotMinutes)m",
+                ringSub: "/\(second.weeklyTargetMinutes)m \(second.shortTitle)",
                 color: Theme.gold,
                 kicker: "Maximizing VO2 Max · \(s.easyPct)/\(s.moderateOrAnaerobicPct)/\(s.hardOrSprintPct)",
-                title: ev.vo2WeeklyHighIntensityMet ? "50m/wk >85% HRmax met ✓" : "Aim: 50m/wk >85% HRmax",
+                title: ev.vo2WeeklyHighIntensityMet ? "\(second.weeklyTargetMinutes)m/wk >85% HRmax met ✓" : "Aim: \(second.weeklyTargetMinutes)m/wk >85% HRmax",
                 subtitle: ev.weeklyCardioCeilingExceeded ? "Above 7h/wk aerobic cap — protect lean mass" : "7.0 h/wk aerobic ceiling respected ✓"
             )
         case .maximizingHrv:
@@ -474,7 +476,7 @@ struct WhoopCoachingSection: View {
                 color: Theme.green,
                 kicker: "Reducing RHR · \(String(format: "%.2fx", ev.microcycleVolumeMultiplier)) microcycle",
                 title: "\(steps) steps → \(easyMin)m @ 110–130 bpm",
-                subtitle: ev.strictCaffeineViolation ? "Caffeine >100mg or past 12:00 flagged" : "\(ev.zone2Label) & noon caffeine ✓"
+                subtitle: ev.strictCaffeineViolation ? "Caffeine >100mg or past 12:00 flagged" : "\(ev.firstSlotLabel) & noon caffeine ✓"
             )
         }
     }

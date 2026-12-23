@@ -292,7 +292,7 @@ public struct WhoopStepsDetailModel: Equatable, Sendable {
     }
 }
 
-/// One line of the Zone 2 / Zone 4–5 breakdown: a workout (or the time outside workouts on one day) and its minutes in the zone.
+/// One line of a zone slot's breakdown: a workout (or the time outside workouts on one day) and its minutes in the zones.
 public struct WeeklyZoneContribution: Identifiable, Equatable, Sendable {
     public let id: String
     public let date: ISODate
@@ -311,27 +311,30 @@ public enum WhoopDetailPresenters {
         fitnessDb: Database?,
         endingOn day: ISODate,
         zones: WhoopTrainingZones,
+        slots: ZoneSlots = .builtIn,
         window: WeeklyWindowConfig = WeeklyWindowConfig(),
         calendar: Calendar = .current
-    ) throws -> (zone2Minutes: Int, zone4And5Minutes: Int, windowLabel: String) {
-        let breakdown = try weeklyZoneBreakdown(whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: day, zones: zones, window: window, calendar: calendar)
-        return (breakdown.zone2.reduce(0) { $0 + $1.minutes }, breakdown.zone4And5.reduce(0) { $0 + $1.minutes }, breakdown.windowLabel)
+    ) throws -> (first: Int, second: Int, windowLabel: String) {
+        let breakdown = try weeklyZoneBreakdown(whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: day, zones: zones, slots: slots,
+                                                window: window, calendar: calendar)
+        return (breakdown.first.reduce(0) { $0 + $1.minutes }, breakdown.second.reduce(0) { $0 + $1.minutes }, breakdown.windowLabel)
     }
 
-    /// Where the weekly Zone 2 and Zone 4–5 minutes came from: one row per workout (or per day of time outside workouts).
+    /// Where each slot's weekly minutes came from: one row per workout (or per day of time outside workouts).
     /// The rows add up to exactly the numbers on the weekly cards.
     public static func weeklyZoneBreakdown(
         whoopDb: Database?,
         fitnessDb: Database?,
         endingOn day: ISODate,
         zones: WhoopTrainingZones,
+        slots: ZoneSlots = .builtIn,
         window: WeeklyWindowConfig = WeeklyWindowConfig(),
         calendar: Calendar = .current
-    ) throws -> (zone2: [WeeklyZoneContribution], zone4And5: [WeeklyZoneContribution], windowLabel: String) {
+    ) throws -> (first: [WeeklyZoneContribution], second: [WeeklyZoneContribution], windowLabel: String) {
         let span = window.resolve(asOf: day)
         let result = try zoneBreakdown(whoopDb: whoopDb, fitnessDb: fitnessDb, from: span.startDay, to: span.effectiveEndDay,
-                                       zones: zones, calendar: calendar)
-        return (result.zone2, result.zone4And5, span.windowLabel)
+                                       zones: zones, slots: slots, calendar: calendar)
+        return (result.first, result.second, span.windowLabel)
     }
 
     /// The same rows for any run of days (used by the detail sheets to look back or pick a custom range).
@@ -341,12 +344,13 @@ public enum WhoopDetailPresenters {
         from startDay: ISODate,
         to endQueryDay: ISODate,
         zones: WhoopTrainingZones,
+        slots: ZoneSlots = .builtIn,
         calendar: Calendar = .current
-    ) throws -> (zone2: [WeeklyZoneContribution], zone4And5: [WeeklyZoneContribution]) {
+    ) throws -> (first: [WeeklyZoneContribution], second: [WeeklyZoneContribution]) {
 
         struct Minute { let key: Int64; let avg: Double; let peak: Int }
-        var z2Minutes: [Minute] = []
-        var z45Minutes: [Minute] = []
+        var firstMinutes: [Minute] = []
+        var secondMinutes: [Minute] = []
         var measuredMinutes = Set<Int64>()
 
         if let whoopDb,
@@ -372,8 +376,8 @@ public enum WhoopDetailPresenters {
                 guard !sleepSpans.contains(where: { $0.contains(secMid) }) else { continue }
                 let minute = Minute(key: minKey, avg: avgHr, peak: r.optionalInt("max_hr") ?? Int(avgHr.rounded()))
                 let z = WorkoutSessionService.zoneIndex(forBpm: Int(avgHr.rounded()), zones: zones)
-                if z == 2 { z2Minutes.append(minute) }
-                else if z >= 4 { z45Minutes.append(minute) }
+                if slots.first.contains(zone: z) { firstMinutes.append(minute) }
+                if slots.second.contains(zone: z) { secondMinutes.append(minute) }
             }
         }
 
@@ -403,8 +407,8 @@ public enum WhoopDetailPresenters {
             }
             return out
         }
-        var z2Rows = rows(for: z2Minutes)
-        var z45Rows = rows(for: z45Minutes)
+        var firstRows = rows(for: firstMinutes)
+        var secondRows = rows(for: secondMinutes)
 
         // A logged cardio session the strap has no minutes for still counts, from the zone time stored on the session.
         // One the strap did measure never does, whatever zone its minutes fell in: that would count it twice.
@@ -413,10 +417,14 @@ public enum WhoopDetailPresenters {
             let last = max(first, (s.endTs ?? s.startTs) / 60)
             guard !(first...last).contains(where: measuredMinutes.contains) else { continue }
             let name = s.sport.isEmpty ? s.kind.rawValue.capitalized : s.sport
-            let z2 = s.zoneSeconds[2] / 60
-            let z45 = (s.zoneSeconds[4] + s.zoneSeconds[5]) / 60
-            if z2 > 0 { z2Rows["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, category: category(of: s), minutes: z2, avgSum: Double(s.avgHr ?? 0) * Double(z2), peak: s.maxHr) }
-            if z45 > 0 { z45Rows["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, category: category(of: s), minutes: z45, avgSum: Double(s.avgHr ?? 0) * Double(z45), peak: s.maxHr) }
+            func stored(in slot: ZoneSlot) -> Accumulator? {
+                let minutes = slot.seconds(in: s.zoneSeconds) / 60
+                guard minutes > 0 else { return nil }
+                return Accumulator(date: s.performedOn, name: name, category: category(of: s), minutes: minutes,
+                                   avgSum: Double(s.avgHr ?? 0) * Double(minutes), peak: s.maxHr)
+            }
+            if let row = stored(in: slots.first) { firstRows["s-\(s.id)"] = row }
+            if let row = stored(in: slots.second) { secondRows["s-\(s.id)"] = row }
         }
 
         func contributions(_ rows: [String: Accumulator]) -> [WeeklyZoneContribution] {
@@ -426,7 +434,7 @@ public enum WhoopDetailPresenters {
             }
             .sorted { ($0.date.string, $0.id) < ($1.date.string, $1.id) }
         }
-        return (contributions(z2Rows), contributions(z45Rows))
+        return (contributions(firstRows), contributions(secondRows))
     }
 
     /// The time asleep according to the stored night windows of those days: what zone minutes skip. Awake gaps inside

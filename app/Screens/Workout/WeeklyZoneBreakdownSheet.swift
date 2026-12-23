@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Every workout (and stretch of time outside workouts) that adds up to a weekly zone card, with minutes in the zone.
 struct WeeklyZoneBreakdownSheet: View {
-    let focus: WeeklyZoneFocus
+    let slots: ZoneSlots
+    let position: ZoneSlot.Position
     let zones: WhoopTrainingZones
     let today: ISODate
 
@@ -15,14 +16,16 @@ struct WeeklyZoneBreakdownSheet: View {
     @State private var loadError: String?
     @State private var showingCustom = false
 
-    init(focus: WeeklyZoneFocus, zones: WhoopTrainingZones, today: ISODate, window: WeeklyWindowConfig) {
-        self.focus = focus
+    init(slots: ZoneSlots, position: ZoneSlot.Position, zones: WhoopTrainingZones, today: ISODate, window: WeeklyWindowConfig) {
+        self.slots = slots
+        self.position = position
         self.zones = zones
         self.today = today
         _range = State(initialValue: ZoneDateRange.current(window: window, today: today))
     }
 
-    private var model: ZoneDetailModel { ZoneDetailModel.build(focus: focus, range: range, rows: rows) }
+    private var slot: ZoneSlot { slots[position] }
+    private var model: ZoneDetailModel { ZoneDetailModel.build(focus: slot, range: range, rows: rows) }
 
     var body: some View {
         NavigationStack {
@@ -47,12 +50,12 @@ struct WeeklyZoneBreakdownSheet: View {
                     ZoneCumulativeChart(model: model)
                     if loadError == nil { ZoneSourceBar(shares: model.shares) }
                     if let loadError {
-                        emptyCard("Could not load \(focus.title) minutes: \(loadError)", id: "zone-breakdown-error")
+                        emptyCard("Could not load \(slot.title) minutes: \(loadError)", id: "zone-breakdown-error")
                     } else if model.isEmpty {
                         Text(model.emptyMessage).font(.system(size: 12)).foregroundColor(Theme.muted)
                             .accessibilityIdentifier("zone-breakdown-empty")
                     }
-                    ForEach(ZoneSessionCard.cards(rows: rows, focus: focus, zones: zones)) { card in
+                    ForEach(ZoneSessionCard.cards(rows: rows, focus: slot, zones: zones)) { card in
                         ZoneSessionCardView(card: card)
                     }
                     Text("A live workout still running is added once you finish it.").font(.system(size: 11)).foregroundColor(Theme.muted)
@@ -60,7 +63,7 @@ struct WeeklyZoneBreakdownSheet: View {
                 .padding(16)
             }
             .screenBackground()
-            .navigationTitle("\(focus.title) minutes")
+            .navigationTitle("\(slot.title) minutes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -82,8 +85,8 @@ struct WeeklyZoneBreakdownSheet: View {
     private func load() {
         do {
             let result = try WhoopDetailPresenters.zoneBreakdown(whoopDb: whoop.db, fitnessDb: services.db,
-                                                                from: range.start, to: range.end, zones: zones)
-            rows = focus == .zone2 ? result.zone2 : result.zone4And5
+                                                                from: range.start, to: range.end, zones: zones, slots: slots)
+            rows = position == .first ? result.first : result.second
             loadError = nil
         } catch {
             rows = []

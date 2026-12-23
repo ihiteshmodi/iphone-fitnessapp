@@ -27,8 +27,8 @@ final class WhoopDetailPresentersTests: XCTestCase {
 
         let zones = WhoopTrainingZones(source: "manual", boundsBpm: [100, 115, 140, 160, 178], maxHrBpm: 190)
         let wk = try WhoopDetailPresenters.trueWeeklyZoneMinutes(whoopDb: store.db, fitnessDb: nil, endingOn: day, zones: zones)
-        XCTAssertEqual(wk.zone2Minutes, 20)
-        XCTAssertEqual(wk.zone4And5Minutes, 10)
+        XCTAssertEqual(wk.first, 20)
+        XCTAssertEqual(wk.second, 10)
     }
 
     func testWeeklyZoneBreakdownListsEveryContributingSessionAndMatchesTheCardTotals() throws {
@@ -62,15 +62,15 @@ final class WhoopDetailPresentersTests: XCTestCase {
         let breakdown = try WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: store.db, fitnessDb: fitnessDb, endingOn: rideDay, zones: zones)
         let totals = try WhoopDetailPresenters.trueWeeklyZoneMinutes(whoopDb: store.db, fitnessDb: fitnessDb, endingOn: rideDay, zones: zones)
 
-        XCTAssertEqual(breakdown.zone2.map(\.name), ["Outside workouts", "Rowing", "Cycling"])
-        XCTAssertEqual(breakdown.zone2.map(\.date), [walkDay, rowerDay, rideDay])
-        XCTAssertEqual(breakdown.zone2.map(\.minutes), [20, 25, 20])
-        XCTAssertEqual(breakdown.zone2.map(\.avgHr), [124, 121, 124])
-        XCTAssertEqual(breakdown.zone2.map(\.peakHr), [124, 133, 124])
-        XCTAssertEqual(breakdown.zone4And5.map(\.name), ["Cycling"])
-        XCTAssertEqual(breakdown.zone4And5.map(\.minutes), [10])
-        XCTAssertEqual(breakdown.zone2.reduce(0) { $0 + $1.minutes }, totals.zone2Minutes)
-        XCTAssertEqual(breakdown.zone4And5.reduce(0) { $0 + $1.minutes }, totals.zone4And5Minutes)
+        XCTAssertEqual(breakdown.first.map(\.name), ["Outside workouts", "Rowing", "Cycling"])
+        XCTAssertEqual(breakdown.first.map(\.date), [walkDay, rowerDay, rideDay])
+        XCTAssertEqual(breakdown.first.map(\.minutes), [20, 25, 20])
+        XCTAssertEqual(breakdown.first.map(\.avgHr), [124, 121, 124])
+        XCTAssertEqual(breakdown.first.map(\.peakHr), [124, 133, 124])
+        XCTAssertEqual(breakdown.second.map(\.name), ["Cycling"])
+        XCTAssertEqual(breakdown.second.map(\.minutes), [10])
+        XCTAssertEqual(breakdown.first.reduce(0) { $0 + $1.minutes }, totals.first)
+        XCTAssertEqual(breakdown.second.reduce(0) { $0 + $1.minutes }, totals.second)
     }
 
     func testZone4And5BreakdownListsIntervalWorkoutsFromStrapMinutesAndStoredZoneTimeAndMatchesTheCard() throws {
@@ -97,12 +97,12 @@ final class WhoopDetailPresentersTests: XCTestCase {
         let breakdown = try WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: store.db, fitnessDb: fitnessDb, endingOn: day, zones: zones)
         let totals = try WhoopDetailPresenters.trueWeeklyZoneMinutes(whoopDb: store.db, fitnessDb: fitnessDb, endingOn: day, zones: zones)
 
-        XCTAssertEqual(breakdown.zone4And5.map(\.name), ["Intervals", "Treadmill"])
-        XCTAssertEqual(breakdown.zone4And5.map(\.minutes), [20, 15])
-        XCTAssertEqual(breakdown.zone4And5.map(\.avgHr), [173, 168])
-        XCTAssertEqual(breakdown.zone4And5.map(\.peakHr), [180, 176])
-        XCTAssertEqual(totals.zone4And5Minutes, 35)
-        XCTAssertTrue(breakdown.zone2.isEmpty)
+        XCTAssertEqual(breakdown.second.map(\.name), ["Intervals", "Treadmill"])
+        XCTAssertEqual(breakdown.second.map(\.minutes), [20, 15])
+        XCTAssertEqual(breakdown.second.map(\.avgHr), [173, 168])
+        XCTAssertEqual(breakdown.second.map(\.peakHr), [180, 176])
+        XCTAssertEqual(totals.second, 35)
+        XCTAssertTrue(breakdown.first.isEmpty)
     }
 
     func testZone4And5BreakdownIsEmptyWhenNoFullMinuteAveragedIntoZone4() throws {
@@ -119,8 +119,8 @@ final class WhoopDetailPresentersTests: XCTestCase {
 
         let breakdown = try WhoopDetailPresenters.weeklyZoneBreakdown(whoopDb: store.db, fitnessDb: nil, endingOn: day, zones: zones)
 
-        XCTAssertTrue(breakdown.zone4And5.isEmpty)
-        XCTAssertTrue(breakdown.zone2.isEmpty)
+        XCTAssertTrue(breakdown.second.isEmpty)
+        XCTAssertTrue(breakdown.first.isEmpty)
     }
 
     func testSleepDetailBuildsHypnogramConfidenceRangesAgainstUsualAndFourOvernightSignals() throws {

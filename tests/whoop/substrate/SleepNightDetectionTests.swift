@@ -231,7 +231,7 @@ final class SleepNightDetectionTests: XCTestCase {
                 whoopDb: strap.store.db, fitnessDb: nil, from: day, to: day, zones: zones, calendar: strap.calendar)
             let strain = try WhoopDetailPresenters.buildStrainDetail(
                 whoopDb: strap.store.db, on: day, zones: zones, calendar: strap.calendar)
-            return (weekly.zone2.map(\.minutes).reduce(0, +), strain.zoneRows.first { $0.id == 2 }!.minutes)
+            return (weekly.first.map(\.minutes).reduce(0, +), strain.zoneRows.first { $0.id == 2 }!.minutes)
         }
 
         XCTAssertEqual(try zone2Minutes().weekly, 20)

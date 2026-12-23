@@ -188,8 +188,8 @@ final class ZoneDetailModelTests: XCTestCase {
 
         let result = try WhoopDetailPresenters.zoneBreakdown(whoopDb: store.db, fitnessDb: fitnessDb, from: day, to: day, zones: zones)
 
-        XCTAssertEqual(result.zone2.map(\.name), ["Outside workouts", "Strength", "Cycling", "Post-Meal Walk"])
-        XCTAssertEqual(result.zone2.map(\.category), [.outsideWorkouts, .strength, .cardio, .postMealWalk])
+        XCTAssertEqual(result.first.map(\.name), ["Outside workouts", "Strength", "Cycling", "Post-Meal Walk"])
+        XCTAssertEqual(result.first.map(\.category), [.outsideWorkouts, .strength, .cardio, .postMealWalk])
     }
 
     // MARK: - T3 session cards

@@ -51,7 +51,7 @@ final class DetectedActivityTests: XCTestCase {
 
         let totals = try WhoopDetailPresenters.trueWeeklyZoneMinutes(whoopDb: nil, fitnessDb: fitnessDb, endingOn: day, zones: zones)
 
-        XCTAssertEqual(totals.zone2Minutes, 15)
+        XCTAssertEqual(totals.first, 15)
     }
 
     func testStrengthIsALiftingWorkoutThatAppearsInHistory() throws {
@@ -171,7 +171,7 @@ final class DetectedActivityTests: XCTestCase {
         try savedSession("walk", .easyCardio, 0, 20)
         func zone2Minutes() throws -> Int {
             try WhoopDetailPresenters.zoneBreakdown(whoopDb: whoopDb, fitnessDb: fitnessDb, from: day, to: day, zones: zones, calendar: utc)
-                .zone2.map(\.minutes).reduce(0, +)
+                .first.map(\.minutes).reduce(0, +)
         }
         let before = try zone2Minutes()
 
@@ -189,7 +189,7 @@ final class DetectedActivityTests: XCTestCase {
         let snapshot = try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: day, calendar: utc)
 
         let general = try XCTUnwrap(snapshot.coaching.evaluationsByMode[.generalHealth])
-        XCTAssertEqual(general.zone2Label, "Zone 2 (118–134 bpm)")
+        XCTAssertEqual(general.firstSlotLabel, "Zone 2 (118–134 bpm)")
         XCTAssertEqual(general.grayZoneCeilingBpm, 140)
         XCTAssertEqual(snapshot.coaching.evaluationsByMode[.reducingRhr]?.grayZoneCeilingBpm, 130)
     }

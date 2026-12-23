@@ -61,13 +61,13 @@ struct WorkoutWhoopLiveBar: View {
 
     @State private var activeSession: WorkoutSessionRecord?
     @State private var completedToday: [WorkoutSessionRecord] = []
-    @State private var weeklyZ2CompletedMin: Int = 0
-    @State private var weeklyZ45CompletedMin: Int = 0
+    @State private var zoneSlots = ZoneSlots.builtIn
+    @State private var firstSlotDoneMin: Int = 0
+    @State private var secondSlotDoneMin: Int = 0
     @State private var activeCoachingMode: WhoopCoachingMode = .generalHealth
     @State private var weeklyZoneHeaderTitle: String = "Mon–Sun HR Zone Targets"
     @State private var weeklyZoneWindowLabel: String = "This week"
-    @State private var liveZ2Sec: Int = 0
-    @State private var liveZ45Sec: Int = 0
+    @State private var liveZoneSec = [Int](repeating: 0, count: 6)
     @State private var recentHrSpark: [Double] = []
     @State private var zones = WhoopTrainingZones(source: "tanaka", boundsBpm: [100, 120, 140, 160, 175], maxHrBpm: 190)
     @State private var lockScreenThrottler = LiveWorkoutLockScreenThrottler(refreshIntervalSec: 15)
@@ -79,7 +79,7 @@ struct WorkoutWhoopLiveBar: View {
     @State private var hiitSummaryBadge: String?
     @State private var elapsedTick = 0
     @State private var mergeOffer: MergeOffer?
-    @State private var zoneBreakdown: WeeklyZoneFocus?
+    @State private var zoneBreakdown: ZoneSlot?
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -112,9 +112,7 @@ struct WorkoutWhoopLiveBar: View {
                 if let bpm, bpm > 0 {
                     recentHrSpark.append(Double(bpm))
                     if recentHrSpark.count > 24 { recentHrSpark.removeFirst() }
-                    let z = WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones)
-                    if z == 2 { liveZ2Sec += 1 }
-                    if z >= 4 { liveZ45Sec += 1 }
+                    liveZoneSec[WorkoutSessionService.zoneIndex(forBpm: bpm, zones: zones)] += 1
                 }
                 let hero = currentHeroPresentation(active: active, bpm: bpm, nowSec: nowSec)
                 let decision = lockScreenThrottler.evaluate(tsSec: nowSec, zoneIndex: hero.zoneIndex, alerts: zoneAlerts)
@@ -132,8 +130,8 @@ struct WorkoutWhoopLiveBar: View {
         } message: { offer in
             Text(offer.message)
         }
-        .sheet(item: $zoneBreakdown) { focus in
-            WeeklyZoneBreakdownSheet(focus: focus, zones: zones, today: today,
+        .sheet(item: $zoneBreakdown) { slot in
+            WeeklyZoneBreakdownSheet(slots: zoneSlots, position: slot.position, zones: zones, today: today,
                                      window: ((try? services.appDefaults.load()) ?? AppDefaultsSnapshot()).weeklyWindow)
                 .environmentObject(services)
                 .environmentObject(whoop)
@@ -172,12 +170,11 @@ struct WorkoutWhoopLiveBar: View {
             bpm: bpm,
             zones: zones,
             elapsedSec: max(0, Int(nowSec - active.startTs)),
-            weeklyZone2DoneMin: weeklyZ2CompletedMin,
-            weeklyZone2TargetMin: 150,
-            weeklyZone45DoneMin: weeklyZ45CompletedMin,
-            weeklyZone45TargetMin: 50,
-            sessionZone2Sec: liveZ2Sec,
-            sessionZone45Sec: liveZ45Sec,
+            slots: zoneSlots,
+            firstSlotDoneMin: firstSlotDoneMin,
+            secondSlotDoneMin: secondSlotDoneMin,
+            sessionFirstSlotSec: zoneSlots.first.seconds(in: liveZoneSec),
+            sessionSecondSlotSec: zoneSlots.second.seconds(in: liveZoneSec),
             activeMode: activeCoachingMode
         )
     }
@@ -346,67 +343,44 @@ struct WorkoutWhoopLiveBar: View {
     }
 
     private var zoneTargetStrip: some View {
-        let z2Done = weeklyZ2CompletedMin + (liveZ2Sec / 60)
-        let z2Left = max(0, 150 - z2Done)
-        let z45Done = weeklyZ45CompletedMin + (liveZ45Sec / 60)
-        let z45Left = max(0, 50 - z45Done)
-
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             SectionLabel("\(weeklyZoneHeaderTitle) (\(weeklyZoneWindowLabel))")
             HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    RingView(
-                        progress: min(1.0, max(0.06, Double(z2Done) / 150.0)),
-                        size: 36,
-                        lineWidth: 3.5,
-                        label: "\(z2Done)m",
-                        color: Theme.green
-                    )
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Zone 2 (\(zones.boundsBpm[1])–\(zones.boundsBpm[2] - 1))")
-                            .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
-                        Text("\(z2Done)/150m · \(z2Left)m left")
-                            .font(.system(size: 10.5)).foregroundColor(Theme.muted)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(9)
-                .background(Theme.card)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .contentShape(RoundedRectangle(cornerRadius: 12))
-                .onTapGesture { zoneBreakdown = .zone2 }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("workout-zone2-card")
-
-                HStack(spacing: 8) {
-                    RingView(
-                        progress: min(1.0, max(0.06, Double(z45Done) / 50.0)),
-                        size: 36,
-                        lineWidth: 3.5,
-                        label: "\(z45Done)m",
-                        color: Theme.gold
-                    )
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Zone 4–5 (≥\(zones.boundsBpm[3]))")
-                            .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
-                        Text("\(z45Done)/50m · \(z45Left)m left")
-                            .font(.system(size: 10.5)).foregroundColor(Theme.muted)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(9)
-                .background(Theme.card)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .contentShape(RoundedRectangle(cornerRadius: 12))
-                .onTapGesture { zoneBreakdown = .zone4And5 }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("workout-zone45-card")
+                zoneCard(zoneSlots.first, weeklyDone: firstSlotDoneMin, color: Theme.green, id: "workout-zone2-card")
+                zoneCard(zoneSlots.second, weeklyDone: secondSlotDoneMin, color: Theme.gold, id: "workout-zone45-card")
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workout-zone-progress-strip")
+    }
+
+    private func zoneCard(_ slot: ZoneSlot, weeklyDone: Int, color: Color, id: String) -> some View {
+        let done = weeklyDone + slot.seconds(in: liveZoneSec) / 60
+        let target = slot.weeklyTargetMinutes
+        return HStack(spacing: 8) {
+            RingView(
+                progress: min(1.0, max(0.06, Double(done) / Double(max(1, target)))),
+                size: 36,
+                lineWidth: 3.5,
+                label: "\(done)m",
+                color: color
+            )
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(slot.title) (\(slot.bpmLabel(zones: zones)))")
+                    .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
+                Text("\(done)/\(target)m · \(max(0, target - done))m left")
+                    .font(.system(size: 10.5)).foregroundColor(Theme.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(9)
+        .background(Theme.card)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture { zoneBreakdown = slot }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(id)
     }
 
     private var completedSessionsCard: some View {
@@ -503,13 +477,7 @@ struct WorkoutWhoopLiveBar: View {
         activeSession = allOnDay.first(where: { $0.endTs == nil })
         completedToday = allOnDay.filter { $0.endTs != nil && $0.countsAsWorkout }
         if let snap = whoop.cachedDashboardSnapshot(for: today, fitnessRevision: session.revision) {
-            zones = snap.zones
-            pendingProposals = snap.pendingWorkoutProposals
-            weeklyZ2CompletedMin = snap.coaching.weeklyZone2Minutes
-            weeklyZ45CompletedMin = snap.coaching.weeklyZone4And5Minutes
-            activeCoachingMode = snap.coaching.evaluation.activeMode
-            weeklyZoneHeaderTitle = snap.coaching.weeklyZoneHeaderTitle
-            weeklyZoneWindowLabel = snap.coaching.weeklyZoneWindowLabel
+            apply(snap)
         }
     }
 
@@ -518,20 +486,25 @@ struct WorkoutWhoopLiveBar: View {
         activeSession = allOnDay.first(where: { $0.endTs == nil })
         completedToday = allOnDay.filter { $0.endTs != nil && $0.countsAsWorkout }
         if let snap = await whoop.loadDashboardSnapshot(for: today, fitnessDb: services.db, fitnessRevision: session.revision) {
-            zones = snap.zones
-            pendingProposals = snap.pendingWorkoutProposals
-            weeklyZ2CompletedMin = snap.coaching.weeklyZone2Minutes
-            weeklyZ45CompletedMin = snap.coaching.weeklyZone4And5Minutes
-            activeCoachingMode = snap.coaching.evaluation.activeMode
-            weeklyZoneHeaderTitle = snap.coaching.weeklyZoneHeaderTitle
-            weeklyZoneWindowLabel = snap.coaching.weeklyZoneWindowLabel
+            apply(snap)
         }
+    }
+
+    private func apply(_ snap: WhoopDashboardSnapshot) {
+        let evaluation = snap.coaching.evaluation
+        zones = snap.zones
+        pendingProposals = snap.pendingWorkoutProposals
+        zoneSlots = evaluation.slots
+        firstSlotDoneMin = evaluation.firstSlotMinutes
+        secondSlotDoneMin = evaluation.secondSlotMinutes
+        activeCoachingMode = evaluation.activeMode
+        weeklyZoneHeaderTitle = snap.coaching.weeklyZoneHeaderTitle
+        weeklyZoneWindowLabel = snap.coaching.weeklyZoneWindowLabel
     }
 
     private func startLiveSession() {
         let nowSec = Int64(Date().timeIntervalSince1970)
-        liveZ2Sec = 0
-        liveZ45Sec = 0
+        liveZoneSec = [Int](repeating: 0, count: 6)
         lockScreenThrottler.reset()
         zoneAlerts = (try? services.appDefaults.load().zoneChangeAlerts) ?? .silent
         LiveWorkoutNotificationDispatcher.shared.requestAuthorizationIfNeeded()

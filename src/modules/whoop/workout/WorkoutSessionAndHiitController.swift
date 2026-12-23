@@ -220,12 +220,11 @@ public struct LiveWorkoutHeroPresentation: Equatable, Sendable {
         bpm: Int?,
         zones: WhoopTrainingZones,
         elapsedSec: Int,
-        weeklyZone2DoneMin: Int,
-        weeklyZone2TargetMin: Int = 150,
-        weeklyZone45DoneMin: Int,
-        weeklyZone45TargetMin: Int = 50,
-        sessionZone2Sec: Int = 0,
-        sessionZone45Sec: Int = 0,
+        slots: ZoneSlots = .builtIn,
+        firstSlotDoneMin: Int = 0,
+        secondSlotDoneMin: Int = 0,
+        sessionFirstSlotSec: Int = 0,
+        sessionSecondSlotSec: Int = 0,
         activeMode: WhoopCoachingMode = .generalHealth
     ) -> LiveWorkoutHeroPresentation {
         let validBpm = (bpm ?? 0) > 0 ? bpm : nil
@@ -235,15 +234,13 @@ public struct LiveWorkoutHeroPresentation: Equatable, Sendable {
         let elapsedText = formatElapsed(elapsedSec)
 
         let focusHighIntensity = (activeMode == .maximizingVo2Max)
-        let doneMin = focusHighIntensity ? (weeklyZone45DoneMin + sessionZone45Sec / 60) : (weeklyZone2CompletedPlusSession(weekly: weeklyZone2DoneMin, sessionSec: sessionZone2Sec))
-        let targetMin = max(1, focusHighIntensity ? weeklyZone45TargetMin : weeklyZone2TargetMin)
-        let targetLabelPrefix = focusHighIntensity ? "Zone 4–5" : "Zone 2"
-        let targetProgressText = "\(targetLabelPrefix): \(doneMin) min elapsed · target \(targetMin) min"
+        let focus = focusHighIntensity ? slots.second : slots.first
+        let doneMin = focusHighIntensity ? (secondSlotDoneMin + sessionSecondSlotSec / 60) : (firstSlotDoneMin + sessionFirstSlotSec / 60)
+        let targetMin = max(1, focus.weeklyTargetMinutes)
+        let targetProgressText = "\(focus.title): \(doneMin) min elapsed · target \(targetMin) min"
         let targetFrac = min(1.0, max(0.03, Double(doneMin) / Double(targetMin)))
 
-        let sZ2Min = sessionZone2Sec / 60
-        let sZ45Min = sessionZone45Sec / 60
-        let sessionSummary = "This session: Z2 \(sZ2Min)m · Z4–5 \(sZ45Min)m"
+        let sessionSummary = "This session: \(slots.first.shortTitle) \(sessionFirstSlotSec / 60)m · \(slots.second.shortTitle) \(sessionSecondSlotSec / 60)m"
 
         let lockTitle: String
         let lockSub: String
@@ -271,10 +268,6 @@ public struct LiveWorkoutHeroPresentation: Equatable, Sendable {
             lockScreenTitle: lockTitle,
             lockScreenSubtitle: lockSub
         )
-    }
-
-    private static func weeklyZone2CompletedPlusSession(weekly: Int, sessionSec: Int) -> Int {
-        weekly + (sessionSec / 60)
     }
 }
 

@@ -74,7 +74,7 @@ final class WeeklyWindowTests: XCTestCase {
         let wed = try XCTUnwrap(ISODate("2026-12-02"))
         let dash = try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: wed)
 
-        XCTAssertEqual(dash.coaching.weeklyZone2Minutes, 40)
+        XCTAssertEqual(dash.coaching.evaluation.firstSlotMinutes, 40)
         XCTAssertEqual(dash.coaching.weeklyLiftingHours, 70.0 / 60.0, accuracy: 0.02)
         XCTAssertFalse(dash.coaching.evaluation.weeklyProgressionExceeded)
     }
@@ -103,8 +103,8 @@ final class WeeklyWindowTests: XCTestCase {
         let nov30 = try XCTUnwrap(ISODate("2026-11-30"))
         let dash = try WhoopDashboardPresenter.build(whoopDb: whoopDb, fitnessDb: fitnessDb, on: nov30)
 
-        XCTAssertEqual(dash.coaching.weeklyZone2Minutes, 45)
-        XCTAssertEqual(dash.coaching.weeklyZone4And5Minutes, 30)
+        XCTAssertEqual(dash.coaching.evaluation.firstSlotMinutes, 45)
+        XCTAssertEqual(dash.coaching.evaluation.secondSlotMinutes, 30)
         XCTAssertTrue(dash.coaching.weeklyZoneWindowLabel.contains("11-21"))
     }
 }

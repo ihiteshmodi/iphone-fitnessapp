@@ -31,9 +31,7 @@ struct LiveHeartRateBanner: View {
         let hero = LiveWorkoutHeroPresentation.build(
             bpm: whoop.liveHrBpm,
             zones: zones,
-            elapsedSec: max(0, Int(now.timeIntervalSince1970) - Int(active.startTs)),
-            weeklyZone2DoneMin: 0,
-            weeklyZone45DoneMin: 0
+            elapsedSec: max(0, Int(now.timeIntervalSince1970) - Int(active.startTs))
         )
         let accent = color(hero.themeRole)
         return HStack(spacing: 10) {

@@ -378,12 +378,10 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
             bpm: 128,
             zones: zones,
             elapsedSec: 1930, // 32:10
-            weeklyZone2DoneMin: 12,
-            weeklyZone2TargetMin: 150,
-            weeklyZone45DoneMin: 8,
-            weeklyZone45TargetMin: 50,
-            sessionZone2Sec: 720, // +12m in this live session -> 24m total
-            sessionZone45Sec: 120,
+            firstSlotDoneMin: 12,
+            secondSlotDoneMin: 8,
+            sessionFirstSlotSec: 720, // +12m in this live session -> 24m total
+            sessionSecondSlotSec: 120,
             activeMode: .generalHealth
         )
         XCTAssertEqual(heroZ2.bpmText, "128")
@@ -412,12 +410,10 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
             bpm: 162,
             zones: zones,
             elapsedSec: 1938,
-            weeklyZone2DoneMin: 24,
-            weeklyZone2TargetMin: 150,
-            weeklyZone45DoneMin: 10,
-            weeklyZone45TargetMin: 50,
-            sessionZone2Sec: 720,
-            sessionZone45Sec: 128,
+            firstSlotDoneMin: 24,
+            secondSlotDoneMin: 10,
+            sessionFirstSlotSec: 720,
+            sessionSecondSlotSec: 128,
             activeMode: .generalHealth
         )
         XCTAssertEqual(heroZ4.lockScreenTitle, "🟠 162 BPM — ZONE 4 (THRESHOLD)")
