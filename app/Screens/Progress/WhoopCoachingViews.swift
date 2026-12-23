@@ -1,7 +1,7 @@
 import FitnessCore
 import SwiftUI
 
-/// 4-Mode WHOOP Coaching Ring Hub on ProgressTabView + CTL/ATL TrendChart + Layer 1 Principles & Limiter drill-down.
+/// 5-Mode WHOOP Coaching Ring Hub on ProgressTabView + CTL/ATL TrendChart + Layer 1 Principles & Limiter drill-down.
 struct WhoopCoachingSection: View {
     @EnvironmentObject private var session: AppSession
     @EnvironmentObject private var services: Services
@@ -27,7 +27,7 @@ struct WhoopCoachingSection: View {
                 let shownEval = displayedEvaluation(snap)
 
                 HStack {
-                    SectionLabel("WHOOP Coaching · 4-Mode Block")
+                    SectionLabel("WHOOP Coaching · 5-Mode Block")
                     Spacer()
                     Button("90d Check") { showSeasonalPrompt.toggle() }
                         .font(.system(size: 11.5, weight: .semibold))
@@ -53,6 +53,9 @@ struct WhoopCoachingSection: View {
 
                 modeBar(active: activeMode, viewing: shownMode)
                 heroModeCard(snap, activeMode: activeMode, eval: shownEval)
+                if shownMode == .custom {
+                    CustomModeSetupView { customSaved() }
+                }
                 twinCoachingRings(snap)
                 modeRulesChecklistCard(snap, activeMode: activeMode, eval: shownEval)
 
@@ -113,6 +116,11 @@ struct WhoopCoachingSection: View {
         if let built {
             dismissedCycleRules = (try? CycleScopedBannerDismissalStore(services.db).dismissedRuleIDs(forCycleKey: built.coaching.weeklyCycleKey)) ?? []
         }
+    }
+
+    private func customSaved() {
+        whoop.invalidateDashboardCache()
+        session.didChange()
     }
 
     private func activateMode(_ mode: WhoopCoachingMode) {
@@ -225,6 +233,9 @@ struct WhoopCoachingSection: View {
                 ruleLine("Step-scaled 110–130 bpm", value: "\(snap.steps) steps → \(stepMin)m\(ev.secondaryEasyDayBonusMin > 0 ? " (+\(ev.secondaryEasyDayBonusMin)m 2nd day)" : "")", ok: true)
                 ruleLine("Caffeine ≤100mg before 12:00", value: ev.strictCaffeineViolation ? "Late/excess flagged" : "Compliant ✓", ok: !ev.strictCaffeineViolation)
                 ruleLine("3-Week Microcycle", value: String(format: "%.2f× volume (Wk3 = 0.5× deload)", ev.microcycleVolumeMultiplier), ok: true)
+            case .custom:
+                ruleLine(ev.firstSlotLabel, value: "\(ev.firstSlotMinutes)/\(ev.slots.first.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.firstSlotMet)
+                ruleLine(ev.secondSlotLabel, value: "\(ev.secondSlotMinutes)/\(ev.slots.second.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.secondSlotMet)
             }
 
             ForEach(ev.coachingNotes, id: \.self) { note in
@@ -292,6 +303,7 @@ struct WhoopCoachingSection: View {
             ("VO2 Max", .maximizingVo2Max),
             ("Max HRV", .maximizingHrv),
             ("Reduce RHR", .reducingRhr),
+            ("Custom", .custom),
         ]
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 2) {
@@ -303,6 +315,8 @@ struct WhoopCoachingSection: View {
                         previewMode = (mode == active) ? nil : mode
                     }
                     .font(.system(size: 11.5, weight: isViewing ? .bold : .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .foregroundColor(isViewing ? Theme.onGreen : (isActive ? Theme.green : Theme.muted))
                     .frame(maxWidth: .infinity, minHeight: 32)
                     .background(isViewing ? Theme.green : Color.clear)
@@ -466,6 +480,16 @@ struct WhoopCoachingSection: View {
                 kicker: "Maximizing HRV · Gray-Zone Exempt",
                 title: "Weekly 1.5–3h Long Run Mode",
                 subtitle: ev.plasmaVolumeDropWarning ? ">2 cardio-rest days — add light flush" : "4-day post-endurance HRV rebound tracker active"
+            )
+        case .custom:
+            return ModeSpec(
+                progress: min(1.0, max(0.08, Double(ev.firstSlotMinutes) / Double(first.weeklyTargetMinutes))),
+                ringLabel: "\(ev.firstSlotMinutes)m",
+                ringSub: "/\(first.weeklyTargetMinutes)m \(first.shortTitle)",
+                color: Theme.green,
+                kicker: "Custom · \(ev.firstSlotLabel)",
+                title: ev.firstSlotMet ? "\(first.weeklyTargetMinutes)m \(first.title) target met ✓" : "Build to \(first.weeklyTargetMinutes)m/wk \(first.title)",
+                subtitle: "\(second.title): \(ev.secondSlotMinutes)/\(second.weeklyTargetMinutes)m"
             )
         case .reducingRhr:
             let easyMin = ev.stepAdjustedEasyCardioMin ?? 25

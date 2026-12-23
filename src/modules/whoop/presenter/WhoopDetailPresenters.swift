@@ -347,10 +347,30 @@ public enum WhoopDetailPresenters {
         slots: ZoneSlots = .builtIn,
         calendar: Calendar = .current
     ) throws -> (first: [WeeklyZoneContribution], second: [WeeklyZoneContribution]) {
+        let rows = try zoneRows(whoopDb: whoopDb, fitnessDb: fitnessDb, from: startDay, to: endQueryDay, zones: zones,
+                                slots: [slots.first, slots.second], calendar: calendar)
+        return (rows[0], rows[1])
+    }
 
-        struct Minute { let key: Int64; let avg: Double; let peak: Int }
-        var firstMinutes: [Minute] = []
-        var secondMinutes: [Minute] = []
+    /// The rows of each slot, in the order given, from one pass over the strap data.
+    public static func zoneRows(
+        whoopDb: Database?,
+        fitnessDb: Database?,
+        from startDay: ISODate,
+        to endQueryDay: ISODate,
+        zones: WhoopTrainingZones,
+        slots: [ZoneSlot],
+        calendar: Calendar = .current
+    ) throws -> [[WeeklyZoneContribution]] {
+
+        let sessions = try fitnessDb.map { db in
+            try WorkoutSessionService(fitnessDb: db).sessions().filter {
+                $0.performedOn >= startDay && $0.performedOn <= endQueryDay && $0.endTs != nil
+            }
+        } ?? []
+
+        struct Minute { let key: Int64; let avg: Double; let peak: Int; let owner: WorkoutSessionRecord? }
+        var slotMinutes = [[Minute]](repeating: [], count: slots.count)
         var measuredMinutes = Set<Int64>()
 
         if let whoopDb,
@@ -374,24 +394,21 @@ public enum WhoopDetailPresenters {
                 measuredMinutes.insert(minKey)
                 let secMid = minKey * 60 + 30
                 guard !sleepSpans.contains(where: { $0.contains(secMid) }) else { continue }
-                let minute = Minute(key: minKey, avg: avgHr, peak: r.optionalInt("max_hr") ?? Int(avgHr.rounded()))
                 let z = WorkoutSessionService.zoneIndex(forBpm: Int(avgHr.rounded()), zones: zones)
-                if slots.first.contains(zone: z) { firstMinutes.append(minute) }
-                if slots.second.contains(zone: z) { secondMinutes.append(minute) }
+                guard slots.contains(where: { $0.contains(zone: z) }) else { continue }
+                let owner = sessions.first { minKey >= $0.startTs / 60 && minKey <= ($0.endTs ?? $0.startTs) / 60 }
+                // Zone 1 is everyday movement, so it counts only during a logged or confirmed session.
+                guard z > 1 || owner != nil else { continue }
+                let minute = Minute(key: minKey, avg: avgHr, peak: r.optionalInt("max_hr") ?? Int(avgHr.rounded()), owner: owner)
+                for index in slots.indices where slots[index].contains(zone: z) { slotMinutes[index].append(minute) }
             }
         }
-
-        let sessions = try fitnessDb.map { db in
-            try WorkoutSessionService(fitnessDb: db).sessions().filter {
-                $0.performedOn >= startDay && $0.performedOn <= endQueryDay && $0.endTs != nil
-            }
-        } ?? []
 
         struct Accumulator { var date: ISODate; var name: String; var category: ZoneSourceCategory; var minutes = 0; var avgSum = 0.0; var peak: Int? }
         func rows(for minutes: [Minute]) -> [String: Accumulator] {
             var out: [String: Accumulator] = [:]
             for minute in minutes {
-                let owner = sessions.first { minute.key >= $0.startTs / 60 && minute.key <= ($0.endTs ?? $0.startTs) / 60 }
+                let owner = minute.owner
                 let date = owner?.performedOn ?? ISODate(date: Date(timeIntervalSince1970: TimeInterval(minute.key * 60)), timeZone: calendar.timeZone)
                 let key = owner.map { "s-\($0.id)" } ?? "o-\(date.string)"
                 var acc = out[key] ?? Accumulator(date: date, name: owner.map { $0.sport.isEmpty ? $0.kind.rawValue.capitalized : $0.sport } ?? "Outside workouts",
@@ -403,8 +420,7 @@ public enum WhoopDetailPresenters {
             }
             return out
         }
-        var firstRows = rows(for: firstMinutes)
-        var secondRows = rows(for: secondMinutes)
+        var accumulated = slotMinutes.map(rows(for:))
 
         // A logged cardio session the strap has no minutes for still counts, from the zone time stored on the session.
         // One the strap did measure never does, whatever zone its minutes fell in: that would count it twice.
@@ -413,24 +429,21 @@ public enum WhoopDetailPresenters {
             let last = max(first, (s.endTs ?? s.startTs) / 60)
             guard !(first...last).contains(where: measuredMinutes.contains) else { continue }
             let name = s.sport.isEmpty ? s.kind.rawValue.capitalized : s.sport
-            func stored(in slot: ZoneSlot) -> Accumulator? {
-                let minutes = slot.seconds(in: s.zoneSeconds) / 60
-                guard minutes > 0 else { return nil }
-                return Accumulator(date: s.performedOn, name: name, category: ZoneSourceCategory.of(s), minutes: minutes,
-                                   avgSum: Double(s.avgHr ?? 0) * Double(minutes), peak: s.maxHr)
+            for index in slots.indices {
+                let minutes = slots[index].seconds(in: s.zoneSeconds) / 60
+                guard minutes > 0 else { continue }
+                accumulated[index]["s-\(s.id)"] = Accumulator(date: s.performedOn, name: name, category: ZoneSourceCategory.of(s),
+                                                              minutes: minutes, avgSum: Double(s.avgHr ?? 0) * Double(minutes), peak: s.maxHr)
             }
-            if let row = stored(in: slots.first) { firstRows["s-\(s.id)"] = row }
-            if let row = stored(in: slots.second) { secondRows["s-\(s.id)"] = row }
         }
 
-        func contributions(_ rows: [String: Accumulator]) -> [WeeklyZoneContribution] {
+        return accumulated.map { rows in
             rows.map { key, acc in
                 let avg = acc.avgSum > 0 ? Int((acc.avgSum / Double(acc.minutes)).rounded()) : nil
                 return WeeklyZoneContribution(id: key, date: acc.date, name: acc.name, category: acc.category, avgHr: avg, peakHr: acc.peak, minutes: acc.minutes)
             }
             .sorted { ($0.date.string, $0.id) < ($1.date.string, $1.id) }
         }
-        return (contributions(firstRows), contributions(secondRows))
     }
 
     /// The time asleep according to the stored night windows of those days: what zone minutes skip. Awake gaps inside

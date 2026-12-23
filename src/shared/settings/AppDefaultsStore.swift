@@ -5,6 +5,7 @@ public enum WhoopCoachingMode: String, CaseIterable, Codable, Equatable, Sendabl
     case maximizingVo2Max = "maximizing_vo2_max"
     case maximizingHrv = "maximizing_hrv"
     case reducingRhr = "reducing_rhr"
+    case custom = "custom"
 
     public var title: String {
         switch self {
@@ -12,6 +13,7 @@ public enum WhoopCoachingMode: String, CaseIterable, Codable, Equatable, Sendabl
         case .maximizingVo2Max: return "Maximizing VO2 Max"
         case .maximizingHrv: return "Maximizing HRV"
         case .reducingRhr: return "Reducing RHR"
+        case .custom: return "Custom"
         }
     }
 }
@@ -536,8 +538,9 @@ public final class AppDefaultsStore {
         let clampedTicks = min(30.0, max(0.5, snap.stepTicksPerStep))
 
         try db.transaction {
-            // Metric Explorer bands are chosen on the chart itself, not in this snapshot.
-            try db.execute("DELETE FROM settings WHERE key LIKE 'app_default.%' AND key NOT LIKE ?", [.text(MetricTrendBandStore.keyPrefix + "%")])
+            // Metric Explorer bands and the Custom mode setup are chosen elsewhere, not in this snapshot.
+            try db.execute("DELETE FROM settings WHERE key LIKE 'app_default.%' AND key NOT LIKE ? AND key NOT LIKE ?",
+                           [.text(MetricTrendBandStore.keyPrefix + "%"), .text(Self.customPrefix + "%")])
             try put("app_default.user_name", snap.userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Hitesh" : snap.userName)
             try put("app_default.height_cm", String(max(100.0, min(250.0, snap.heightCm))))
             try put("app_default.temp_unit", snap.temperatureUnit.rawValue)
@@ -591,6 +594,33 @@ public final class AppDefaultsStore {
     public func setZoneChangeAlerts(_ alerts: ZoneChangeAlerts) throws {
         try put("app_default.zone_change_vibrate", alerts.vibrate ? "1" : "0")
         try put("app_default.zone_change_wake", alerts.wakeScreen ? "1" : "0")
+    }
+
+    private static let customPrefix = "app_default.custom."
+
+    /// The Custom mode setup, kept when other modes are used and when Profile & Defaults is saved.
+    public func customMode() throws -> CustomModeSettings {
+        let rows = Dictionary(uniqueKeysWithValues: try db.query("SELECT key, value FROM settings WHERE key LIKE ?", [.text(Self.customPrefix + "%")])
+            .map { ($0.text("key"), $0.text("value")) })
+        var custom = CustomModeSettings.starting
+        func slot(_ position: ZoneSlot.Position, key: String) -> ZoneSlot {
+            let parts = (rows[Self.customPrefix + key] ?? "").split(separator: ";").compactMap { Int($0) }
+            guard parts.count == 3, (1...5).contains(parts[0]), (parts[0]...5).contains(parts[1]),
+                  CustomModeSettings.targetRange.contains(parts[2]) else { return custom.slots[position] }
+            return ZoneSlot(position: position, zoneRange: parts[0]...parts[1], weeklyTargetMinutes: parts[2])
+        }
+        custom.slots = ZoneSlots(first: slot(.first, key: "slot1"), second: slot(.second, key: "slot2"))
+        return custom
+    }
+
+    /// Refuses a bad setup and leaves the saved one as it was.
+    public func saveCustomMode(_ custom: CustomModeSettings) throws {
+        try custom.validate()
+        try db.transaction {
+            for (key, slot) in [("slot1", custom.slots.first), ("slot2", custom.slots.second)] {
+                try put(Self.customPrefix + key, "\(slot.zoneRange.lowerBound);\(slot.zoneRange.upperBound);\(slot.weeklyTargetMinutes)")
+            }
+        }
     }
 
     public func setStepZones(_ zones: Set<Int>) throws {

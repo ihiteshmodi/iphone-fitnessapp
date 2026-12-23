@@ -106,6 +106,7 @@ let package = Package(
                 "whoop/analytics/whoop-core-analytics.feature",
                 "whoop/longevity/whoop-longevity-and-steps.feature",
                 "whoop/coaching/whoop-coaching.feature",
+                "whoop/coaching/custom-mode.feature",
                 "whoop/workout/whoop-workout-and-hiit.feature",
                 "whoop/workout/workout-merge.feature",
                 "whoop/workout/zone-detail-sheets.feature",

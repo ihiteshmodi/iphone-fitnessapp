@@ -189,7 +189,7 @@ public enum WhoopDashboardPresenter {
             .filter { $0.performedOn >= priorWeekStart && $0.performedOn <= priorWeekEnd }
             .reduce(0.0) { $0 + Double(max(0, ($1.endTs ?? $1.startTs) - $1.startTs)) / 60.0 }
         let weeklyCardioMin = weekCardio.reduce(0.0) { $0 + Double(max(0, ($1.endTs ?? $1.startTs) - $1.startTs)) / 60.0 }
-        let slots = ZoneSlots.builtIn
+        let custom = try AppDefaultsStore(fitnessDb).customMode()
         let ticks = try ZoneTickStore(fitnessDb).load()
         func sessionMinutes(in slot: ZoneSlot) -> Double {
             weekCardio.filter { ticks.counts(ZoneSourceCategory.of($0), in: slot.position) }
@@ -208,9 +208,6 @@ public enum WhoopDashboardPresenter {
                 sleepEnduranceHours: defaults.sleepEnduranceHours,
                 targetWakeHm: defaults.targetWakeHm,
                 oneMileTrialMaxHr: defaults.oneMileTrialMaxHr,
-                zoneSlots: slots,
-                weeklyFirstSlotMin: sessionMinutes(in: slots.first),
-                weeklySecondSlotMin: sessionMinutes(in: slots.second),
                 weeklyTotalCardioMin: weeklyCardioMin,
                 priorWeekCardioMin: priorCardioMin,
                 weeklyLiftingMin: weeklyLiftingMin,
@@ -229,12 +226,7 @@ public enum WhoopDashboardPresenter {
             let pattern = WhoopTrainingPattern.analyze(
                 on: day, history: try WhoopTrainingHistory.load(fitnessDb: fitnessDb, upTo: day, dayStrain: [:]), sleepOnsetSec: nil)
             baseInput.apply(pattern)
-            let eval = WhoopCoachingEngine.evaluate(baseInput)
-            let byMode = Dictionary(uniqueKeysWithValues: WhoopCoachingMode.allCases.map { m -> (WhoopCoachingMode, WhoopCoachingEvaluation) in
-                var copy = baseInput
-                copy.mode = m
-                return (m, WhoopCoachingEngine.evaluate(copy))
-            })
+            let (eval, byMode) = evaluations(from: baseInput, custom: custom, minutes: sessionMinutes)
             let winLbl = weekSpan.windowLabel
             let emptyTriad = makeTriad(readiness: nil, readinessTone: .muted, rmssd: nil, rhr: nil,
                                        strain: 0, steps: 0, sleepMin: 0, effPct: 0, targetBedHm: eval.targetBedtimeHm)
@@ -461,14 +453,18 @@ public enum WhoopDashboardPresenter {
         let zones = trainingZones(ageYears: ageYears, manualBounds: defaults.manualHrZoneBounds,
                                   oneMileMaxHr: defaults.oneMileTrialMaxHr, history: datedHistory, on: day)
 
-        let weekly = try WhoopDetailPresenters.weeklyZoneBreakdown(
-            whoopDb: whoopDb, fitnessDb: fitnessDb, endingOn: ISODate(scoredDayId) ?? day,
-            zones: zones, slots: slots, window: defaults.weeklyWindow, calendar: calendar
+        let span = defaults.weeklyWindow.resolve(asOf: ISODate(scoredDayId) ?? day)
+        let allSlots = [ZoneSlots.builtIn.first, ZoneSlots.builtIn.second, custom.slots.first, custom.slots.second]
+        let slotRows = try WhoopDetailPresenters.zoneRows(
+            whoopDb: whoopDb, fitnessDb: fitnessDb, from: span.startDay, to: span.effectiveEndDay,
+            zones: zones, slots: allSlots, calendar: calendar
         )
-        let resolvedFirstSlot = ticks.minutes(of: weekly.first, in: .first)
-        let resolvedSecondSlot = ticks.minutes(of: weekly.second, in: .second)
-        // Total cardio (progression, aerobic ceiling) counts every type, ticked or not.
-        let allZoneMinutes = (weekly.first + weekly.second).reduce(0) { $0 + $1.minutes }
+        func strapMinutes(in slot: ZoneSlot) -> Double {
+            guard let index = allSlots.firstIndex(of: slot) else { return 0 }
+            return Double(ticks.minutes(of: slotRows[index], in: slot.position))
+        }
+        // Total cardio (progression, aerobic ceiling) counts Zone 2 and 4–5 of every type, ticked or not.
+        let allZoneMinutes = (slotRows[0] + slotRows[1]).reduce(0) { $0 + $1.minutes }
 
         var dayStrain: [ISODate: Double] = [:]
         for (id, metrics) in byDate {
@@ -496,9 +492,6 @@ public enum WhoopDashboardPresenter {
             targetWakeHm: defaults.targetWakeHm,
             wakeDriftMinutes: wakeReport.weekendDriftMinutes,
             oneMileTrialMaxHr: defaults.oneMileTrialMaxHr,
-            zoneSlots: slots,
-            weeklyFirstSlotMin: Double(resolvedFirstSlot),
-            weeklySecondSlotMin: Double(resolvedSecondSlot),
             weeklyTotalCardioMin: max(weeklyCardioMin, Double(allZoneMinutes)),
             priorWeekCardioMin: priorCardioMin,
             weeklyLiftingMin: weeklyLiftingMin,
@@ -516,12 +509,7 @@ public enum WhoopDashboardPresenter {
             zones: zones
         )
         baseCoachingInput.apply(trainingPattern)
-        let coachEval = WhoopCoachingEngine.evaluate(baseCoachingInput)
-        let evaluationsByMode = Dictionary(uniqueKeysWithValues: WhoopCoachingMode.allCases.map { m -> (WhoopCoachingMode, WhoopCoachingEvaluation) in
-            var copy = baseCoachingInput
-            copy.mode = m
-            return (m, WhoopCoachingEngine.evaluate(copy))
-        })
+        let (coachEval, evaluationsByMode) = evaluations(from: baseCoachingInput, custom: custom, minutes: strapMinutes)
 
         // Readiness tone & copy
         let rTone: WhoopHoopTone
@@ -747,7 +735,7 @@ public enum WhoopDashboardPresenter {
                 evaluation: coachEval,
                 evaluationsByMode: evaluationsByMode,
                 weeklyZoneHeaderTitle: weekSpan.headerTitle,
-                weeklyZoneWindowLabel: weekly.windowLabel,
+                weeklyZoneWindowLabel: span.windowLabel,
                 weeklyCycleKey: weekSpan.cycleKey,
                 weeklyLiftingHours: weeklyLiftingMin / 60.0,
                 ctlAtlTsb: ctlAtl,
@@ -756,6 +744,21 @@ public enum WhoopDashboardPresenter {
                 zoneTicks: ticks            ),
             zones: zones
         )
+    }
+
+    /// Every mode's evaluation with its own slots: Custom the owner's, the built-in modes Zone 2 and Zone 4–5.
+    private static func evaluations(from base: WhoopCoachingInput, custom: CustomModeSettings, minutes: (ZoneSlot) -> Double)
+        -> (active: WhoopCoachingEvaluation, byMode: [WhoopCoachingMode: WhoopCoachingEvaluation]) {
+        func evaluate(_ mode: WhoopCoachingMode) -> WhoopCoachingEvaluation {
+            var input = base
+            input.mode = mode
+            input.zoneSlots = mode == .custom ? custom.slots : .builtIn
+            input.weeklyFirstSlotMin = minutes(input.zoneSlots.first)
+            input.weeklySecondSlotMin = minutes(input.zoneSlots.second)
+            return WhoopCoachingEngine.evaluate(input)
+        }
+        let byMode = Dictionary(uniqueKeysWithValues: WhoopCoachingMode.allCases.map { ($0, evaluate($0)) })
+        return (byMode[base.mode] ?? evaluate(base.mode), byMode)
     }
 
     public static func formatHoursMinutes(_ totalMinutes: Int) -> String {

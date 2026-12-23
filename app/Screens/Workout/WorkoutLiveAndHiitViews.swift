@@ -373,7 +373,8 @@ struct WorkoutWhoopLiveBar: View {
             )
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(slot.title) (\(slot.bpmLabel(zones: zones)))")
-                    .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
+                    .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 Text(slot.cardProgress(done: done, typesOff: zoneTicks.excluded(slot.position).count))
                     .font(.system(size: 10.5)).foregroundColor(Theme.muted)
             }
