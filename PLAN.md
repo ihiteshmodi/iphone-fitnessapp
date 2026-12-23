@@ -195,7 +195,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
   Files: `AppDefaultsStore.swift` (mode + settings), coaching engine, presenters,
   `app/Screens/Progress/`, `app/Screens/Workout/`. Feature: `tests/whoop/coaching/custom-mode.feature` (new).
 
-- [ ] **T10 — Custom mode safety switches (D7, D8, D9, D20, D21).**
+- [x] **T10 — Custom mode safety switches (D7, D8, D9, D20, D21).** `da899ab`
   What: switches inside Custom, all off to start. Each shows the same check line as its built-in mode and never changes
   targets.
   - General Health: grey-zone drift ceiling (bpm, default 140) · 80/20 split + 5% weekly cap · 1:2 load spacing ·
