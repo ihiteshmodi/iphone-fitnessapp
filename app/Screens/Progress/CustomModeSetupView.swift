@@ -1,13 +1,15 @@
 import FitnessCore
 import SwiftUI
 
-/// The two Custom mode slots: from-zone, to-zone and weekly target, with presets.
+/// The two Custom mode slots (from-zone, to-zone, weekly target, presets) and the safety switches.
 struct CustomModeSetupView: View {
     let onSaved: () -> Void
 
     @EnvironmentObject private var services: Services
     @State private var drafts = [SlotDraft(slot: CustomModeSettings.starting.slots.first),
                                  SlotDraft(slot: CustomModeSettings.starting.slots.second)]
+    @State private var switches: Set<CustomSafetySwitch> = []
+    @State private var ceiling = String(CustomModeSettings.starting.grayZoneCeilingBpm)
     @State private var message: String?
     @FocusState private var typing: Bool
 
@@ -42,6 +44,7 @@ struct CustomModeSetupView: View {
             Button("Save") { save() }
                 .buttonStyle(CompactButtonStyle())
                 .accessibilityIdentifier("custom-setup-save")
+            safetySwitches
         }
         .card(padding: 12)
         .accessibilityElement(children: .contain)
@@ -53,6 +56,36 @@ struct CustomModeSetupView: View {
             }
         }
         .onAppear { load() }
+    }
+
+    private var safetySwitches: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Safety switches only add check lines, warnings and deload suggestions. They never change your targets.")
+                .font(.system(size: 11)).foregroundColor(Theme.muted)
+            ForEach(CustomSafetySwitch.Group.allCases, id: \.self) { group in
+                SectionLabel(group.title)
+                ForEach(group.switches, id: \.self) { check in
+                    Toggle(check.title, isOn: Binding(get: { switches.contains(check) }, set: { set(check, on: $0) }))
+                        .font(.system(size: 13)).foregroundColor(Theme.text)
+                        .tint(Theme.green)
+                        .accessibilityIdentifier("custom-switch-\(check.rawValue)")
+                    if check == .grayZone && switches.contains(.grayZone) { ceilingRow }
+                }
+            }
+        }
+    }
+
+    private var ceilingRow: some View {
+        HStack(spacing: 6) {
+            Text("Ceiling").font(.system(size: 12)).foregroundColor(Theme.muted)
+            TextField("bpm", text: $ceiling)
+                .keyboardType(.numberPad)
+                .focused($typing)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 70)
+                .accessibilityIdentifier("custom-gray-ceiling")
+            Text("bpm · tap Save").font(.system(size: 12)).foregroundColor(Theme.muted)
+        }
     }
 
     private func slotRows(_ index: Int, title: String) -> some View {
@@ -92,10 +125,26 @@ struct CustomModeSetupView: View {
 
     private func load() {
         do {
-            let slots = try services.appDefaults.customMode().slots
-            drafts = [SlotDraft(slot: slots.first), SlotDraft(slot: slots.second)]
+            let custom = try services.appDefaults.customMode()
+            drafts = [SlotDraft(slot: custom.slots.first), SlotDraft(slot: custom.slots.second)]
+            switches = custom.switches
+            ceiling = String(custom.grayZoneCeilingBpm)
         } catch {
             message = error.localizedDescription
+        }
+    }
+
+    /// A switch is saved at once; slot edits still waiting for Save are left alone.
+    private func set(_ check: CustomSafetySwitch, on: Bool) {
+        do {
+            var custom = try services.appDefaults.customMode()
+            if on { custom.switches.insert(check) } else { custom.switches.remove(check) }
+            try services.appDefaults.saveCustomMode(custom)
+            switches = custom.switches
+            message = nil
+            onSaved()
+        } catch {
+            message = (error as? ValidationError)?.message ?? error.localizedDescription
         }
     }
 
@@ -111,6 +160,8 @@ struct CustomModeSetupView: View {
             custom.slots = ZoneSlots(
                 first: try CustomModeSettings.slot(.first, from: drafts[0].from, to: drafts[0].to, targetText: drafts[0].target),
                 second: try CustomModeSettings.slot(.second, from: drafts[1].from, to: drafts[1].to, targetText: drafts[1].target))
+            // A blank or non-number ceiling fails the same range check.
+            custom.grayZoneCeilingBpm = Int(ceiling.trimmingCharacters(in: .whitespaces)) ?? 0
             try services.appDefaults.saveCustomMode(custom)
             message = nil
             onSaved()

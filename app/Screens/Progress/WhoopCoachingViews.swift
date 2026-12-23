@@ -213,29 +213,18 @@ struct WhoopCoachingSection: View {
             }
             switch ev.activeMode {
             case .generalHealth:
-                ruleLine(ev.firstSlotLabel, value: "\(ev.firstSlotMinutes)/\(ev.slots.first.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.firstSlotMet)
-                ruleLine("Gray-zone drift (>\(ev.grayZoneCeilingBpm) bpm)", value: "\(ev.grayZoneSessionCount) session(s)", ok: ev.grayZoneSessionCount == 0)
-                ruleLine("Split & +5% weekly cap", value: "80/20 · \(ev.weeklyProgressionExceeded ? ">+5% warn" : "≤+5% ✓")", ok: !ev.weeklyProgressionExceeded)
-                ruleLine("Order & 1:2 load spacing", value: spacingText(ev), status: ev.loadSpacingStatus)
-                ruleLine("Intervals away from heavy leg days", value: intervalLegText(ev), status: ev.intervalLegStatus)
-                ruleLine("Red Recovery Override", value: ev.keepNormalStrainOverride ? "1 Red + sleep/meal → Normal targets" : (ev.deloadRecommended ? "Deload recommended (3+ Red / 4–6wk)" : "Standby (<3 Red)"), ok: !ev.deloadRecommended)
+                slotLine(ev.firstSlotLabel, minutes: ev.firstSlotMinutes, slot: ev.slots.first, met: ev.firstSlotMet, snap: snap)
+                checkLines(CustomSafetySwitch.Group.generalHealth.switches, snap, ev)
             case .maximizingVo2Max:
-                let sp = ev.intensitySplitTarget
-                ruleLine(">85% HRmax (3×/wk)", value: "\(ev.secondSlotMinutes)/\(ev.slots.second.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.vo2WeeklyHighIntensityMet)
-                ruleLine("Aerobic ceiling", value: ev.weeklyCardioCeilingExceeded ? ">7.0 h/wk exceeded" : "≤7.0 h/wk respected ✓", ok: !ev.weeklyCardioCeilingExceeded)
-                ruleLine("10K (<180−age) limiter split", value: "\(sp.easyPct)% Z2 / \(sp.moderateOrAnaerobicPct)% Threshold / \(sp.hardOrSprintPct)% VO2", ok: true)
+                checkLines(CustomSafetySwitch.Group.vo2Max.switches, snap, ev)
             case .maximizingHrv:
-                ruleLine("Weekly 1.5–3h Z3–5 long run", value: "1.5×→2×→3× ramp (gray-zone exempt)", ok: true)
-                ruleLine("4-day HRV rebound stage", value: ev.reboundStage.rawValue.replacingOccurrences(of: "_", with: " "), ok: ev.reboundStage != .day2TooEasyFlatStress)
-                ruleLine("Plasma volume guard", value: ev.plasmaVolumeDropWarning ? ">2 rest days — add flush" : "≤2 cardio-rest days ✓", ok: !ev.plasmaVolumeDropWarning)
+                checkLines(CustomSafetySwitch.Group.maxHrv.switches, snap, ev)
             case .reducingRhr:
-                let stepMin = ev.stepAdjustedEasyCardioMin ?? 25
-                ruleLine("Step-scaled 110–130 bpm", value: "\(snap.steps) steps → \(stepMin)m\(ev.secondaryEasyDayBonusMin > 0 ? " (+\(ev.secondaryEasyDayBonusMin)m 2nd day)" : "")", ok: true)
-                ruleLine("Caffeine ≤100mg before 12:00", value: ev.strictCaffeineViolation ? "Late/excess flagged" : "Compliant ✓", ok: !ev.strictCaffeineViolation)
-                ruleLine("3-Week Microcycle", value: String(format: "%.2f× volume (Wk3 = 0.5× deload)", ev.microcycleVolumeMultiplier), ok: true)
+                checkLines(CustomSafetySwitch.Group.reduceRhr.switches, snap, ev)
             case .custom:
-                ruleLine(ev.firstSlotLabel, value: "\(ev.firstSlotMinutes)/\(ev.slots.first.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.firstSlotMet)
-                ruleLine(ev.secondSlotLabel, value: "\(ev.secondSlotMinutes)/\(ev.slots.second.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.secondSlotMet)
+                slotLine(ev.firstSlotLabel, minutes: ev.firstSlotMinutes, slot: ev.slots.first, met: ev.firstSlotMet, snap: snap)
+                slotLine(ev.secondSlotLabel, minutes: ev.secondSlotMinutes, slot: ev.slots.second, met: ev.secondSlotMet, snap: snap)
+                checkLines(CustomSafetySwitch.allCases.filter(ev.customChecks.contains), snap, ev)
             }
 
             ForEach(ev.coachingNotes, id: \.self) { note in
@@ -248,6 +237,51 @@ struct WhoopCoachingSection: View {
         .card(padding: 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("coaching-rules-checklist-card")
+    }
+
+    private func slotLine(_ label: String, minutes: Int, slot: ZoneSlot, met: Bool, snap: WhoopDashboardSnapshot) -> some View {
+        ruleLine(label, value: "\(minutes)/\(slot.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: met)
+    }
+
+    private func checkLines(_ checks: [CustomSafetySwitch], _ snap: WhoopDashboardSnapshot, _ ev: WhoopCoachingEvaluation) -> some View {
+        ForEach(checks, id: \.self) { checkLine($0, snap, ev) }
+    }
+
+    /// One safety check's line, the same in its built-in mode and in Custom.
+    @ViewBuilder
+    private func checkLine(_ check: CustomSafetySwitch, _ snap: WhoopDashboardSnapshot, _ ev: WhoopCoachingEvaluation) -> some View {
+        switch check {
+        case .grayZone:
+            ruleLine("Gray-zone drift (>\(ev.grayZoneCeilingBpm) bpm)", value: "\(ev.grayZoneSessionCount) session(s)", ok: ev.grayZoneSessionCount == 0)
+        case .splitAndCap:
+            ruleLine("Split & +5% weekly cap", value: "80/20 · \(ev.weeklyProgressionExceeded ? ">+5% warn" : "≤+5% ✓")", ok: !ev.weeklyProgressionExceeded)
+        case .loadSpacing:
+            ruleLine("Order & 1:2 load spacing", value: spacingText(ev), status: ev.loadSpacingStatus)
+        case .intervalLegs:
+            ruleLine("Intervals away from heavy leg days", value: intervalLegText(ev), status: ev.intervalLegStatus)
+        case .redRecovery:
+            ruleLine("Red Recovery Override", value: ev.keepNormalStrainOverride ? "1 Red + sleep/meal → Normal targets" : (ev.deloadRecommended ? "Deload recommended (3+ Red / 4–6wk)" : "Standby (<3 Red)"), ok: !ev.deloadRecommended)
+        case .highIntensity:
+            ruleLine(">85% HRmax (3×/wk)", value: "\(ev.secondSlotMinutes)/\(ev.slots.second.weeklyTargetMinutes)m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.vo2WeeklyHighIntensityMet)
+        case .aerobicCeiling:
+            ruleLine("Aerobic ceiling", value: ev.weeklyCardioCeilingExceeded ? ">7.0 h/wk exceeded" : "≤7.0 h/wk respected ✓", ok: !ev.weeklyCardioCeilingExceeded)
+        case .limiterSplit:
+            let sp = ev.intensitySplitTarget
+            ruleLine("10K (<180−age) limiter split", value: "\(sp.easyPct)% Z2 / \(sp.moderateOrAnaerobicPct)% Threshold / \(sp.hardOrSprintPct)% VO2", ok: true)
+        case .longRunExempt:
+            ruleLine("Weekly 1.5–3h Z3–5 long run", value: "1.5×→2×→3× ramp (gray-zone exempt)", ok: true)
+        case .hrvRebound:
+            ruleLine("4-day HRV rebound stage", value: ev.reboundStage.rawValue.replacingOccurrences(of: "_", with: " "), ok: ev.reboundStage != .day2TooEasyFlatStress)
+        case .restFlush:
+            ruleLine("Plasma volume guard", value: ev.plasmaVolumeDropWarning ? ">2 rest days — add flush" : "≤2 cardio-rest days ✓", ok: !ev.plasmaVolumeDropWarning)
+        case .stepScaled:
+            let stepMin = ev.stepAdjustedEasyCardioMin ?? 25
+            ruleLine("Step-scaled 110–130 bpm", value: "\(snap.steps) steps → \(stepMin)m\(ev.secondaryEasyDayBonusMin > 0 ? " (+\(ev.secondaryEasyDayBonusMin)m 2nd day)" : "")", ok: true)
+        case .caffeine:
+            ruleLine("Caffeine ≤100mg before 12:00", value: ev.strictCaffeineViolation ? "Late/excess flagged" : "Compliant ✓", ok: !ev.strictCaffeineViolation)
+        case .threeWeekCycle:
+            ruleLine("3-Week Microcycle", value: String(format: "%.2f× volume (Wk3 = 0.5× deload)", ev.microcycleVolumeMultiplier), ok: true)
+        }
     }
 
     private func spacingBadgeText(_ ev: WhoopCoachingEvaluation) -> String {
@@ -426,9 +460,11 @@ struct WhoopCoachingSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Load (TSB)").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
                     Text("CTL \(Int(ctl.rounded())) · ATL \(Int(atl.rounded()))").font(.system(size: 11)).foregroundColor(Theme.muted)
-                    Text(spacingBadgeText(snap.coaching.evaluation))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(spacingBadgeColor(snap.coaching.evaluation))
+                    if snap.coaching.evaluation.activeMode != .custom || snap.coaching.evaluation.customChecks.contains(.loadSpacing) {
+                        Text(spacingBadgeText(snap.coaching.evaluation))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(spacingBadgeColor(snap.coaching.evaluation))
+                    }
                 }
                 Spacer(minLength: 0)
             }

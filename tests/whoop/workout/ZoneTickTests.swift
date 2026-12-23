@@ -112,6 +112,9 @@ final class ZoneTickTests: XCTestCase {
         try session("run", "2026-12-15", .easyCardio, "Run", zone2Minutes: 60)
         try session("walk", "2026-12-15", .easyCardio, "Post-Meal Walk", zone2Minutes: 90)
         try ZoneTickStore(fitnessDb).set(.postMealWalk, counted: false, for: .first)
+        var custom = CustomModeSettings.starting
+        custom.switches = [.splitAndCap]
+        try AppDefaultsStore(fitnessDb).saveCustomMode(custom)
 
         let dash = try WhoopDashboardPresenter.build(whoopDb: nil, fitnessDb: fitnessDb, on: day)
 

@@ -755,6 +755,8 @@ public enum WhoopDashboardPresenter {
             input.zoneSlots = mode == .custom ? custom.slots : .builtIn
             input.weeklyFirstSlotMin = minutes(input.zoneSlots.first)
             input.weeklySecondSlotMin = minutes(input.zoneSlots.second)
+            input.customSwitches = custom.switches
+            input.customGrayCeilingBpm = custom.grayZoneCeilingBpm
             return WhoopCoachingEngine.evaluate(input)
         }
         let byMode = Dictionary(uniqueKeysWithValues: WhoopCoachingMode.allCases.map { ($0, evaluate($0)) })

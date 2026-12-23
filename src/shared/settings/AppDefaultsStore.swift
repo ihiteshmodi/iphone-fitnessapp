@@ -610,6 +610,9 @@ public final class AppDefaultsStore {
             return ZoneSlot(position: position, zoneRange: parts[0]...parts[1], weeklyTargetMinutes: parts[2])
         }
         custom.slots = ZoneSlots(first: slot(.first, key: "slot1"), second: slot(.second, key: "slot2"))
+        custom.switches = Set((rows[Self.customPrefix + "switches"] ?? "").split(separator: ",")
+            .compactMap { CustomSafetySwitch(rawValue: String($0)) })
+        if let ceiling = rows[Self.customPrefix + "gray_ceiling"].flatMap(Int.init) { custom.grayZoneCeilingBpm = ceiling }
         return custom
     }
 
@@ -620,6 +623,8 @@ public final class AppDefaultsStore {
             for (key, slot) in [("slot1", custom.slots.first), ("slot2", custom.slots.second)] {
                 try put(Self.customPrefix + key, "\(slot.zoneRange.lowerBound);\(slot.zoneRange.upperBound);\(slot.weeklyTargetMinutes)")
             }
+            try put(Self.customPrefix + "switches", CustomSafetySwitch.allCases.filter(custom.switches.contains).map(\.rawValue).joined(separator: ","))
+            try put(Self.customPrefix + "gray_ceiling", String(custom.grayZoneCeilingBpm))
         }
     }
 

@@ -44,3 +44,48 @@ Feature: Progress mode "Custom"
     Given a slot that includes Zone 1
     And 20 minutes of Zone 1 heart rate during a logged session and 30 minutes outside any session
     Then only the 20 session minutes count
+
+  # Round 6 / T10: safety switches (D7, D8, D9, D20, D21)
+
+  Scenario: Every switch starts off and the ceiling starts at 140 bpm
+    Given a new Custom mode
+    Then no switch is on and the grey-zone ceiling is 140 bpm
+    And saving Profile & Defaults keeps the switches and the ceiling
+
+  Scenario: All off shows only the two target lines
+    Given every switch is off, three Red days, a drifting easy run, heavy cardio, hard days back to back and late caffeine
+    Then there are no warnings, no coaching notes and no deload banner
+
+  Scenario: The grey-zone switch
+    Given the grey-zone switch is on at 140 bpm and an easy session averaged 146
+    Then its line reads "1 session(s)"
+    And with the switch off there is no line and no warning
+
+  Scenario Outline: Each switch turns on its own check
+    When only <switch> is on
+    Then <effect>
+
+    Examples:
+      | switch                       | effect                                            |
+      | 80/20 split + 5% weekly cap  | a jump in weekly cardio over 5% is flagged        |
+      | 1:2 load spacing             | back-to-back hard days are flagged                |
+      | intervals away from leg days | an interval near a heavy leg day is flagged       |
+      | Red Recovery override        | 3 Red days suggest a deload                       |
+      | >85% HRmax 3×/week           | Slot 2 ticked minutes are checked against its target |
+      | aerobic ceiling              | more than 7 h of cardio is flagged                |
+      | 10K limiter split            | the 10K limiter's split is shown                  |
+      | long run not grey zone       | a 120 min long run at 152 bpm is not counted      |
+      | 4-day HRV rebound            | the rebound stage is tracked                      |
+      | more than 2 rest days        | a flush alert shows                               |
+      | step-scaled 110–130 bpm      | easy minutes follow today's steps                 |
+      | caffeine ≤100 mg before 12   | late caffeine is flagged                          |
+      | 3-week cycle                 | week 3 suggests half volume, targets unchanged    |
+
+  Scenario: Switches never change targets and never touch built-in modes
+    Given every switch is on with a ceiling of 100 bpm
+    Then the slot targets are unchanged
+    And Health, VO2 Max, Max HRV and Reduce RHR evaluate exactly as with every switch off
+
+  Scenario: A ceiling outside 80–220 bpm is refused
+    When I save a grey-zone ceiling of 60
+    Then saving is refused with "Gray-zone ceiling must be 80 to 220 bpm"
