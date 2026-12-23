@@ -46,7 +46,7 @@ Feature: Live Workout Session, Set Timestamps, Dual-Mode HIIT Haptics, and AutoW
     And presets saved before Timed Hold still load with a 20 s get-ready
 
   Scenario: One live heart-rate banner shows above every tab, only while a workout is active and only on the tabs I chose
-    Given Workout is on and Body, Diet and Progress are off (the starting choice)
+    Given Workout is on and Body, Diet, Progress and More are off (the starting choice)
     When a workout is active and I open the Workout tab
     Then the banner shows the live BPM, the zone and the elapsed time at the top
     And it is not shown on the Body, Diet, Progress or More tabs
@@ -56,7 +56,7 @@ Feature: Live Workout Session, Set Timestamps, Dual-Mode HIIT Haptics, and AutoW
     Then the banner is gone from every tab
 
   Scenario: No active workout means no banner, whatever the choices
-    Given all four switches are on and no workout is active
+    Given all five switches are on and no workout is active
     Then no tab shows the banner
 
   Scenario: The switches in Profiles & Defaults and the banner use the same stored keys
@@ -64,4 +64,4 @@ Feature: Live Workout Session, Set Timestamps, Dual-Mode HIIT Haptics, and AutoW
     Then the banner shows on Diet and on Body
     When I turn Diet off in Profiles & Defaults and open the Diet tab
     Then Diet shows no banner without restarting the app, and Body (still on) does
-    And the switches are stored under app_default.hr_banner.workout, .body, .diet and .progress, written and read through one key function
+    And the switches are stored under app_default.hr_banner.workout, .body, .diet, .progress and .more, written and read through one key function

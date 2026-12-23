@@ -80,13 +80,21 @@ Feature: Centralized AppDefaultsStore, Meal Timestamps (ate_at), Check-In Cutoff
     When I remove the saved time of Brunch
     Then the default of Brunch is the built-in 12:30
 
-  Scenario: Four switches choose which tabs show the live heart-rate banner
+  Scenario: Five switches choose which tabs show the live heart-rate banner
     When I open Profiles & Defaults on a fresh app
-    Then "Live heart-rate banner" lists Workout (on), Body (off), Diet (off) and Progress (off)
+    Then "Live heart-rate banner" lists Workout (on), Body (off), Diet (off), Progress (off) and Show on More (off)
     When I switch Body on and save
-    Then after closing and reopening the app Workout and Body are on, Diet and Progress are off
+    Then after closing and reopening the app Workout and Body are on, Diet, Progress and More are off
     And a missing saved choice (for example after restoring an older backup) counts as the starting choice, not as off
-    And removing a choice is saved too: switching Workout off and saving leaves all four off
+    And removing a choice is saved too: switching Workout and Body off and saving leaves all five off
+
+  Scenario: The banner shows on More only when its switch is on and a workout is running
+    Given a workout is running
+    When I switch Show on More on and save
+    Then the More tab shows the banner
+    When I switch Show on More off and save
+    Then the More tab shows none, and the other tabs keep their own choices
+    And with no workout running no tab shows the banner, whatever the switches say
 
   Scenario: A banner switch changed here is what the banner reads on the next tab change
     Given a workout is running and Diet and Body are on

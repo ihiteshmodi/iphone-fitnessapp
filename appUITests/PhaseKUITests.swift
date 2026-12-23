@@ -90,7 +90,7 @@ final class PhaseKUITests: PhaseJTestCase {
 
         app.tabButton("More").tap()
         sleep(1)
-        XCTAssertFalse(element("hr-banner").exists, "never on More")
+        XCTAssertFalse(element("hr-banner").exists, "the More switch is off to start")
 
         app.tabButton("Workout").tap()
         tap("workout-finish-session-button")

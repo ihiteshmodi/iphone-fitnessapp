@@ -237,9 +237,9 @@ public enum TemperatureUnitPreference: String, CaseIterable, Codable, Equatable,
     }
 }
 
-/// The tabs that can show the live heart-rate banner. The More tab has no switch and never shows it.
+/// The tabs that can show the live heart-rate banner.
 public enum HrBannerSection: String, CaseIterable, Sendable {
-    case workout, body, diet, progress
+    case workout, body, diet, progress, more
 
     public var title: String {
         switch self {
@@ -247,6 +247,7 @@ public enum HrBannerSection: String, CaseIterable, Sendable {
         case .body: return "Body"
         case .diet: return "Diet"
         case .progress: return "Progress"
+        case .more: return "Show on More"
         }
     }
 
@@ -257,6 +258,7 @@ public enum HrBannerSection: String, CaseIterable, Sendable {
         case 1: self = .body
         case 2: self = .diet
         case 3: self = .progress
+        case 4: self = .more
         default: return nil
         }
     }

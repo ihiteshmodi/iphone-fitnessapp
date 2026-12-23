@@ -2,14 +2,8 @@ import XCTest
 @testable import FitnessCore
 
 final class HrBannerTests: XCTestCase {
-    func testStartingChoiceIsWorkoutOnAndTheOtherThreeOff() {
-        let settings = HrBannerSettings()
-
-        XCTAssertEqual(settings.enabledSections, [.workout])
-        XCTAssertTrue(settings.isEnabled(.workout))
-        XCTAssertFalse(settings.isEnabled(.body))
-        XCTAssertFalse(settings.isEnabled(.diet))
-        XCTAssertFalse(settings.isEnabled(.progress))
+    func testStartingChoiceIsWorkoutOnAndTheOthersOff() {
+        XCTAssertEqual(HrBannerSettings().enabledSections, [.workout])
     }
 
     func testBannerShowsOnlyOnChosenTabsWhileAWorkoutIsActive() {
@@ -32,12 +26,27 @@ final class HrBannerTests: XCTestCase {
         }
     }
 
-    func testTheMoreTabAndUnknownTabsNeverShowTheBanner() {
+    func testUnknownTabsNeverShowTheBanner() {
         let all = HrBannerSettings(enabledSections: Set(HrBannerSection.allCases))
 
-        XCTAssertFalse(all.shouldShow(workoutActive: true, tabIndex: 4))
         XCTAssertFalse(all.shouldShow(workoutActive: true, tabIndex: 99))
         XCTAssertFalse(all.shouldShow(workoutActive: true, tabIndex: -1))
+    }
+
+    func testTheMoreTabShowsTheBannerOnlyWhileItsSwitchIsOn() throws {
+        let defaults = AppDefaultsStore(try Database.inMemory())
+        let moreTab = 4
+        var snap = try defaults.load()
+        XCTAssertFalse(snap.hrBanner.shouldShow(workoutActive: true, tabIndex: moreTab))
+
+        snap.hrBanner.enabledSections.insert(.more)
+        try defaults.save(snap)
+        XCTAssertTrue(try defaults.load().hrBanner.shouldShow(workoutActive: true, tabIndex: moreTab))
+        XCTAssertFalse(try defaults.load().hrBanner.shouldShow(workoutActive: false, tabIndex: moreTab))
+
+        snap.hrBanner.enabledSections.remove(.more)
+        try defaults.save(snap)
+        XCTAssertFalse(try defaults.load().hrBanner.shouldShow(workoutActive: true, tabIndex: moreTab))
     }
 
     func testChoicesAreRememberedAndAFreshAppUsesTheStartingChoice() throws {
@@ -72,6 +81,7 @@ final class HrBannerTests: XCTestCase {
         XCTAssertEqual(HrBannerSection.allCases.map(HrBannerSettings.key), [
             "app_default.hr_banner.workout", "app_default.hr_banner.body",
             "app_default.hr_banner.diet", "app_default.hr_banner.progress",
+            "app_default.hr_banner.more",
         ])
     }
 
