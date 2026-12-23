@@ -112,6 +112,7 @@ let package = Package(
                 "whoop/heart-rate-explorer/heart-rate-explorer.feature",
                 "whoop/workout/detected-activity.feature",
                 "whoop/presenter/whoop-dashboard-presenter.feature",
+                "whoop/presenter/metric-trend-bands.feature",
                 "insights/check-in/check-in.feature",
                 "insights/training-rules/training-rules.feature",
                 "supplements/supplement-library/supplement-library.feature",

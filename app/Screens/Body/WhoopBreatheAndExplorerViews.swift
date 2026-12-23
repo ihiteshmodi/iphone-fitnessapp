@@ -788,6 +788,11 @@ struct WhoopMetricsExplorerView: View {
     @State private var intradayDay: ISODate = ISODate("2026-11-30")!
     @State private var intradaySeries: WhoopIntradayHrTempSeries?
     @State private var tempUnit: TemperatureUnitPreference = .celsius
+    @State private var band: MetricTrendBand?
+    @State private var lowerText = ""
+    @State private var upperText = ""
+    @State private var bandError: String?
+    @FocusState private var editingBand: Bool
 
     var body: some View {
         ScrollView {
@@ -800,6 +805,7 @@ struct WhoopMetricsExplorerView: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .screenBackground()
         .navigationTitle("24-Metric Trends")
         .navigationBarTitleDisplayMode(.inline)
@@ -952,12 +958,15 @@ struct WhoopMetricsExplorerView: View {
                 }
 
                 if b.points.count >= 2 {
+                    let isCustom = band?.mode == .custom
+                    let lowSeries = isCustom ? "Lower limit" : "Normal Low"
+                    let highSeries = isCustom ? "Upper limit" : "Normal High"
                     let pts: [ChartPoint] = b.points.flatMap { p -> [ChartPoint] in
                         let shortLbl = String(p.date.suffix(5))
                         var rows = [ChartPoint(label: shortLbl, value: p.value, series: b.definition.title)]
-                        if let lo = b.bandLow, let hi = b.bandHigh {
-                            rows.append(ChartPoint(label: shortLbl, value: lo, series: "Normal Low"))
-                            rows.append(ChartPoint(label: shortLbl, value: hi, series: "Normal High"))
+                        if let lo = band?.low, let hi = band?.high {
+                            rows.append(ChartPoint(label: shortLbl, value: lo, series: lowSeries))
+                            rows.append(ChartPoint(label: shortLbl, value: hi, series: highSeries))
                         }
                         return rows
                     }
@@ -966,14 +975,17 @@ struct WhoopMetricsExplorerView: View {
                         height: 184,
                         seriesColors: [
                             b.definition.title: Theme.green,
-                            "Normal Low": Theme.muted.opacity(0.45),
-                            "Normal High": Theme.muted.opacity(0.45),
+                            lowSeries: Theme.muted.opacity(0.45),
+                            highSeries: Theme.muted.opacity(0.45),
                         ]
                     )
                     Text("Slide your finger across the chart to inspect any day's exact date and \(b.definition.unit) reading.")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundColor(Theme.greenSoft)
-                    if let lo = b.bandLow, let hi = b.bandHigh {
+                    if isCustom, let band, band.low != nil {
+                        Text("Your limits: \(band.lowText) – \(band.highText) \(b.definition.unit) · \(b.points.count) days plotted.")
+                            .font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                    } else if !isCustom, let lo = band?.low, let hi = band?.high {
                         Text("Personal normal band (28d median ± 1.48×MAD): \(Format.number(lo, maxDecimals: 1)) – \(Format.number(hi, maxDecimals: 1)) \(b.definition.unit) · \(b.points.count) days plotted.")
                             .font(.system(size: 11.5)).foregroundColor(Theme.muted)
                     }
@@ -981,11 +993,66 @@ struct WhoopMetricsExplorerView: View {
                     Text("Not enough scored days in this date window for \(b.definition.title) yet.")
                         .font(.system(size: 12.5)).foregroundColor(Theme.muted)
                 }
+                bandControls(metricId: b.definition.id, unit: b.definition.unit)
             }
         }
         .card()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("whoop-explorer-chart-card")
+    }
+
+    @ViewBuilder
+    private func bandControls(metricId: String, unit: String) -> some View {
+        Picker("Band", selection: Binding(
+            get: { band?.mode ?? .standard },
+            set: { mode in
+                try? MetricTrendBandStore(services.db).setMode(mode, metricId: metricId)
+                refreshBand()
+            }
+        )) {
+            ForEach(MetricTrendBand.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("whoop-explorer-band-mode")
+
+        if band?.mode == .custom {
+            HStack(spacing: 8) {
+                TextField("Lower", text: $lowerText)
+                    .accessibilityIdentifier("whoop-explorer-band-lower")
+                TextField("Upper", text: $upperText)
+                    .accessibilityIdentifier("whoop-explorer-band-upper")
+                Text(unit).font(.system(size: 12)).foregroundColor(Theme.muted)
+                Button("Save") { saveLimits(metricId: metricId) }
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(Theme.green)
+                    .accessibilityIdentifier("whoop-explorer-band-save")
+            }
+            .keyboardType(.decimalPad)
+            .textFieldStyle(.roundedBorder)
+            .focused($editingBand)
+            if let bandError {
+                Text(bandError)
+                    .font(.system(size: 12)).foregroundColor(Theme.red)
+                    .accessibilityIdentifier("whoop-explorer-band-error")
+            }
+        }
+    }
+
+    private func refreshBand() {
+        band = bundle.flatMap { try? MetricTrendBandStore(services.db).band(for: $0, tempUnit: tempUnit) }
+        lowerText = band?.lowText ?? ""
+        upperText = band?.highText ?? ""
+        bandError = nil
+    }
+
+    private func saveLimits(metricId: String) {
+        do {
+            try MetricTrendBandStore(services.db).saveLimits(lower: lowerText, upper: upperText, metricId: metricId, tempUnit: tempUnit)
+            editingBand = false
+            refreshBand()
+        } catch {
+            bandError = (error as? ValidationError)?.message ?? error.localizedDescription
+        }
     }
 
     private func reload() {
@@ -1009,6 +1076,7 @@ struct WhoopMetricsExplorerView: View {
         bundle = try? WhoopMetricsExplorerService.loadTrend(
             whoopDb: db, metricId: selectedMetricId, startDate: startIso, endDate: endIso, tempUnit: tempUnit
         )
+        refreshBand()
         reloadIntraday()
     }
 

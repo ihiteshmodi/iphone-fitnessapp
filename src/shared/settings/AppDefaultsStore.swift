@@ -227,6 +227,13 @@ public enum TemperatureUnitPreference: String, CaseIterable, Codable, Equatable,
         }
     }
 
+    public func celsius(from shown: Double) -> Double {
+        switch self {
+        case .celsius: return shown
+        case .fahrenheit: return (shown - 32.0) * 5.0 / 9.0
+        }
+    }
+
     public func format(celsius: Double) -> String {
         String(format: "%.1f %@", convert(celsius: celsius), label)
     }
@@ -529,7 +536,8 @@ public final class AppDefaultsStore {
         let clampedTicks = min(30.0, max(0.5, snap.stepTicksPerStep))
 
         try db.transaction {
-            try db.execute("DELETE FROM settings WHERE key LIKE 'app_default.%'")
+            // Metric Explorer bands are chosen on the chart itself, not in this snapshot.
+            try db.execute("DELETE FROM settings WHERE key LIKE 'app_default.%' AND key NOT LIKE ?", [.text(MetricTrendBandStore.keyPrefix + "%")])
             try put("app_default.user_name", snap.userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Hitesh" : snap.userName)
             try put("app_default.height_cm", String(max(100.0, min(250.0, snap.heightCm))))
             try put("app_default.temp_unit", snap.temperatureUnit.rawValue)
