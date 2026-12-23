@@ -155,7 +155,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
 
 ### C. Zone slots, ticks and Custom mode (T7 → T10 in order)
 
-- [ ] **T7 — Refactor only: cards and sheets read "slots".**
+- [x] **T7 — Refactor only: cards and sheets read "slots".** `a7821fe`
   Replace the fixed Zone 2 / Zone 4–5 (`WeeklyZoneFocus`, the `150` / `50` literals, card titles and bpm ranges) with two
   slot definitions (zone range, weekly target) used by the Workout cards, their sheets, the live-workout line, the lock
   screen and Progress. Built-in modes give Zone 2 / 150 and Zone 4–5 / 50. Nothing looks or counts differently.
