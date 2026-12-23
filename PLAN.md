@@ -115,7 +115,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
   Files: `src/modules/whoop/workout/WorkoutSessionAndHiitController.swift`, `WhoopCoachingEngine.swift`,
   `app/Screens/Progress/WhoopCoachingViews.swift`. Feature: `tests/whoop/workout/detected-activity.feature`.
 
-- [ ] **T4 — AI export: each marker's latest value, never a bare empty list (D3, D4).**
+- [x] **T4 — AI export: each marker's latest value, never a bare empty list (D3, D4).** `b8dabbd`
   Who/why: the fallback takes only the last draw, which may hold one marker (or none after the marker filter).
   What:
   - A draw inside the range → only the draws inside it, untagged (as today).
