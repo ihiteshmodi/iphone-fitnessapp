@@ -142,7 +142,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
   `app/Screens/More/AppDefaultsView.swift`. Tests: `tests/whoop/workout/HrBannerTests.swift`; scenarios in
   `tests/settings/app-defaults/app-defaults.feature`.
 
-- [ ] **T6 — `Default | Custom` band on Metric Explorer (D2).**
+- [x] **T6 — `Default | Custom` band on Metric Explorer (D2).** `7d81797`
   What: a `Default | Custom` switch on the daily trend chart for every metric. Custom shows two editable limits,
   prefilled with the current default band. Mode and limits are saved per metric (settings key
   `app_default.trend_band.<metricId>`); temperature limits are stored in °C. Default keeps today's 28-day band.
