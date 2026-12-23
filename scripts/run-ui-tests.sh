@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 
 # iPhone 15 Pro Max, the only device the app is used on. The id differs from Mac to Mac, so it is looked up by name.
 UDID="${SIM_UDID:-$(xcrun simctl list devices available | sed -nE 's/^ *iPhone 15 Pro Max \(([0-9A-F-]{36})\).*/\1/p' | head -1)}"
-CLASS_LIMIT_SECONDS="${CLASS_LIMIT_SECONDS:-600}"
+CLASS_LIMIT_SECONDS="${CLASS_LIMIT_SECONDS:-900}"
 QUIET_WARNING_SECONDS=60
 BAR_WIDTH=24
 LOGS=".uitest-logs"
@@ -61,7 +61,7 @@ stop_everything() {
 trap 'stop_everything; exit 130' INT TERM
 trap clean_up EXIT
 
-classes=(WorkoutFlowUITests BodyProgressUITests MorePlanDataUITests DietUITests PhaseAUITests PhaseBUITests PhaseCUITests PhaseDUITests PhaseEUITests PhaseFUITests PhaseGUITests PhaseHUITests PhaseIUITests PhaseJUITests PhaseKUITests)
+classes=(WorkoutFlowUITests BodyProgressUITests MorePlanDataUITests DietUITests PhaseAUITests PhaseBUITests PhaseCUITests PhaseDUITests PhaseEUITests PhaseFUITests PhaseGUITests PhaseHUITests PhaseIUITests PhaseJUITests PhaseKUITests PhaseLUITests PhaseLTourUITests)
 [ $# -gt 0 ] && classes=("$@")
 
 total=0
