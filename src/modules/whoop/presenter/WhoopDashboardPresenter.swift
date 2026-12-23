@@ -139,6 +139,18 @@ public enum WhoopDashboardPresenter {
                       history: zoneHistory(whoopDb: whoopDb, before: day), on: day)
     }
 
+    /// The zones in force on `day` for this profile: what the Workout card counts with.
+    public static func currentZones(fitnessDb: Database, whoopDb: Database?, on day: ISODate) throws -> WhoopTrainingZones {
+        let defaults = try AppDefaultsStore(fitnessDb).load()
+        let birthDate = try LabSettings(fitnessDb).load().birthDate
+        return zonesForDefaults(whoopDb: whoopDb, ageYears: ageYears(birthDate: birthDate, on: day),
+                                manualBounds: defaults.manualHrZoneBounds, oneMileMaxHr: defaults.oneMileTrialMaxHr, on: day)
+    }
+
+    private static func ageYears(birthDate: ISODate?, on day: ISODate) -> Double {
+        birthDate.map { max(18.0, Double(day.days(since: $0)) / 365.25) } ?? 30.0
+    }
+
     /// The HR zones used to attribute steps to a zone (the same bounds as the Steps & Zones screen).
     static func stepCountingZones(defaults: AppDefaultsSnapshot, ageYears: Double) -> WhoopTrainingZones {
         WhoopReadinessAndStrainEngine.trainingZones(ageYears: ageYears, manualBounds: defaults.manualHrZoneBounds, oneMileMaxHr: defaults.oneMileTrialMaxHr)
@@ -147,7 +159,7 @@ public enum WhoopDashboardPresenter {
     public static func build(whoopDb: Database?, fitnessDb: Database, on day: ISODate, calendar: Calendar = .current) throws -> WhoopDashboardSnapshot {
         let defaults = try AppDefaultsStore(fitnessDb).load()
         let prefs = try LabSettings(fitnessDb).load()
-        let ageYears: Double = prefs.birthDate.map { max(18.0, Double(day.days(since: $0)) / 365.25) } ?? 30.0
+        let ageYears = ageYears(birthDate: prefs.birthDate, on: day)
         let isFemale = (prefs.sex == .female)
         let waistCm = try WhoopLongevityEngines.latestWaistCm(from: fitnessDb)
         let treadmillLogs = try AcsmTreadmillVo2Service(fitnessDb).logs()
@@ -207,7 +219,8 @@ public enum WhoopDashboardPresenter {
                     )
                 },
                 scheduledDeloadWeeks: defaults.deloadScheduleWeeks,
-                hardTrainingCutoffHours: defaults.hardTrainingCutoffHours
+                hardTrainingCutoffHours: defaults.hardTrainingCutoffHours,
+                zones: zones
             )
             let pattern = WhoopTrainingPattern.analyze(
                 on: day, history: try WhoopTrainingHistory.load(fitnessDb: fitnessDb, upTo: day, dayStrain: [:]), sleepOnsetSec: nil)
@@ -494,7 +507,8 @@ public enum WhoopDashboardPresenter {
             },
             todaySteps: liveSteps,
             scheduledDeloadWeeks: defaults.deloadScheduleWeeks,
-            hardTrainingCutoffHours: defaults.hardTrainingCutoffHours
+            hardTrainingCutoffHours: defaults.hardTrainingCutoffHours,
+            zones: zones
         )
         baseCoachingInput.apply(trainingPattern)
         let coachEval = WhoopCoachingEngine.evaluate(baseCoachingInput)

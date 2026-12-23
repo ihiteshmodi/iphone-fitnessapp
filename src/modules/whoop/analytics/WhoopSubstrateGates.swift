@@ -244,7 +244,7 @@ public struct WhoopActivityProposal: Identifiable, Equatable, Sendable {
 
 /// Full editable CRUD persistence layer over `whoop.sqlite` analytics, overrides, naps, cycle logs, and activity proposals.
 public final class WhoopAnalyticsStore {
-    private let db: Database
+    let db: Database
 
     public init(_ db: Database) {
         self.db = db

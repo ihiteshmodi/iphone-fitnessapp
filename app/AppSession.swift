@@ -134,6 +134,14 @@ final class AppSession: ObservableObject {
         return file
     }
 
+    /// Sessions confirmed before heart rate was saved get it from the strap, once.
+    private func fillMissingSessionHeartRate() {
+        guard let services, let whoopDb = whoop.db,
+              let zones = try? WhoopDashboardPresenter.currentZones(fitnessDb: services.db, whoopDb: whoopDb, on: clock.today())
+        else { return }
+        try? services.workoutSessions.fillMissingHeartRateOnce(whoopDb: whoopDb, zones: zones)
+    }
+
     private func open() {
         guard let fileService else { return }
         do {
@@ -151,6 +159,7 @@ final class AppSession: ObservableObject {
                     calisthenicsData: calisthenicsData
                 )
                 services = Services(db: db, clock: clock)
+                fillMissingSessionHeartRate()
                 phase = .ready
             } else {
                 services = nil

@@ -205,8 +205,8 @@ struct WhoopCoachingSection: View {
             }
             switch ev.activeMode {
             case .generalHealth:
-                ruleLine("Zone 2 (\(ev.zone2FloorBpm)–\(ev.zone2CeilingBpm) bpm)", value: "\(snap.coaching.weeklyZone2Minutes)/150m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.zone2WeeklyMinimumMet)
-                ruleLine("Gray-zone drift (>\(ev.zone2CeilingBpm) bpm)", value: "\(ev.grayZoneSessionCount) session(s)", ok: ev.grayZoneSessionCount == 0)
+                ruleLine(ev.zone2Label, value: "\(snap.coaching.weeklyZone2Minutes)/150m (\(snap.coaching.weeklyZoneWindowLabel))", ok: ev.zone2WeeklyMinimumMet)
+                ruleLine("Gray-zone drift (>\(ev.grayZoneCeilingBpm) bpm)", value: "\(ev.grayZoneSessionCount) session(s)", ok: ev.grayZoneSessionCount == 0)
                 ruleLine("Split & +5% weekly cap", value: "80/20 · \(ev.weeklyProgressionExceeded ? ">+5% warn" : "≤+5% ✓")", ok: !ev.weeklyProgressionExceeded)
                 ruleLine("Order & 1:2 load spacing", value: spacingText(ev), status: ev.loadSpacingStatus)
                 ruleLine("Intervals away from heavy leg days", value: intervalLegText(ev), status: ev.intervalLegStatus)
@@ -440,7 +440,7 @@ struct WhoopCoachingSection: View {
                 ringLabel: "\(z2Min)m",
                 ringSub: "/150m Z2",
                 color: Theme.green,
-                kicker: "General Health · \(ev.zone2FloorBpm)–\(ev.zone2CeilingBpm) bpm",
+                kicker: "General Health · \(ev.zone2Label)",
                 title: ev.zone2WeeklyMinimumMet ? "150m+ Zone 2 floor met ✓" : "Build to 150m/wk Zone 2",
                 subtitle: "\(ev.grayZoneSessionCount) gray-zone drifts · Target bedtime \(ev.targetBedtimeHm)"
             )
@@ -474,7 +474,7 @@ struct WhoopCoachingSection: View {
                 color: Theme.green,
                 kicker: "Reducing RHR · \(String(format: "%.2fx", ev.microcycleVolumeMultiplier)) microcycle",
                 title: "\(steps) steps → \(easyMin)m @ 110–130 bpm",
-                subtitle: ev.strictCaffeineViolation ? "Caffeine >100mg or past 12:00 flagged" : "Strict 110–130 bpm Zone 2 & noon caffeine ✓"
+                subtitle: ev.strictCaffeineViolation ? "Caffeine >100mg or past 12:00 flagged" : "\(ev.zone2Label) & noon caffeine ✓"
             )
         }
     }

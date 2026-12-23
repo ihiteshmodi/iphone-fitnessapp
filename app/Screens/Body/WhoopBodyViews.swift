@@ -44,6 +44,7 @@ struct WhoopBodyEntrySection: View {
                 WhoopPendingReviewBanner(
                     workouts: snap.pendingWorkoutProposals,
                     naps: snap.pendingNapProposals,
+                    zones: snap.zones,
                     onChanged: { Task { await reloadAsync() } }
                 )
 

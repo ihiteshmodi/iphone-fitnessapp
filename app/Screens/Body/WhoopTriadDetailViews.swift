@@ -6,6 +6,7 @@ import SwiftUI
 struct WhoopPendingReviewBanner: View {
     let workouts: [WhoopActivityProposal]
     let naps: [WhoopActivityProposal]
+    let zones: WhoopTrainingZones
     let onChanged: () -> Void
 
     @EnvironmentObject private var services: Services
@@ -77,7 +78,7 @@ struct WhoopPendingReviewBanner: View {
         guard let db = whoop.db else { return }
         let store = WhoopAnalyticsStore(db)
         _ = try? services.workoutSessions.acceptWorkoutProposal(
-            proposalId: prop.id, analyticsStore: store, kind: .easyCardio, sport: "Detected Cardio"
+            proposalId: prop.id, analyticsStore: store, kind: .easyCardio, sport: "Detected Cardio", zones: zones
         )
         onChanged()
         session.didChange()

@@ -545,7 +545,8 @@ public final class WorkoutSessionService {
         kind: WhoopCardioSessionKind = .easyCardio,
         sport: String = "Cardio",
         notes: String? = nil,
-        nowSec: Int64 = 0
+        nowSec: Int64 = 0,
+        zones: WhoopTrainingZones
     ) throws -> WorkoutSessionRecord {
         guard let prop = try analyticsStore.activityProposals().first(where: { $0.id == proposalId }) else {
             throw ValidationError("Proposal not found")
@@ -557,7 +558,10 @@ public final class WorkoutSessionService {
         }
         let sessionId = "auto-\(proposalId)"
         _ = try startSession(id: sessionId, performedOn: day, kind: kind, sport: sport, startTs: sTs, notes: notes)
-        let updated = try updateSession(id: sessionId, performedOn: day, kind: kind, sport: sport, startTs: sTs, endTs: eTs, notes: notes)
+        let updated = try updateSession(
+            id: sessionId, performedOn: day, kind: kind, sport: sport, startTs: sTs, endTs: eTs, notes: notes,
+            hrSamples: try Self.strapHeartRate(analyticsStore.db, from: sTs, to: eTs), zones: zones
+        )
         try analyticsStore.updateProposalStatus(id: proposalId, status: "accepted", editedStartTs: sTs, editedEndTs: eTs, nowSec: nowSec)
         return updated
     }
@@ -565,13 +569,40 @@ public final class WorkoutSessionService {
     /// Saves a detected heart-rate rise as the chosen activity, or dismisses it for Ignore (returns nil).
     @discardableResult
     public func acceptDetectedActivity(proposalId: String, activity: DetectedActivityKind, analyticsStore: WhoopAnalyticsStore,
-                                       editedStartTs: Int64? = nil, editedEndTs: Int64? = nil, nowSec: Int64 = 0) throws -> WorkoutSessionRecord? {
+                                       zones: WhoopTrainingZones, editedStartTs: Int64? = nil, editedEndTs: Int64? = nil,
+                                       nowSec: Int64 = 0) throws -> WorkoutSessionRecord? {
         guard let kind = activity.sessionKind else {
             try analyticsStore.updateProposalStatus(id: proposalId, status: "discarded")
             return nil
         }
         return try acceptWorkoutProposal(proposalId: proposalId, analyticsStore: analyticsStore, editedStartTs: editedStartTs,
-                                         editedEndTs: editedEndTs, kind: kind, sport: activity.sport, nowSec: nowSec)
+                                         editedEndTs: editedEndTs, kind: kind, sport: activity.sport, nowSec: nowSec, zones: zones)
+    }
+
+    /// Once after the update: confirmed sessions saved before heart rate was kept get it from the strap.
+    public func fillMissingHeartRateOnce(whoopDb: Database, zones: WhoopTrainingZones) throws {
+        let done = "whoop.session_heart_rate_filled"
+        // Waits for strap data: without any, marking it done would leave every session empty for good.
+        guard try fitnessDb.query("SELECT 1 AS ok FROM settings WHERE key = ?", [.text(done)]).isEmpty,
+              try !whoopDb.query("SELECT 1 AS ok FROM decoded_onehz LIMIT 1").isEmpty else { return }
+        for session in try sessions() where session.kind != .lifting && session.avgHr == nil {
+            guard let endTs = session.endTs else { continue }
+            let samples = try Self.strapHeartRate(whoopDb, from: session.startTs, to: endTs)
+            guard !samples.isEmpty else { continue }
+            _ = try updateSession(
+                id: session.id, performedOn: session.performedOn, kind: session.kind, sport: session.sport,
+                startTs: session.startTs, endTs: endTs, longEnduranceExempt: session.longEnduranceExempt,
+                notes: session.notes, hrSamples: samples, zones: zones
+            )
+        }
+        try fitnessDb.execute("INSERT INTO settings (key, value) VALUES (?, '1')", [.text(done)])
+    }
+
+    private static func strapHeartRate(_ whoopDb: Database, from startTs: Int64, to endTs: Int64) throws -> [(tsSec: Int64, bpm: Int)] {
+        try whoopDb.query("SELECT rec_ts, hr FROM decoded_onehz WHERE rec_ts BETWEEN ? AND ? ORDER BY rec_ts",
+                          [.int(startTs), .int(endTs)])
+            .map { (tsSec: Int64($0.int("rec_ts")), bpm: WhoopSubstrateGates.plausibleHrOrZero($0.optionalInt("hr"))) }
+            .filter { $0.bpm > 0 }
     }
 
     /// Correlates stamped `LoggedSet.loggedAtTs` rows against 1 Hz HR (`[firstSetTs - 30s, lastSetTs + 60s]`) per exercise.

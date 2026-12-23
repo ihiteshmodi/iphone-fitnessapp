@@ -195,7 +195,8 @@ final class WhoopWorkoutAndHiitTests: XCTestCase {
             editedEndTs: 11_500,
             kind: .intervals,
             sport: "Indoor Cycling",
-            notes: "Accepted & trimmed cooldown"
+            notes: "Accepted & trimmed cooldown",
+            zones: WhoopReadinessAndStrainEngine.trainingZones(ageYears: 30)
         )
         XCTAssertEqual(created.sport, "Indoor Cycling")
         XCTAssertEqual(created.endTs, 11_500)

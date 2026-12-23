@@ -112,6 +112,8 @@ public struct WhoopCoachingInput: Equatable, Sendable {
     public var hasEnoughTrainingData: Bool
     public var intervalNearHeavyLegDay: Bool
     public var hardTrainingCutoffHours: Double
+    /// The owner's zones, for labels. The grey-zone check keeps its own fixed ceiling.
+    public var zones: WhoopTrainingZones?
 
     public init(
         mode: WhoopCoachingMode = .generalHealth,
@@ -150,7 +152,8 @@ public struct WhoopCoachingInput: Equatable, Sendable {
         scheduledDeloadWeeks: Int = 5,
         hasEnoughTrainingData: Bool = false,
         intervalNearHeavyLegDay: Bool = false,
-        hardTrainingCutoffHours: Double = 2.5
+        hardTrainingCutoffHours: Double = 2.5,
+        zones: WhoopTrainingZones? = nil
     ) {
         self.mode = mode
         self.vo2Limiter = vo2Limiter
@@ -189,13 +192,14 @@ public struct WhoopCoachingInput: Equatable, Sendable {
         self.hasEnoughTrainingData = hasEnoughTrainingData
         self.intervalNearHeavyLegDay = intervalNearHeavyLegDay
         self.hardTrainingCutoffHours = hardTrainingCutoffHours
+        self.zones = zones
     }
 }
 
 public struct WhoopCoachingEvaluation: Equatable, Sendable {
     public let activeMode: WhoopCoachingMode
-    public let zone2FloorBpm: Int
-    public let zone2CeilingBpm: Int
+    public let zone2Label: String
+    public let grayZoneCeilingBpm: Int
     public let zone2WeeklyMinimumMet: Bool
     public let grayZoneSessionCount: Int
     public let intensitySplitTarget: WhoopIntensitySplit
@@ -274,9 +278,8 @@ public enum WhoopCoachingEngine {
     public static func evaluate(_ input: WhoopCoachingInput) -> WhoopCoachingEvaluation {
         var notes: [String] = []
 
-        // 1. Zone 2 bounds (`110–140 bpm`, overridden to `110–130 bpm` in Reducing RHR)
+        // 1. Gray-zone ceiling (`140 bpm`, `130` in Reducing RHR)
         let z2Ceiling = (input.mode == .reducingRhr) ? 130 : 140
-        let z2Bounds = (110, z2Ceiling)
         let z2Met = input.weeklyZone2Min >= 150.0
 
         // 2. Gray-Zone Drift check (exempting weekly 90–180m Zone 3–5 long run in Maximizing HRV mode)
@@ -440,8 +443,8 @@ public enum WhoopCoachingEngine {
 
         return WhoopCoachingEvaluation(
             activeMode: input.mode,
-            zone2FloorBpm: 110,
-            zone2CeilingBpm: z2Ceiling,
+            zone2Label: input.zones.map { "Zone 2 (\($0.boundsBpm[1])–\($0.boundsBpm[2] - 1) bpm)" } ?? "Zone 2",
+            grayZoneCeilingBpm: z2Ceiling,
             zone2WeeklyMinimumMet: z2Met,
             grayZoneSessionCount: grayCount,
             intensitySplitTarget: split,

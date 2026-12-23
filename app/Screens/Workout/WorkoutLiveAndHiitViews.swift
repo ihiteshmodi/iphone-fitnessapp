@@ -581,7 +581,8 @@ struct WorkoutWhoopLiveBar: View {
 
     private func chooseActivity(_ prop: WhoopActivityProposal, _ activity: DetectedActivityKind) {
         guard let db = whoop.db else { return }
-        let created = try? services.workoutSessions.acceptDetectedActivity(proposalId: prop.id, activity: activity, analyticsStore: WhoopAnalyticsStore(db))
+        let created = try? services.workoutSessions.acceptDetectedActivity(
+            proposalId: prop.id, activity: activity, analyticsStore: WhoopAnalyticsStore(db), zones: zones)
         reload()
         session.didChange()
         if let created, created.countsAsWorkout { editingSession = created }

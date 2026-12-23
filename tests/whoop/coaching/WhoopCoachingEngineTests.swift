@@ -136,8 +136,7 @@ final class WhoopCoachingEngineTests: XCTestCase {
             todaySteps: 3_800,
             trainingBlockWeek: 2
         ))
-        XCTAssertEqual(modeCLowSteps.zone2FloorBpm, 110)
-        XCTAssertEqual(modeCLowSteps.zone2CeilingBpm, 130)
+        XCTAssertEqual(modeCLowSteps.grayZoneCeilingBpm, 130)
         XCTAssertEqual(modeCLowSteps.stepAdjustedEasyCardioMin, 40)
         XCTAssertTrue(modeCLowSteps.strictCaffeineViolation)
         XCTAssertEqual(modeCLowSteps.microcycleVolumeMultiplier, 1.10, accuracy: 0.001)

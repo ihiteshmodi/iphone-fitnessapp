@@ -347,6 +347,7 @@ public enum WhoopDetailPresenters {
         struct Minute { let key: Int64; let avg: Double; let peak: Int }
         var z2Minutes: [Minute] = []
         var z45Minutes: [Minute] = []
+        var measuredMinutes = Set<Int64>()
 
         if let whoopDb,
            let startBounds = WhoopSubstrateGates.calendarDayBounds(for: startDay, calendar: calendar),
@@ -354,19 +355,19 @@ public enum WhoopDetailPresenters {
             // Exclude sleep spans so dream REM spikes never count as Zone 2 cardio
             let sleepSpans = try asleepSpans(whoopDb: whoopDb, from: startDay, to: endQueryDay)
 
-            let z2MinBpm = Double(zones.boundsBpm.count > 1 ? zones.boundsBpm[1] : 100)
             let hrRows = try whoopDb.query("""
                 SELECT (rec_ts / 60) AS min_key, AVG(hr) AS avg_hr, MAX(hr) AS max_hr
                 FROM decoded_onehz
                 WHERE rec_ts >= ? AND rec_ts < ? AND hr >= 25 AND hr <= 230
                 GROUP BY (rec_ts / 60)
-                HAVING COUNT(*) >= 15 AND AVG(hr) >= ?
+                HAVING COUNT(*) >= 15
                 ORDER BY min_key
-                """, [.int(startBounds.dayStartSec), .int(endBounds.dayEndSec), .double(z2MinBpm - 0.5)])
+                """, [.int(startBounds.dayStartSec), .int(endBounds.dayEndSec)])
 
             for r in hrRows {
                 guard let avgHr = r.optionalDouble("avg_hr") else { continue }
                 let minKey = Int64(r.int("min_key"))
+                measuredMinutes.insert(minKey)
                 let secMid = minKey * 60 + 30
                 guard !sleepSpans.contains(where: { $0.contains(secMid) }) else { continue }
                 let minute = Minute(key: minKey, avg: avgHr, peak: r.optionalInt("max_hr") ?? Int(avgHr.rounded()))
@@ -406,11 +407,11 @@ public enum WhoopDetailPresenters {
         var z45Rows = rows(for: z45Minutes)
 
         // A logged cardio session the strap has no minutes for still counts, from the zone time stored on the session.
-        let covered = Set((z2Minutes + z45Minutes).map(\.key))
+        // One the strap did measure never does, whatever zone its minutes fell in: that would count it twice.
         for s in sessions where s.kind != .lifting {
             let first = s.startTs / 60
             let last = max(first, (s.endTs ?? s.startTs) / 60)
-            guard !(first...last).contains(where: covered.contains) else { continue }
+            guard !(first...last).contains(where: measuredMinutes.contains) else { continue }
             let name = s.sport.isEmpty ? s.kind.rawValue.capitalized : s.sport
             let z2 = s.zoneSeconds[2] / 60
             let z45 = (s.zoneSeconds[4] + s.zoneSeconds[5]) / 60
