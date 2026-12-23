@@ -17,7 +17,10 @@ final class AiAnalysisExportTests: XCTestCase {
      {"id": "a", "name": "A", "chapter": "X", "units": [{"unit": "u", "default": true}]},
      {"id": "b", "name": "B", "chapter": "X", "units": [{"unit": "u", "default": true}]},
      {"id": "a-b", "name": "A minus B", "chapter": "X", "computed": true, "units": [{"unit": "u", "default": true}],
-      "formula": {"expr": "{a} - {b}", "inputs": {"a": "u", "b": "u"}}}
+      "formula": {"expr": "{a} - {b}", "inputs": {"a": "u", "b": "u"}}},
+     {"id": "apob", "name": "ApoB", "chapter": "Lipids", "units": [{"unit": "mg/dL", "default": true}]}
+    ], "patterns": [
+     {"id": "glucose-high", "name": "High glucose", "conditions": [{"marker": "glucose", "op": ">", "value": 99}]}
     ]}
     """#
 
@@ -244,16 +247,14 @@ final class AiAnalysisExportTests: XCTestCase {
         XCTAssertNil(draws.first?["outside_export_window"])
     }
 
-    func testADrawOnlyAfterTheEndDateLeavesTheSectionsEmptyAndUntagged() throws {
+    func testADrawOnlyAfterTheEndDateLeavesANoteAndNoTags() throws {
         try addDraws()
 
         let json = try export(custom("2026-03-01", "2026-03-31"))
 
-        XCTAssertEqual(try array(json, "lab_draws").count, 0)
-        let patterns = try XCTUnwrap(json["lab_patterns"] as? [String: Any])
-        XCTAssertNil(patterns["as_of_date"])
-        XCTAssertNil(patterns["outside_export_window"])
-        XCTAssertEqual((patterns["discordances"] as? [Any])?.count, 0)
+        for key in ["lab_draws", "lab_patterns", "lab_discordances"] {
+            XCTAssertEqual(json[key] as? [String: String], ["note": "Nothing recorded on or before 2026-03-31"], key)
+        }
     }
 
     func testPatternsFollowTheSameRuleAndAreCutOffAtTheEndDate() throws {
@@ -269,11 +270,87 @@ final class AiAnalysisExportTests: XCTestCase {
         XCTAssertNil(beforeAnyDraw["as_of_date"])
     }
 
-    func testTheGuideExplainsTheTwoBaselineTags() throws {
+    func testTheGuideExplainsTheTagsAndTheNote() throws {
         let guide = try XCTUnwrap(try export()["guide"] as? [String: Any])
         let fields = try XCTUnwrap(guide["result_fields"] as? [String: String])
 
-        XCTAssertFalse((fields["as_of_date"] ?? "").isEmpty)
-        XCTAssertFalse((fields["outside_export_window"] ?? "").isEmpty)
+        for key in ["as_of_date", "outside_export_window", "note"] { XCTAssertFalse((fields[key] ?? "").isEmpty, key) }
+        XCTAssertFalse(((guide["sections"] as? [String: String])?["lab_discordances"] ?? "").isEmpty)
+    }
+
+    // MARK: Each marker's latest value, never a bare empty list
+
+    private func addDraw(_ day: String, _ values: [(String, Double)]) throws {
+        let cat = try catalogue()
+        let draws = LabDrawService(db, catalogue: cat)
+        let id = try draws.addDraw(LabDrawDraft(date: date(day)))
+        for (marker, value) in values {
+            try draws.addResult(drawID: id, markerID: marker, value: value, unit: try XCTUnwrap(cat.marker(marker)?.defaultUnit))
+        }
+    }
+
+    private func drawnMarkers(_ json: [String: Any]) throws -> [String: [String: Double]] {
+        Dictionary(uniqueKeysWithValues: try array(json, "lab_draws").map { draw in
+            let results = (draw["results"] as? [[String: Any]]) ?? []
+            return (draw["date"] as? String ?? "", Dictionary(uniqueKeysWithValues: results.map { ($0["marker_id"] as? String ?? "", $0["value"] as? Double ?? 0) }))
+        })
+    }
+
+    private var midDecember: AiExportRange { custom("2026-12-15", "2026-12-20") }
+
+    func testAMarkerInTwoOlderDrawsGivesOnlyItsNewerValue() throws {
+        try addDraw("2026-11-28", [("a", 10)])
+        try addDraw("2026-12-04", [("a", 12)])
+
+        XCTAssertEqual(try drawnMarkers(try export(midDecember)), ["2026-12-04": ["a": 12]])
+    }
+
+    func testADrawInsideTheRangeIsTheOnlyOneListedAndNothingIsTagged() throws {
+        try addDraw("2026-11-28", [("a", 10), ("b", 4)])
+        try addDraw("2026-12-04", [("glucose", 85)])
+        try addDraw("2026-12-17", [("ldl-c", 90)])
+
+        let json = try export(midDecember)
+
+        XCTAssertEqual(try drawnMarkers(json), ["2026-12-17": ["ldl-c": 90]])
+        XCTAssertNil(try array(json, "lab_draws").first?["as_of_date"])
+        for key in ["lab_patterns", "lab_discordances"] { XCTAssertNil((json[key] as? [String: Any])?["as_of_date"], key) }
+    }
+
+    func testOutOfOptimalIsDecidedOnEachMarkersNewestResult() throws {
+        try addDraw("2026-11-01", [("glucose", 120)])
+        try addDraw("2026-11-28", [("ldl-c", 130)])
+        try addDraw("2026-12-04", [("glucose", 85)])
+
+        XCTAssertEqual(try drawnMarkers(try export(midDecember, markers: .outOfOptimal)), ["2026-11-28": ["ldl-c": 130]])
+    }
+
+    func testAChosenMarkerWithNothingToListIsSaidInWords() throws {
+        try addDraw("2026-12-04", [("ldl-c", 130)])
+
+        let fallback = try export(midDecember, markers: .handPicked(["glucose"]))
+        let inRange = try export(custom("2026-12-01", "2026-12-20"), markers: .handPicked(["glucose"]))
+
+        XCTAssertEqual(fallback["lab_draws"] as? [String: String], ["note": "No chosen marker in the newest results on or before 2026-12-20"])
+        XCTAssertEqual(inRange["lab_draws"] as? [String: String], ["note": "No chosen marker in the draws from 2026-12-01 to 2026-12-20"])
+    }
+
+    func testDiscordancesAreASectionOfTheirOwn() throws {
+        try addDraw("2026-12-17", [("ldl-c", 90), ("apob", 110)])
+
+        let json = try export(midDecember)
+
+        let discordances = try XCTUnwrap((json["lab_discordances"] as? [String: Any])?["discordances"] as? [[String: Any]])
+        XCTAssertEqual(discordances.map { $0["title"] as? String }, ["ApoB and LDL-C disagree"])
+        XCTAssertNil((json["lab_patterns"] as? [String: Any])?["discordances"])
+    }
+
+    func testNamedPatternsAreListedWithoutAnyEmptyList() throws {
+        try addDraw("2026-12-17", [("glucose", 120)])
+
+        let patterns = try XCTUnwrap(try export(midDecember)["lab_patterns"] as? [String: Any])
+
+        XCTAssertEqual((patterns["simple_patterns"] as? [[String: Any]])?.map { $0["name"] as? String }, ["High glucose"])
+        XCTAssertEqual(Set(patterns.keys), ["simple_patterns"])
     }
 }

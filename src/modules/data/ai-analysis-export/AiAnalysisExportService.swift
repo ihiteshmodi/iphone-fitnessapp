@@ -84,11 +84,14 @@ public struct AiAnalysisExportService {
         if ticked.contains(.bloodwork), let catalogue {
             let bloodwork = try BloodworkExport(db: db, catalogue: catalogue, today: today)
             sections.append(("lab_draws",
-                             "Each blood draw in the range (or, when none is in the range, the latest one before it, tagged) with its context (fasting hours, alcohol, biotin, illness and similar) and its results: value, unit, the vault status, the lab's range and the optimal range. calculated is true for ratios computed from other results.",
+                             "Each blood draw in the range with its context (fasting hours, alcohol, biotin, illness and similar) and its results: value, unit, the vault status, the lab's range and the optimal range. When no draw is in the range, every marker's newest result on or before the end of the range instead, grouped under the draw it came from and tagged. calculated is true for ratios computed from other results.",
                              try bloodwork.draws(span: span, selection: markers)))
+            let findings = try bloodwork.findings(span: span)
             sections.append(("lab_patterns",
-                             "Multi-marker patterns, simple patterns and discordances active on the newest value of each marker on or before the end of the range (not limited to the range).",
-                             try bloodwork.patterns(span: span)))
+                             "Named multi-marker patterns and simple patterns active on the newest value of each marker on or before the end of the range (not limited to the range).",
+                             findings.patterns))
+            sections.append(("lab_discordances", "Markers that disagree with each other, worked out from the same newest values as lab_patterns.",
+                             findings.discordances))
         }
         if ticked.contains(.workouts) {
             let withCurve = ticked.contains(.workoutHrCurve)
@@ -117,9 +120,12 @@ public struct AiAnalysisExportService {
         "owner_ratio_zones": "For computed ratios only: the owner's zones, each running up to up_to (null for no upper limit) with the status of values in that zone.",
         "vault_low_high_bands": "Bands the vault names low, critical_low, high or critical_high, with their min and max. A value inside one counts as low or high even when it is inside the standard range.",
         "calculated": "True for ratios and other values computed from other results.",
-        "as_of_date": "Only on body_measurements, lab_draws and lab_patterns, and only when nothing was recorded inside the date range: the day the data was recorded. It is the latest record on or before the end of the range.",
+        "as_of_date": "Only on body_measurements, lab_draws, lab_patterns and lab_discordances, and only when nothing was recorded inside the date range: the day the data was recorded. It is the latest record on or before the end of the range.",
         "outside_export_window": "True on the same entries: the data is older than the start of the range and is given as the latest known state, not as something that happened inside the range.",
+        "note": "Stands in place of a section's entries when there is nothing to list, and says so in words.",
     ]
+
+    static func nothingRecorded(by date: ISODate) -> [String: Any] { ["note": "Nothing recorded on or before \(date.string)"] }
 
     // MARK: Output
 
@@ -256,7 +262,7 @@ public struct AiAnalysisExportService {
                      [.text(span.from.string), .text(span.to.string)]).map { ["date": $0.text("measured_on"), "kg": $0.double("weight_kg")] }
     }
 
-    private func bodyMeasurements(span: (from: ISODate, to: ISODate, label: String)) throws -> [[String: Any]] {
+    private func bodyMeasurements(span: (from: ISODate, to: ISODate, label: String)) throws -> Any {
         let units = Dictionary(try db.query("SELECT site, unit FROM measurement_targets").map { ($0.text("site").lowercased(), $0.text("unit")) },
                                uniquingKeysWith: { first, _ in first })
         var rows = try db.query("""
@@ -272,7 +278,8 @@ public struct AiAnalysisExportService {
                 ORDER BY site COLLATE NOCASE
                 """, [.text(span.to.string), .text(span.to.string)])
         }
-        return Dictionary(grouping: rows, by: { $0.text("site") }).sorted { $0.key.lowercased() < $1.key.lowercased() }.map { site, readings in
+        guard !rows.isEmpty else { return Self.nothingRecorded(by: span.to) }
+        return Dictionary(grouping: rows, by: { $0.text("site") }).sorted { $0.key.lowercased() < $1.key.lowercased() }.map { site, readings -> [String: Any] in
             var entry: [String: Any] = ["site": site, "unit": units[site.lowercased()] ?? MeasurementUnit.inferred(for: site).rawValue,
                                         "readings": readings.map { ["date": $0.text("measured_on"), "value": $0.double("inches")] as [String: Any] }]
             if isBaseline, let latest = readings.map({ $0.text("measured_on") }).max() {

@@ -95,9 +95,9 @@ final class AiExportSectionsTests: XCTestCase {
         let file = try json(AiExportSelection(sections: [.bloodwork]))
 
         XCTAssertEqual((file["meta"] as? [String: Any])?["included"] as? [String], ["bloodwork"])
-        XCTAssertEqual(Set(file.keys), ["guide", "meta", "lab_draws", "lab_patterns"])
+        XCTAssertEqual(Set(file.keys), ["guide", "meta", "lab_draws", "lab_patterns", "lab_discordances"])
         let guide = try XCTUnwrap(file["guide"] as? [String: Any])
-        XCTAssertEqual(Set(try XCTUnwrap(guide["sections"] as? [String: String]).keys), ["lab_draws", "lab_patterns"])
+        XCTAssertEqual(Set(try XCTUnwrap(guide["sections"] as? [String: String]).keys), ["lab_draws", "lab_patterns", "lab_discordances"])
     }
 
     func testBloodworkTickedWithoutACatalogueAndNothingElseIsRefused() throws {
@@ -144,7 +144,7 @@ final class AiExportSectionsTests: XCTestCase {
         XCTAssertEqual(waist.map { $0["value"] as? Double }, [33.8])
     }
 
-    func testMeasurementsInTheRangeCarryNoTagsAndOneAfterTheEndLeavesTheSectionEmpty() throws {
+    func testMeasurementsInTheRangeCarryNoTagsAndOneAfterTheEndLeavesANote() throws {
         let measurements = MeasurementService(db, clock: FixedClock(today))
         _ = try measurements.logReading(site: "Waist", inches: 33.5, on: "2026-10-12")
 
@@ -153,7 +153,7 @@ final class AiExportSectionsTests: XCTestCase {
         XCTAssertNil(inside.first?["outside_export_window"])
 
         let beforeIt = try json(AiExportSelection(sections: [.body]), range: .custom(from: date("2026-09-01"), to: date("2026-09-30")))
-        XCTAssertEqual((beforeIt["body_measurements"] as? [Any])?.count, 0)
+        XCTAssertEqual(beforeIt["body_measurements"] as? [String: String], ["note": "Nothing recorded on or before 2026-09-30"])
     }
 
     // MARK: Workouts

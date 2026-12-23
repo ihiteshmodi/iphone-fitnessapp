@@ -18,15 +18,21 @@ struct BloodworkExport {
         genotypes = try GeneticsService(db, catalogue: catalogue).entries()
     }
 
-    /// The draws inside the range; with none inside, the latest draw on or before the end date, tagged as outside the window.
-    func draws(span: (from: ISODate, to: ISODate, label: String), selection: AiMarkerSelection) throws -> [[String: Any]] {
+    /// The draws inside the range. With none inside, every marker's newest result on or before the end date, grouped under the draw
+    /// it came from and tagged as outside the window.
+    func draws(span: (from: ISODate, to: ISODate, label: String), selection: AiMarkerSelection) throws -> Any {
+        // Newest first; a draw with no results yet holds nothing to report.
         let upToEnd = try draws.draws().filter { $0.draft.date <= span.to }
-        let inRange = upToEnd.filter { $0.draft.date >= span.from }.sorted { $0.draft.date < $1.draft.date }
+            .map { (draw: $0, rows: try draws.results(inDraw: $0.id)) }
+            .filter { !$0.rows.isEmpty }
+        guard !upToEnd.isEmpty else { return AiAnalysisExportService.nothingRecorded(by: span.to) }
+        let inRange = upToEnd.filter { $0.draw.draft.date >= span.from }
         let isBaseline = inRange.isEmpty
-        let chosen = isBaseline ? Array(upToEnd.prefix(1)) : inRange
-        let results = try chosen.map { draw in (draw, try draws.results(inDraw: draw.id)) }
+        var seen: Set<String> = []
+        let newestFirst = isBaseline ? upToEnd.map { (draw: $0.draw, rows: $0.rows.filter { seen.insert($0.markerID).inserted }) } : inRange
+        let results = newestFirst.reversed().map { ($0.draw, $0.rows) }
         let allowed = try allowedMarkers(selection, results: results)
-        return results.compactMap { draw, rows in
+        let listed: [[String: Any]] = results.compactMap { draw, rows in
             let kept = rows.filter { allowed.contains($0.markerID) }
             guard !kept.isEmpty else { return nil }
             var object: [String: Any] = ["date": draw.draft.date.string, "time": draw.draft.time ?? NSNull(), "lab": draw.draft.lab ?? NSNull(),
@@ -34,6 +40,9 @@ struct BloodworkExport {
             if isBaseline { object.merge(Self.baselineTags(asOf: draw.draft.date)) { _, new in new } }
             return object
         }
+        guard listed.isEmpty else { return listed }
+        let looked = isBaseline ? "the newest results on or before \(span.to.string)" : "the draws from \(span.from.string) to \(span.to.string)"
+        return ["note": "No chosen marker in \(looked)"]
     }
 
     static func baselineTags(asOf date: ISODate) -> [String: Any] {
@@ -107,22 +116,24 @@ struct BloodworkExport {
             .map { ["tier": $0.kind, "min": bound($0.low), "max": bound($0.high)] }
     }
 
-    /// Patterns on the newest value of each marker on or before the end date. When no draw sits inside the range they carry the date
-    /// of the newest draw and the outside-window tag; with no draw at all before the end date the lists are empty and untagged.
-    func patterns(span: (from: ISODate, to: ISODate, label: String)) throws -> [String: Any] {
+    /// Named patterns and discordances on the newest value of each marker on or before the end date. When that data is all older
+    /// than the range, both carry its date and the outside-window tag; with nothing to list they say so in words.
+    func findings(span: (from: ISODate, to: ISODate, label: String)) throws -> (patterns: [String: Any], discordances: [String: Any]) {
+        guard let newest = try draws.latestResultsSnapshot(upTo: span.to).byMarker.values.map(\.date).max() else {
+            let nothing = AiAnalysisExportService.nothingRecorded(by: span.to)
+            return (nothing, nothing)
+        }
         let snapshot = try LabLatestSnapshot.build(catalogue: catalogue, db: db, draws: draws, preferences: preferences, genotypes: genotypes, upTo: span.to)
-        let newest = try draws.latestResultsSnapshot(upTo: span.to).newestDate
-        var section = patternObjects(snapshot)
-        if let newest, newest < span.from { section.merge(Self.baselineTags(asOf: newest)) { _, new in new } }
-        return section
-    }
-
-    private func patternObjects(_ snapshot: LabLatestSnapshot) -> [String: Any] {
-        [
-            "patterns": snapshot.activePatterns.map { ["name": $0.name, "draw_date": $0.drawDate.string,
-                                                       "phenotypes": $0.matchedPhenotypes.map(\.name)] as [String: Any] },
-            "simple_patterns": snapshot.simplePatterns.map { ["name": $0.name, "markers": $0.markerIDs, "detail": $0.detail] as [String: Any] },
-            "discordances": snapshot.discordances.map { ["title": $0.title, "detail": $0.detail] as [String: Any] },
-        ]
+        let tags = newest < span.from ? Self.baselineTags(asOf: newest) : [:]
+        func section(_ lists: [String: [[String: Any]]], none: String) -> [String: Any] {
+            let filled = lists.filter { !$0.value.isEmpty }
+            let body: [String: Any] = filled.isEmpty ? ["note": "No \(none) in the newest results (data up to \(newest.string))"] : filled
+            return body.merging(tags) { _, new in new }
+        }
+        return (section(["patterns": snapshot.activePatterns.map { ["name": $0.name, "draw_date": $0.drawDate.string,
+                                                                    "phenotypes": $0.matchedPhenotypes.map(\.name)] },
+                         "simple_patterns": snapshot.simplePatterns.map { ["name": $0.name, "markers": $0.markerIDs, "detail": $0.detail] }],
+                        none: "named patterns"),
+                section(["discordances": snapshot.discordances.map { ["title": $0.title, "detail": $0.detail] }], none: "discordances"))
     }
 }
