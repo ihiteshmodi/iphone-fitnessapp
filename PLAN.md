@@ -162,7 +162,7 @@ their fixtures fill `on_wrist`. New fixtures must use `on_wrist = NULL`.
   Commit as `refactor:`. Files: `src/modules/whoop/zone-detail/`, `coaching/`, `workout/`, `presenter/`,
   `app/Screens/Workout/`, `app/Screens/Progress/`.
 
-- [ ] **T8 — Tick which activities count, and Summarize by Category (D10, D19, D23).**
+- [x] **T8 — Tick which activities count, and Summarize by Category (D10, D19, D23).** `963f1d8`
   Who/why: the owner judges his weekly target on the activities he chooses (e.g. without post-meal walks).
   What:
   - Each slot sheet has tick boxes for Strength, Outside workouts, Post-Meal Walk, Detected cardio, and "Cardio / HIIT"
