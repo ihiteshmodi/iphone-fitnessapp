@@ -135,9 +135,9 @@ final class MorePlanDataUITests: XCTestCase {
         field.typeText("81.9")
         app.buttons["sheet-save-button"].tap()
 
-        let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'past-weight-'")).firstMatch
+        // The day may already hold other weigh-ins, so look for the one just typed.
+        let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'past-weight-' AND label CONTAINS '81.9'")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 5), "the new weigh-in is listed for the chosen day")
-        XCTAssertTrue(saved.label.contains("81.9"))
     }
 
     func testCreateExerciseFromPlanAndFindItInLibrary() {
