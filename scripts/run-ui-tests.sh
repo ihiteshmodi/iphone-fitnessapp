@@ -136,6 +136,13 @@ status=0
 echo "UI tests: $total tests in ${#classes[@]} class(es). Ctrl-C stops everything."
 
 for name in "${classes[@]}"; do
+  # A class with every test switched off would still cost a minute of building and booting, so it is not run at all.
+  tests=$(grep -cE '^\s*func test' "appUITests/$name.swift")
+  if [ "$tests" -eq "$(grep -c 'try UITestSeed.skipUntilTestDataIsBack()' "appUITests/$name.swift")" ]; then
+    done_count=$((done_count + tests)); skipped_count=$((skipped_count + tests))
+    printf '\n== %s   not run: all %d tests are switched off\n' "$name" "$tests"
+    continue
+  fi
   stage_database "$name"
   log="$LOGS/$name.log"
   rm -rf "$LOGS/$name.xcresult"; : >"$log"

@@ -2,14 +2,17 @@ import XCTest
 
 /// The Diet tab against the seeded database plus the made-up demo diet (`tools/diet-import/demo_diet.py`).
 final class DietUITests: XCTestCase {
-    private var app: XCUIApplication!
-
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        app = XCUIApplication()
+    // Launched on first use, not in setUp, so a switched-off test skips without waiting for the app to open.
+    private lazy var app: XCUIApplication = {
+        let app = XCUIApplication()
         // Some simulator layouts (the iPhone Duo) mis-route taps on later tabs, so start on the Diet tab (index 2).
         app.launchArguments = UITestSeed.launchArguments + ["-UITestInitialTab", "2"]
         app.launch()
+        return app
+    }()
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
     }
 
     private var total: XCUIElement { app.staticTexts["diet-total-calories"] }

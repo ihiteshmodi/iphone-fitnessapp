@@ -2,13 +2,16 @@ import XCTest
 
 /// Body and Progress tabs against the real exported database (`output/fitness.seed.sqlite`).
 final class BodyProgressUITests: XCTestCase {
-    private var app: XCUIApplication!
+    // Launched on first use, not in setUp, so a switched-off test skips without waiting for the app to open.
+    private lazy var app: XCUIApplication = {
+        let app = XCUIApplication()
+        app.launchArguments = UITestSeed.launchArguments
+        app.launch()
+        return app
+    }()
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
-        app.launchArguments = UITestSeed.launchArguments
-        app.launch()
     }
 
     private func revealProgressRings() {
