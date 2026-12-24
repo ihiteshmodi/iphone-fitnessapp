@@ -47,7 +47,8 @@ final class PhaseAUITests: XCTestCase {
 
     // MARK: Diet
 
-    func testAnExtraKeepsItsTimeAndNote() {
+    func testAnExtraKeepsItsTimeAndNote() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         diet("today")
         tap("diet-add-extra")
         type("Tea\n", into: "extra-search-field")
@@ -67,7 +68,8 @@ final class PhaseAUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[chosen].exists, "extras are grouped by time")
     }
 
-    func testANewMealCanBeAddedAndMovedUp() {
+    func testANewMealCanBeAddedAndMovedUp() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         diet("plan")
         tap("plan-new-meal")
         type("Snack", into: "plan-meal-field")
@@ -96,7 +98,8 @@ final class PhaseAUITests: XCTestCase {
         XCTAssertTrue(element("use-diet-Demo maintenance").waitForExistence(timeout: 5))
     }
 
-    func testCookForShowsTheRecipeForMorePieces() {
+    func testCookForShowsTheRecipeForMorePieces() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         diet("foods")
         tap("food-row-Flatbread")
         XCTAssertTrue(element("recipe-cook-card").waitForExistence(timeout: 5))
@@ -106,7 +109,8 @@ final class PhaseAUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["90 g"].exists, "60 g rice flour for 2 pieces is 90 g for 3")
     }
 
-    func testARecipeCanBeDuplicated() {
+    func testARecipeCanBeDuplicated() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         diet("foods")
         tap("food-row-Flatbread")
         tap("recipe-duplicate-button")
@@ -118,7 +122,8 @@ final class PhaseAUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'small'")).firstMatch.waitForExistence(timeout: 5))
     }
 
-    func testRoomForImprovementHasItsTabs() {
+    func testRoomForImprovementHasItsTabs() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         diet("today")
         tap("room-for-improvement-link")
 

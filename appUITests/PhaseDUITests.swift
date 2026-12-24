@@ -76,7 +76,8 @@ final class PhaseDUITests: XCTestCase {
         app.buttons["saved-diet-preview-done"].tap()
     }
 
-    func testFoodTopSaveAndRecipeNutritionProfile() {
+    func testFoodTopSaveAndRecipeNutritionProfile() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         launch(tab: 2)
         app.buttons["diet-segment-foods"].tap()
         app.buttons["foods-new-food"].tap()

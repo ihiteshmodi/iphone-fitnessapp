@@ -69,7 +69,8 @@ final class PhaseJUITests: PhaseJTestCase {
         XCTAssertTrue(element("plan-rename-Lunch").exists)
     }
 
-    func testThePreviouslyStoppedBadgeOpensTheStopDateAndReason() {
+    func testThePreviouslyStoppedBadgeOpensTheStopDateAndReason() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openDietSection("foods")
         let row = element("food-row-Fish oil")
         XCTAssertTrue(row.waitForExistence(timeout: 10))

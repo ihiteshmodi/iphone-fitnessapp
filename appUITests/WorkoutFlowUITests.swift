@@ -9,6 +9,7 @@ final class WorkoutFlowUITests: XCTestCase {
     // MARK: Day list
 
     func testDay1ListsItsExercises() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         let app = try launchApp()
 
         app.buttons["day-1"].tap()
@@ -22,6 +23,7 @@ final class WorkoutFlowUITests: XCTestCase {
     // MARK: Exercise detail and logging
 
     func testOpenExerciseAndLogPrefilledSet() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         let app = try launchApp()
 
         app.buttons["day-3"].tap()
@@ -55,6 +57,7 @@ final class WorkoutFlowUITests: XCTestCase {
     }
 
     func testArrowsChangeWeightAndRepsAndTheKeyboardStillWorks() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         let app = try launchApp()
         app.buttons["day-3"].tap()
         app.buttons["exercise-card-Chest Dips Machine"].tap()
@@ -85,6 +88,7 @@ final class WorkoutFlowUITests: XCTestCase {
     }
 
     func testRemainingHidesFinishedExercises() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         let app = try launchApp()
         app.buttons["day-3"].tap()
         let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'exercise-card-'"))
@@ -115,6 +119,7 @@ final class WorkoutFlowUITests: XCTestCase {
     }
 
     func testReachingTheTopRepsAsksAboutFormOnceAndRemembersTheAnswer() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         let app = try launchApp()
         app.buttons["day-3"].tap()
         app.buttons["exercise-card-Chest Dips Machine"].tap()
@@ -146,6 +151,7 @@ final class WorkoutFlowUITests: XCTestCase {
     }
 
     func testLastSessionAtTheTopRepsShowsTheGoldBannerAndChip() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         let app = try launchApp()
         app.buttons["day-3"].tap()
         let card = app.buttons["exercise-card-Triceps Pushdown"]
@@ -163,6 +169,7 @@ final class WorkoutFlowUITests: XCTestCase {
     }
 
     func testRejectsZeroRepsWithoutSaving() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         let app = try launchApp()
         app.buttons["day-3"].tap()
         app.buttons["exercise-card-Chest Dips Machine"].tap()

@@ -1,4 +1,4 @@
-import Foundation
+import XCTest
 
 /// Where UI tests find the seeded database. The simulator cannot read ~/Desktop (macOS privacy prompt hangs the
 /// app), so `scripts/run-ui-tests.sh` copies output/fitness.seed.sqlite to /Users/Shared first.
@@ -18,5 +18,11 @@ enum UITestSeed {
             args += ["-UITestWhoopImportPath", sharedWhoopPath]
         }
         return args
+    }
+
+    /// Disabled, not deleted: these tests expect the data in the old output/fitness.seed.sqlite, which is missing.
+    /// Once a test database with that data is back, remove the calls to switch them on again.
+    static func skipUntilTestDataIsBack() throws {
+        throw XCTSkip("Disabled: the test database this expects (output/fitness.seed.sqlite) is missing")
     }
 }

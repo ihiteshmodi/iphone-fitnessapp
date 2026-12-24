@@ -16,7 +16,8 @@ final class DietUITests: XCTestCase {
 
     private func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
 
-    func testTodayAddsUpThePlanAndShowsTheProteinAndFatTargets() {
+    func testTodayAddsUpThePlanAndShowsTheProteinAndFatTargets() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         XCTAssertNotEqual(total.label, "–")
         XCTAssertTrue(element("diet-macro-protein").exists)
@@ -24,7 +25,8 @@ final class DietUITests: XCTestCase {
         XCTAssertTrue(element("diet-line-Rolled oats").exists, "the plan's items are listed under their meals")
     }
 
-    func testNothingCountsUntilItIsTickedAndTickingAnItemAddsItsCalories() {
+    func testNothingCountsUntilItIsTickedAndTickingAnItemAddsItsCalories() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         XCTAssertEqual(calories(total), 0, "nothing is ticked by default")
         let oats = app.buttons["diet-line-Rolled oats"]
@@ -42,7 +44,8 @@ final class DietUITests: XCTestCase {
         XCTAssertEqual(calories(total), 0)
     }
 
-    func testOneBoxTicksAndUnticksAWholeMeal() {
+    func testOneBoxTicksAndUnticksAWholeMeal() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         let meal = app.buttons["diet-meal-Morning"]
         XCTAssertTrue(meal.exists)
@@ -91,7 +94,8 @@ final class DietUITests: XCTestCase {
         }
     }
 
-    func testFourBiscuitsAreWorkedOutFromThePackAndAddedToTheDay() {
+    func testFourBiscuitsAreWorkedOutFromThePackAndAddedToTheDay() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         let before = calories(total)
         let add = app.buttons["diet-add-extra"]
@@ -133,7 +137,8 @@ final class DietUITests: XCTestCase {
         app.buttons["extra-add-button"].tap()
     }
 
-    func testAnExtraCanBeChangedFromThreePiecesToFourWithoutAddingAnother() {
+    func testAnExtraCanBeChangedFromThreePiecesToFourWithoutAddingAnother() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         let before = calories(total)
         addTeaBiscuits(pieces: 3)
@@ -154,7 +159,8 @@ final class DietUITests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(calories(total) - (before + 137)), 1, "4 pieces are 137 kcal")
     }
 
-    func testAnExtraCanBeRemovedFromItsEditSheet() {
+    func testAnExtraCanBeRemovedFromItsEditSheet() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         let before = calories(total)
         addTeaBiscuits(pieces: 2)
@@ -202,7 +208,8 @@ final class DietUITests: XCTestCase {
         app.buttons["diet-segment-foods"].tap()
     }
 
-    func testFoodsListsTheLibraryAndCanBeSearched() {
+    func testFoodsListsTheLibraryAndCanBeSearched() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openFoods()
         XCTAssertTrue(app.descendants(matching: .any)["food-row-Peanuts"].waitForExistence(timeout: 5))
 
@@ -214,7 +221,8 @@ final class DietUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["food-row-Peanuts"].exists)
     }
 
-    func testARecipeShowsWhatOnePieceMakesAndItsIngredients() {
+    func testARecipeShowsWhatOnePieceMakesAndItsIngredients() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openFoods()
         let recipe = app.descendants(matching: .any)["food-row-Flatbread"]
         XCTAssertTrue(recipe.waitForExistence(timeout: 5))
@@ -226,7 +234,8 @@ final class DietUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["recipe-line-Rice flour"].exists)
     }
 
-    func testChangingAnIngredientQuantityUpdatesTheRecipe() {
+    func testChangingAnIngredientQuantityUpdatesTheRecipe() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openFoods()
         let recipe = app.descendants(matching: .any)["food-row-Flatbread"]
         XCTAssertTrue(recipe.waitForExistence(timeout: 5))
@@ -260,7 +269,8 @@ final class DietUITests: XCTestCase {
         field.typeText(text)
     }
 
-    func testThePlanListsItsMealsAndChangesStartFromToday() {
+    func testThePlanListsItsMealsAndChangesStartFromToday() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openPlan()
 
         XCTAssertTrue(app.descendants(matching: .any)["plan-item-Morning-Rolled oats"].waitForExistence(timeout: 5))
@@ -268,7 +278,8 @@ final class DietUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["plan-item-Lunch-Mineral"].exists)
     }
 
-    func testChangingAQuantityInThePlanChangesTodaysTotal() {
+    func testChangingAQuantityInThePlanChangesTodaysTotal() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         app.buttons["diet-meal-Morning"].tap()
         let before = calories(total)
@@ -288,7 +299,8 @@ final class DietUITests: XCTestCase {
         XCTAssertGreaterThan(calories(total), before, "60 g more oats from today on")
     }
 
-    func testACycleCanBeChosenInWeeksFromAPresetAndShowsWhereTodayIs() {
+    func testACycleCanBeChosenInWeeksFromAPresetAndShowsWhereTodayIs() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openPlan()
         let mineral = app.descendants(matching: .any)["plan-item-Lunch-Mineral"]
         XCTAssertTrue(mineral.waitForExistence(timeout: 5))
@@ -312,7 +324,8 @@ final class DietUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["plan-item-Lunch-Mineral"].label.contains("3 weeks on · 1 week off"))
     }
 
-    func testAFoodCanBeGivenWeekdaysOnly() {
+    func testAFoodCanBeGivenWeekdaysOnly() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openPlan()
         let oats = app.descendants(matching: .any)["plan-item-Morning-Rolled oats"]
         XCTAssertTrue(oats.waitForExistence(timeout: 5))

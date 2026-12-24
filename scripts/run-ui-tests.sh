@@ -68,6 +68,7 @@ total=0
 for name in "${classes[@]}"; do total=$((total + $(grep -cE '^\s*func test' "appUITests/$name.swift"))); done
 done_count=0
 failed_count=0
+skipped_count=0
 failed_names=""
 current_test=""
 phase="building"
@@ -108,12 +109,14 @@ draw() {  # $1 = seconds since start, $2 = seconds the log has been quiet
 
 handle_line() {  # prints finished tests above the progress line
   local line="$1"
-  if [[ "$line" =~ Test\ Case\ \'-\[FitnessAppUITests\.[A-Za-z]+\ ([A-Za-z0-9_]+)\]\'\ (started|passed|failed)(\ \(([0-9.]+)\ seconds\))? ]]; then
+  if [[ "$line" =~ Test\ Case\ \'-\[FitnessAppUITests\.[A-Za-z]+\ ([A-Za-z0-9_]+)\]\'\ (started|passed|failed|skipped)(\ \(([0-9.]+)\ seconds\))? ]]; then
     local test="${BASH_REMATCH[1]}" state="${BASH_REMATCH[2]}" secs="${BASH_REMATCH[4]:-}"
     phase="testing"
     case "$state" in
       started) current_test="$test" ;;
       passed)  done_count=$((done_count + 1)); current_test=""; printf '\r\033[K  ✓ [%d/%d] %s (%ss)\n' "$done_count" "$total" "$test" "$secs" ;;
+      skipped) done_count=$((done_count + 1)); skipped_count=$((skipped_count + 1)); current_test=""
+               printf '\r\033[K  – [%d/%d] %s (skipped)\n' "$done_count" "$total" "$test" ;;
       failed)  done_count=$((done_count + 1)); failed_count=$((failed_count + 1)); failed_names+=" $test"; current_test=""
                printf '\r\033[K  ✗ [%d/%d] %s (%ss)\n' "$done_count" "$total" "$test" "$secs" ;;
     esac
@@ -157,7 +160,8 @@ for name in "${classes[@]}"; do
 
     total_lines=$(wc -l <"$log")
     if [ "$total_lines" -gt "$seen" ]; then
-      while IFS= read -r line; do handle_line "$line"; done < <(tail -n +"$((seen + 1))" "$log")
+      # Stop at total_lines: a line written after the count would otherwise be read again on the next pass.
+      while IFS= read -r line; do handle_line "$line"; done < <(sed -n "$((seen + 1)),$((total_lines))p" "$log")
       seen=$total_lines
     fi
 
@@ -195,9 +199,9 @@ done
 
 printf '\n'
 if [ "$status" -eq 0 ] && [ "$failed_count" -eq 0 ]; then
-  echo "ALL $done_count UI TESTS PASSED  ($(clock $(($(date +%s) - overall_start))))"
+  echo "NO UI TEST FAILED: $((done_count - skipped_count)) passed, $skipped_count skipped  ($(clock $(($(date +%s) - overall_start))))"
 else
-  echo "FAILED: $failed_count  (${failed_names# })   details: $LOGS/"
+  echo "FAILED: $failed_count, skipped: $skipped_count  (${failed_names# })   details: $LOGS/"
   status=1
 fi
 exit $status

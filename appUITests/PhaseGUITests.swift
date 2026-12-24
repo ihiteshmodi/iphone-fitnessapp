@@ -44,7 +44,8 @@ final class PhaseGUITests: XCTestCase {
         XCTAssertTrue(element("workout-history-date-picker").exists)
     }
 
-    func testBloodworkMultiProfiles189MarkerJsonAndProfileDefaultsFlow() {
+    func testBloodworkMultiProfiles189MarkerJsonAndProfileDefaultsFlow() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         launch(tab: 1)
         let labsEntry = element("labs-entry")
         if labsEntry.waitForExistence(timeout: 6) || scrollUntilExists(labsEntry) {

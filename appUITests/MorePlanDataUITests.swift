@@ -62,7 +62,8 @@ final class MorePlanDataUITests: XCTestCase {
         XCTAssertTrue(picker.buttons["Numbers"].isSelected)
     }
 
-    func testEditPlanHasMainSetsAndWarmupSetsAndWarmupsAppearOnTheExerciseScreen() {
+    func testEditPlanHasMainSetsAndWarmupSetsAndWarmupsAppearOnTheExerciseScreen() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         let app = launchApp()
         openMoreTab(app)
         app.buttons["edit-plan-row"].tap()

@@ -18,7 +18,8 @@ final class BodyProgressUITests: XCTestCase {
         }
     }
 
-    func testProgressRingsShowGainAndLose() {
+    func testProgressRingsShowGainAndLose() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openTab("Progress")
         revealProgressRings()
 
@@ -33,7 +34,8 @@ final class BodyProgressUITests: XCTestCase {
         XCTAssertTrue(waist.label.contains("to lose"), "Waist label was: \(waist.label)")
     }
 
-    func testChangingTargetUpdatesWhatIsLeftToGain() {
+    func testChangingTargetUpdatesWhatIsLeftToGain() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openTab("Progress")
         revealProgressRings()
         let calf = app.buttons["measurement-ring-Left Calf"]
@@ -53,7 +55,8 @@ final class BodyProgressUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1.50"].waitForExistence(timeout: 5))
     }
 
-    func testRingsShowThePercentFromTargetAndTheToleranceCanBeChanged() {
+    func testRingsShowThePercentFromTargetAndTheToleranceCanBeChanged() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openTab("Progress")
         revealProgressRings()
         let calf = app.buttons["measurement-ring-Left Calf"]
@@ -89,7 +92,8 @@ final class BodyProgressUITests: XCTestCase {
         XCTAssertTrue(chip.isSelected)
     }
 
-    func testBodyShowsTargetAfterEnteringCalories() {
+    func testBodyShowsTargetAfterEnteringCalories() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openTab("Body")
 
         let edit = app.buttons["calories-edit-button"]
@@ -106,7 +110,8 @@ final class BodyProgressUITests: XCTestCase {
         XCTAssertTrue(app.buttons["log-weight-button"].exists)
     }
 
-    func testEditingOneCalorieDayMarksItEditedAndTheBalanceCardShows() {
+    func testEditingOneCalorieDayMarksItEditedAndTheBalanceCardShows() throws {
+        try UITestSeed.skipUntilTestDataIsBack()
         openTab("Body")
         let edit = app.buttons["calories-edit-button"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10))
